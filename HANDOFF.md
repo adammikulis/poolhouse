@@ -21,7 +21,7 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 | macOS and Linux apps use no keystore | `security` must raise no dialog | `real_machine.py` |
 | Windows model servers outlive the daemon | Re-cut the job object of #146 (`0dcb37d28`) | `serve/` |
 | Sandboxed Windows agent on a served model | Installed `claude --sandbox`, `codex`; then git's bash, outside tests, pi, opencode | `src/poolhouse/sandbox/windows.py` |
-| Closed Windows box: exit code 5, `git init` | Commands look failed | `src/poolhouse/sandbox/windows_start.py` |
+| Closed Windows box: `git init` | No new repository there | `src/poolhouse/sandbox/windows_start.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
