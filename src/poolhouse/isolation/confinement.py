@@ -611,7 +611,7 @@ def prepare(plan: Plan) -> Confinement:
         spec = Spec(plan.harness, stage, str(agent_home), view.install, view.port, bridge.path, 0, session.patches, plan.project,
                     plan.policy, plan.interactive, tuple(frozen), server if rendering.serves else "", session.reads,
                     tuple(window.ports) if window else (), window.path if window else "", temp, _withheld(plan.upstream), box,
-                    closed, view.mirrored, view.git, view.helper, view.seen(stage) if closed else "")
+                    closed, view.mirrored, view.git, view.node, view.helper, view.seen(stage) if closed else "")
         env = environment(Inputs(plan.harness, str(view.home), search_path(spec, plan.grants), context.base_url, model.token, plan.lease.alias,
                                  plan.lease.window, plan.interactive, {}, plan.extras, (*shims, *(view.seen(each) for each in session.sources)),
                                  window.setting if window else "", temp,

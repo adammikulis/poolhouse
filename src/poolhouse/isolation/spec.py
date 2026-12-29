@@ -56,6 +56,8 @@ class Spec:
     """In a closed box, the interpreter as the box reads it; empty for the installed one (`profile.base_python`)."""
     git: str = ""
     """In a closed box, the folder of the git as the box reads it; empty for the one on this computer."""
+    node: str = ""
+    """In a closed box, the folder of a Node install at the drive letter the box sees it on; empty for none."""
     helper: tuple[str, ...] = ()
     """In a closed box, the command run in the box that carries the model port to the bridge (`closed_box.Relay`)."""
     start: str = ""
