@@ -39,6 +39,7 @@ class UnreadableBackend:
     """A backend that confines nothing and cannot say what was refused."""
 
     name = "unreadable"
+    confines_network = True
 
     def available(self):
         return Availability(True)
@@ -266,18 +267,20 @@ def held() -> Callable[..., Policy]:
 
 
 def no_sandbox_here() -> AllowUnsandboxed | None:
-    """None where a sandbox exists; elsewhere the named opt-out, so a test of something else
+    """None where a sandbox holds a network rule; elsewhere the named opt-out, so a test of something else
     can still start its server."""
-    if sandbox.backend().available().ok:
+    chosen = sandbox.backend()
+    if chosen.available().ok and chosen.confines_network:
         return None
     return AllowUnsandboxed("this test host has no sandbox and the test is not about one")
 
 
 def require_native_sandbox() -> None:
     """Skip native success tests when the host cannot run a confined process."""
-    state = sandbox.backend().available()
-    if not state.ok:
-        pytest.skip(state.reason)
+    chosen = sandbox.backend()
+    state = chosen.available()
+    if not (state.ok and chosen.confines_network):
+        pytest.skip(state.reason or "the sandbox of this computer holds no network rule")
     executable = os.path.realpath(shutil.which("true") or "/bin/true")
     held = Policy("native-probe", exec=(executable,), env={},
                   limits=Limits(wall_seconds=3, output_bytes=4096))

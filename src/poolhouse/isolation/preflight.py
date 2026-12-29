@@ -1,5 +1,7 @@
 """The preflight every launch runs inside its own proved box before the model starts: git shows the project, and the project's tests start.
 
+A Windows box has no POSIX shell, so there git is run directly and no test command is tried.
+
 What is checked is read from the working copy's own files and no flag: `git status`, `diff`, `log` and `show`; then, for a stage the session
 writes, the project's test runner, asked to collect one small test file (`scripts/test` where the project has one, pytest for a Python project
 with tests, the test script's program for a `package.json`, `cargo metadata` for a Cargo project). What the launcher can set up it has set up
@@ -12,6 +14,7 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -35,6 +38,9 @@ WARM = "{ /usr/bin/xcrun --find git; /usr/bin/xcrun --find python3; } >/dev/null
 """The two shims of `/usr/bin` a shell runs most, asked of the system's selector (`xcrun`) once, on macOS, before the model starts: its first
 look for a tool in a box takes seconds and writes to standard error, and it keeps the answer in the box's ``TMPDIR``, so it answers at once
 and in silence after."""
+DIRECT = (("status", "--short"), ("diff", "--stat"))
+"""Windows: the git commands that show the project, each run by itself."""
+DIRECT_HISTORY = (*DIRECT, ("diff", "HEAD", "--stat"), ("log", "-1", "--format=%h"), ("show", "--name-status", "HEAD"))
 SAID = 300
 """The characters of a failed check's own last words a finding repeats."""
 
@@ -89,11 +95,14 @@ def checks(stage: Path) -> tuple[tuple[str, str], ...]:
     return tuple(found)
 
 
-def _failed(profile: Profile, command: str) -> str:
-    """Why ``command``, run in the box in the stage, does not work: the command and its last words; empty when it ends well."""
+def _failed(profile: Profile, command: str | Sequence[str]) -> str:
+    """Why ``command``, a shell line or a program's own words, run in the box in the stage, does not work: the command and its last words; empty
+    when it ends well."""
     bounded = replace(profile.policy, limits=replace(profile.policy.limits, wall_seconds=BOX_WALL_DEFAULT_S))
+    argv = [SHELL, "-c", command] if isinstance(command, str) else list(command)
+    command = command if isinstance(command, str) else " ".join(command)
     try:
-        done = sandbox.run([SHELL, "-c", command], bounded, cwd=profile.stage)
+        done = sandbox.run(argv, bounded, cwd=profile.stage)
     except (OSError, ValueError, RuntimeError) as why:
         return f"`{command}` did not run: {why}"
     if done.ok:
@@ -105,6 +114,9 @@ def _failed(profile: Profile, command: str) -> str:
 def run(profile: Profile, committed: bool) -> Findings:
     """Run the preflight in ``profile``'s box, with ``committed`` saying that the project has a history. A stage the session cannot write is
     checked for git alone. On macOS the developer tools are looked for first (`WARM`)."""
+    if sys.platform == "win32":
+        words = DIRECT_HISTORY if committed else DIRECT
+        return Findings("", "; ".join(why for each in words if (why := _failed(profile, ("git", *each)))))
     if sys.platform == "darwin":
         _failed(profile, WARM)
     stage = Path(profile.stage)

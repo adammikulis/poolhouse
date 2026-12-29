@@ -48,6 +48,8 @@ class Spec:
     it fits; empty where the agent home holds the temporary files."""
     withheld: tuple[int, ...] = ()
     """Loopback ports of this machine's services that a box which reaches its loopback may still not reach: the model server's."""
+    identity: str = ""
+    """On Windows, the SID of the launch's box (`sandbox.windows.new_sid`): the proof, the preflight and the harness are one box."""
 
     @property
     def read_only_stage(self) -> bool:

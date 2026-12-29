@@ -65,7 +65,7 @@ def test_a_backend_that_is_not_on_this_computer_refuses_every_guarantee_with_the
     ("linux", "bwrap is not installed (apt install bubblewrap)", "no_bubblewrap"),
     ("linux", "the installed bubblewrap cannot stop a confined process from starting sandboxes of its own (it lacks --disable-userns)", "no_disable_userns"),
     ("linux", "bubblewrap namespace probe failed: setting up uid map: Permission denied", "userns_off"),
-    ("win32", "this Windows computer cannot confine the network of a coding agent to the model", "windows_network"),
+    ("win32", "a Windows box is made only on Windows", "no_backend"),
     ("darwin", "/usr/bin/sandbox-exec is missing", "no_sandbox_tool"),
 ])
 def test_what_the_engine_says_is_mapped_to_one_sentence_per_platform(family, reason, key):

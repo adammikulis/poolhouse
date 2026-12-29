@@ -2,9 +2,10 @@
 
 `capability()` replaces the unconditional refusal `harnessing.require_isolated_execution`. It reads the machine (the backend, the
 operating system, the project's place) and runs nothing: no installer, no elevation, no prompt; the proof is the launch
-(docs/design-isolated-launcher.md, 5 and 9). A guarantee is enforced, watched (only G10 and G11 may be) or unenforceable; a launch needs
-every guarantee, and one that is not carries its own sentence. Each entry says how it is known: VERIFIED where this document's evidence ran on
-that platform, PREDICTED where it is derived from documentation and code and no device ran it.
+(docs/design-isolated-launcher.md, 5 and 9). A guarantee is enforced, watched (only G10 and G11 may be), uncovered or unenforceable. An
+unenforceable one refuses the launch and carries its own sentence; an uncovered one is what the platform's box does not hold (`UNCOVERED`), said in
+the report and never a refusal, since a protection does not stop a coding agent from running. Each entry says how it is known: VERIFIED where this
+document's evidence ran on that platform, PREDICTED where it is derived from documentation and code and no device ran it.
 """
 
 from __future__ import annotations
@@ -60,7 +61,21 @@ per namespace, and memory and disk are watched everywhere."""
 ENFORCED_BY = {
     "darwin": ("Seatbelt", "VERIFIED"),
     "linux": ("bubblewrap namespaces", "PREDICTED"),
+    "win32": ("a restricted token at low integrity in a job", "VERIFIED"),
 }
+UNCOVERED = {"win32": {
+    "G1": "What your account reads can be read, your home folder included; Poolhouse's own state folder and other programs' memory cannot.",
+    "G2": "Folders Windows itself marks for low programs (AppData\\LocalLow among them) and the working copy of another running box can be written too.",
+    "G3": "A control name that does not exist yet can be created in the working copy; publication applies nothing of it.",
+    "G4": "The network is not confined: a coding agent reaches what this computer reaches, the model server's port among it.",
+    "G5": "A named pipe another program leaves open to every account, and every socket of this computer, can be reached.",
+    "G6": "Programs of your account can be ended from a box. Another box of yours, or a program that runs at low integrity, can be read too; no other can.",
+    "G8": "Credential files in your home folder can be read; the Credential Manager cannot.",
+    "G9": "The screen, the camera and the microphone are not confined.",
+    "G11": "Processes, memory, processor time and disk are not bounded.",
+    "G13": "Hardware serial numbers and machine identifiers can be read.",
+}}
+"""What a platform's box does not hold, guarantee by guarantee, each in the words the report and the launch say."""
 HOW = {
     "G1": "reads of the private trees are refused unless a tree inside them is granted", "G2": "file writes are denied by default and granted by path",
     "G3": "the control names are frozen in the stage, in every case and through every ancestor",
@@ -73,10 +88,14 @@ HOW = {
     "G12": "a nested sandbox or user namespace is refused", "G13": "the hardware identifier channels are refused",
 }
 FLAVOUR = {"G1": {"linux": "file reads are denied by default and granted by path"},
+           "G3": {"win32": "each control name that exists has an entry that refuses a change"},
            "G4": {"linux": "the network is a namespace with the model bridge's port alone"},
+           "G6": {"win32": "a low process is refused another's memory, handles and threads"},
+           "G7": {"win32": "the box has a console of its own and the job holds it from the desktop and the clipboard"},
            "G5": {"linux": "no socket is reachable but the session bridge's"},
            "G9": {"linux": "no device node is bound"},
-           "G10": {"linux": "the pid namespace ends with the session"}}
+           "G10": {"linux": "the pid namespace ends with the session", "win32": "the job ends every process with the session"},
+           "G12": {"win32": "no process of the box can give itself a token with more than the box's"}}
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +203,7 @@ def cause_of(reason: str, family: str) -> tuple[str, str]:
     if family == "darwin":
         return "no_sandbox_tool", ""
     if family not in ("linux", "darwin"):
-        return "windows_network", ""
+        return "no_backend", ""
     if "not installed" in said:
         return "no_bubblewrap", "Poolhouse's installation adds bubblewrap."
     if "disable-userns" in said:
@@ -209,6 +228,9 @@ def _entries(family: str, blocked: str, remedy: str) -> tuple[Entry, ...]:
     mechanism, evidence = ENFORCED_BY[family]
     out = []
     for each in GUARANTEES:
+        if missing := UNCOVERED.get(family, {}).get(each):
+            out.append(Entry(each, "uncovered", "", missing, evidence=evidence))
+            continue
         resources = RESOURCES[family] if each == "G11" else {}
         state = ("watched" if "watched" in resources.values() else "enforced") if each == "G11" else \
             "watched" if each == "G10" and family == "darwin" else "enforced"
@@ -272,7 +294,7 @@ def _computed(via: Backend | None) -> Report:
     blocked = sentence(key) if key else ""
     build = f"{platform.mac_ver()[0] or platform.release()} {platform.version()}"
     return Report(family, chosen.name, " ".join(_identity(chosen.name)[1:]) or chosen.name, build, _entries(family, blocked, remedy),
-                  _exposures(family), unchecked=() if family == "darwin" or lan_address() else ("P08",))
+                  _exposures(family), unchecked=() if family in ("darwin", "win32") or lan_address() else ("P08",))
 
 
 def capability(spec: Spec | None = None, *, via: Backend | None = None, stage_free: int = 0, need: int = 0) -> Report:
