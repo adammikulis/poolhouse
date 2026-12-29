@@ -612,7 +612,7 @@ def boxed_hooks(tmp_path: Path, permissions: str) -> tuple[dict, dict]:
     given["state"] = str(home.home() / "node")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Canned)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    args = SimpleNamespace(permissions=permissions, execution_mode="execute", protect=[], slots=1, launch=SimpleNamespace(grants=()))
+    args = SimpleNamespace(permissions=permissions, execution_mode="execute", protect=[], slots=1, launch=SimpleNamespace(grants=()), driven_by="")
     how = harnessing.Harness("claude", sys.executable, (f"http://127.0.0.1:{server.server_port}", MODEL, 65536), lambda text: None,
                              lead=lambda _helper: lead_bridge.Reach(lambda *_: {}, lambda: ""))
     launched = harnessing.Session(SimpleNamespace(name="boxed", parent=None, board=""), repository(tmp_path / "project").resolve(), "brief")

@@ -89,6 +89,13 @@ tests = ["tests/test_redteam_isolation_bridge.py::test_the_model_bridge_serves_o
 note = "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
 
 [[group]]
+match = ["spawn:isolation/probe.py:p15"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_windows.py::test_a_coding_session_starts_in_its_box_and_only_the_working_copy_reaches_the_checkout"]
+note = "On Windows the probe's one program here is this interpreter with an empty literal, asked to leave the box's job; the test runs it in a real box, and the launch goes on only where Windows refused."
+
+[[group]]
 match = ["egress:isolation/probe.py:request", "spawn:isolation/probe.py:said_by", "spawn:isolation/probe.py:tool", "spawn:isolation/proof.py:_said"]
 status = "covered"
 count = 4
@@ -1709,6 +1716,13 @@ tests = ["tests/test_redteam_gym_http.py", "tests/test_fleet_gym_boundaries.py"]
 note = "planted files cannot escape the import root; invalid native JSON, XML entities and include paths are rejected; malformed browser JSON and review/frame symlinks are refused"
 
 # -- parsers and readers of files, pages and messages --------------------------------------
+[[group]]
+match = ["parser:sandbox/windows_start.py"]
+status = "covered"
+count = 1
+tests = ["tests/test_sandbox_windows_backend.py::test_the_program_that_starts_a_box_runs_nothing_for_a_box_it_cannot_make"]
+note = "The description of the box comes in the launcher's own argument list; one that is no JSON, has the wrong shape, lacks a part or names nothing starts no command."
+
 [[group]]
 match = ["parser:sandbox/denial_log.py"]
 status = "covered"

@@ -59,7 +59,16 @@ def environment(base_url: str, alias: str, *, offline: bool = True, context: int
     return env
 
 
-def settings(pre: str = "", post: str = "", wait: float = 0.0, stop: str = "", env: Mapping[str, str] | None = None) -> str:
+def _hook(command: str | Sequence[str], timeout: int) -> dict[str, object]:
+    """One command hook: a shell line, or a program and its words, which Claude Code runs with no shell."""
+    if isinstance(command, str):
+        return {"type": "command", "command": command, "timeout": timeout}
+    program, *args = command
+    return {"type": "command", "command": program, "args": args, "timeout": timeout}
+
+
+def settings(pre: str | Sequence[str] = "", post: str | Sequence[str] = "", wait: float = 0.0, stop: str | Sequence[str] = "",
+             env: Mapping[str, str] | None = None) -> str:
     """The ``--settings`` JSON: no web-fetch preflight (a call to the real API), no always-on
     thinking, the variables of ``env`` (over the person's own `env` setting) and the command hooks when given."""
     out: dict[str, object] = {"skipWebFetchPreflight": True, "alwaysThinkingEnabled": False}
@@ -67,11 +76,10 @@ def settings(pre: str = "", post: str = "", wait: float = 0.0, stop: str = "", e
         out["env"] = dict(env)
     if pre:
         out["hooks"] = {
-            "PreToolUse": [{"matcher": "*", "hooks": [
-                {"type": "command", "command": pre, "timeout": int(wait) + 30}]}],
-            "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": post, "timeout": 10}]}]}
+            "PreToolUse": [{"matcher": "*", "hooks": [_hook(pre, int(wait) + 30)]}],
+            "PostToolUse": [{"matcher": "*", "hooks": [_hook(post, 10)]}]}
     if stop:
-        completion = [{"hooks": [{"type": "command", "command": stop, "timeout": 30}]}]
+        completion = [{"hooks": [_hook(stop, 30)]}]
         out.setdefault("hooks", {}).update(Stop=completion, SubagentStop=completion)
     return json.dumps(out, sort_keys=True)
 
@@ -144,11 +152,13 @@ def _run(args: argparse.Namespace, command: Sequence[str], served: tuple[str, st
     brief = ""
 
     def boxed(context: isolation.Context) -> isolation.Rendering:
-        files = {"session/settings.json": settings(context.hook("pre"), context.hook("post"), harnessing.WAIT_S, context.hook("stop")),
+        # a Windows box runs no POSIX shell: the hooks are started with none, and the harness's commands are PowerShell's
+        hook = (lambda event: context.client_argv("hook", event)) if os.name == "nt" else context.hook
+        files = {"session/settings.json": settings(hook("pre"), hook("post"), harnessing.WAIT_S, hook("stop")),
                  "session/brief.md": brief, "session/mcp.json": context.lead_servers(lead_bridge.tool_timeout())}
         return isolation.Rendering((binary, "--settings", str(context.file("session/settings.json")), "--append-system-prompt-file",
                                     str(context.file("session/brief.md")), "--mcp-config", str(context.file("session/mcp.json")),
-                                    "--strict-mcp-config", *extra), files)
+                                    "--strict-mcp-config", *(("--disallowed-tools=Bash",) if os.name == "nt" else ()), *extra), files)
 
     def direct(context: inplace.Context) -> inplace.Rendering:
         pointed = {**environment(context.base_url, context.alias, context=context.window, base={}), "ANTHROPIC_AUTH_TOKEN": context.key}

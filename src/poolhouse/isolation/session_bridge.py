@@ -1,8 +1,9 @@
 """The session bridge: hooks and the two tools to the lead run in the parent, and the confined command is a client of one channel
 (docs/design-isolated-launcher.md, 7).
 
-One parent-owned service per session on a unix socket in a directory of mode 0700 with a random name; the channel is the only endpoint a
-profile names besides the model bridge. A frame is one line of JSON with each field once, no longer than the served window times 4 bytes
+One parent-owned service per session on a unix socket in a directory of mode 0700 with a random name, or on Windows a named pipe with a
+random name that grants this account and the launch's box (`pipe_serving`); the channel is the only endpoint a profile names besides the model
+bridge. A frame is one line of JSON with each field once, no longer than the served window times 4 bytes
 (a tool input is model output, which the window bounds), and one is answered before the next is read. The permissions, the agent, the roots
 and the protected paths are not in any frame: the launcher closed them into the `Handlers` it passed in, and a frame that carries one more
 field than its kind has is refused. The one `grant` frame is answered, in the same round trip, with one fixed refusal whatever its kind and
@@ -31,7 +32,7 @@ from typing import Any
 from poolhouse import activity
 from poolhouse.errors import Error
 from poolhouse.isolation import session_verbs
-from poolhouse.isolation.refusals import IsolationRefused, sentence
+from poolhouse.isolation.pipe_serving import PipeConnection, PipeServer
 from poolhouse.isolation.serving import IDLE_SECONDS, Server, admitted, tell
 from poolhouse.json_objects import unique_object
 
@@ -95,14 +96,12 @@ def digest(value: object) -> str:
 
 class SessionBridge:
     """The bridge of one session. ``terms`` are what the launcher fixed about it, and ``root`` is a short path whose directory the socket's
-    directory is made in. ``admit`` is told the process id of each connecting process and may refuse it (it is in the session's tree). A bridge
-    is made with one, or with ``unadmitted``, the reason it has none, which is logged when it starts: no bridge admits every process of the user
-    by default."""
+    directory is made in (none on Windows, where ``box`` is the SID of the launch's box, which the pipe grants). ``admit`` is told the process id
+    of each connecting process and may refuse it (it is in the session's tree). A bridge is made with one, or with ``unadmitted``, the reason it
+    has none, which is logged when it starts: no bridge admits every process of the user by default."""
 
-    def __init__(self, handlers: Handlers, terms: Terms, *, root: str, admit: Callable[[int], bool] | None = None, unadmitted: str = "",  # noqa: PLR0913
-                 idle: float = IDLE_SECONDS) -> None:
-        if os.name != "posix":
-            raise IsolationRefused(sentence("windows_network"))
+    def __init__(self, handlers: Handlers, terms: Terms, *, root: str = "", box: str = "", admit: Callable[[int], bool] | None = None,  # noqa: PLR0913
+                 unadmitted: str = "", idle: float = IDLE_SECONDS) -> None:
         if admit is None and not unadmitted.strip():
             raise ValueError("a session bridge is made with an admit predicate, or with the reason it has none")
         self.handlers, self.limit, self.idle, self._admit = handlers, int(terms.window) * 4, idle, admit
@@ -110,19 +109,29 @@ class SessionBridge:
         self.budget = max(MOST_FRAMES, int(terms.window) // FRAME_TOKENS)
         self._times: deque[float] = deque()
         self._post = threading.Lock()
-        self.directory = str(Path(os.path.realpath(root)) / ("ph-" + secrets.token_hex(8)))
-        self.path = str(Path(self.directory) / "s")
         self.pid = os.getpid()
         self.counts = Counts()
         self._lock = threading.Lock()
-        self._server = Server(socket.AF_UNIX, self.path, self._connection, admit=self._admitted_here,
-                              stopped=lambda: tell(self.handlers.events, "session-bridge", "isolation.service_stopped"))
+
+        def stopped() -> None:
+            tell(self.handlers.events, "session-bridge", "isolation.service_stopped")
+
+        if os.name == "nt":
+            self.directory, self.path = "", r"\\.\pipe\poolhouse-session-" + secrets.token_hex(16)
+            self._server: Server | PipeServer = PipeServer(self.path, self._connection, sid=box, admit=self._admit or (lambda _pid: True), stopped=stopped)
+        else:
+            self.directory = str(Path(os.path.realpath(root)) / ("ph-" + secrets.token_hex(8)))
+            self.path = str(Path(self.directory) / "s")
+            self._server = Server(socket.AF_UNIX, self.path, self._connection, admit=self._admitted_here, stopped=stopped)
 
     def __repr__(self) -> str:
         return f"SessionBridge(path={self.path!r})"
 
-    def start(self) -> str:
-        """Make the 0700 directory (it must not exist and must be ours), bind the socket in it and serve; the path a profile names."""
+    def _listen(self) -> None:
+        """Make the 0700 directory (it must not exist and must be ours) and bind the socket in it; on Windows, make the pipe."""
+        if not self.directory:
+            self._server.start()
+            return
         Path(self.directory).mkdir(mode=0o700)
         made = Path(self.directory).lstat()
         if not stat.S_ISDIR(made.st_mode) or made.st_uid != os.getuid() or stat.S_IMODE(made.st_mode) != 0o700:
@@ -134,6 +143,10 @@ class SessionBridge:
             with contextlib.suppress(OSError):
                 Path(self.directory).rmdir()
             raise
+
+    def start(self) -> str:
+        """Listen and serve; the path or pipe name a profile and the client are given."""
+        self._listen()
         if self.unadmitted:
             with contextlib.suppress(*FAILURES):
                 self.handlers.log("isolation.session_bridge_unadmitted", subject="session-bridge", outcome="started", meta={"reason": self.unadmitted})
@@ -141,8 +154,9 @@ class SessionBridge:
 
     def stop(self) -> None:
         self._server.stop()
-        with contextlib.suppress(OSError):
-            Path(self.directory).rmdir()
+        if self.directory:
+            with contextlib.suppress(OSError):
+                Path(self.directory).rmdir()
 
     def summary(self) -> dict[str, dict[str, int]]:
         """The frames answered by kind and the refusals by kind, for the end-of-session record."""
@@ -159,7 +173,7 @@ class SessionBridge:
             if refused:
                 self.counts.refused[kind] += 1
 
-    def _connection(self, sock: socket.socket) -> None:
+    def _connection(self, sock: socket.socket | PipeConnection) -> None:
         """Frames, one at a time, until the client ends the connection or is silent for too long."""
         sock.settimeout(self.idle)
         buffer = bytearray()
@@ -172,7 +186,7 @@ class SessionBridge:
             if "refused" in reply and reply.get("close"):
                 return
 
-    def _read(self, sock: socket.socket, buffer: bytearray) -> bytes | None:
+    def _read(self, sock: socket.socket | PipeConnection, buffer: bytearray) -> bytes | None:
         while (end := buffer.find(b"\n")) < 0:
             if len(buffer) > self.limit:
                 return b"\xff"

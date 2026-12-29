@@ -1,7 +1,7 @@
 {
- "surfaces": 901,
+ "surfaces": 903,
  "by_status": {
-  "covered": 594,
+  "covered": 596,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -79,7 +79,7 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 90,
+   "covered": 91,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 93,
+   "covered": 94,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -7471,6 +7471,18 @@
    "note": "a planted model config.json is refused unless every window and size is a plain positive whole number, and a hostile pid_max leaves a sandbox run a share of at least one process or no limit"
   },
   {
+   "id": "parser:sandbox/windows_start.py",
+   "kind": "parser",
+   "source": "sandbox/windows_start.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_windows_backend.py::test_the_program_that_starts_a_box_runs_nothing_for_a_box_it_cannot_make"
+   ],
+   "note": "The description of the box comes in the launcher's own argument list; one that is no JSON, has the wrong shape, lacks a part or names nothing starts no command."
+  },
+  {
    "id": "parser:scrape/seen.py",
    "kind": "parser",
    "source": "scrape/seen.py",
@@ -11639,6 +11651,18 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:isolation/probe.py:p15",
+   "kind": "spawn",
+   "source": "isolation/probe.py:p15",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows.py::test_a_coding_session_starts_in_its_box_and_only_the_working_copy_reaches_the_checkout"
+   ],
+   "note": "On Windows the probe's one program here is this interpreter with an empty literal, asked to leave the box's job; the test runs it in a real box, and the launch goes on only where Windows refused."
   },
   {
    "id": "spawn:isolation/probe.py:said_by",

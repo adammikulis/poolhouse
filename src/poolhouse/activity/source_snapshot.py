@@ -157,8 +157,14 @@ def _local_appdata() -> Path:
         ctypes.windll.ole32.CoTaskMemFree(result)
 
 
-def private_namespace(environment: dict[str, str], prefix: str) -> Path:
-    protected = protected_roots(environment)
+def workspaces() -> Path:
+    """The folder the private folders of sessions are made in (`private_namespace`)."""
+    return _local_appdata() / "PoolhouseWorkspaces" if os.name == "nt" else Path(tempfile.gettempdir())
+
+
+def private_namespace(environment: dict[str, str] | None, prefix: str) -> Path:
+    """A new private folder of this account for a session; ``environment`` is what names Poolhouse's state, this process's own where None."""
+    protected = protected_roots(dict(os.environ) if environment is None else environment)
     if os.name == "nt":
         parent = _local_appdata()
         windows_private.validate(parent)

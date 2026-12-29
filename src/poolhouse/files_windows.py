@@ -1,4 +1,4 @@
-"""Windows read handles that permit atomic file replacement."""
+"""Windows handles the file system needs: read handles that permit atomic file replacement, and a folder held against being renamed."""
 
 import ctypes
 import os
@@ -18,6 +18,9 @@ _crt = ctypes.CDLL("ucrtbase", use_errno=True)
 _wrap = _crt._open_osfhandle
 _wrap.argtypes = [ctypes.c_ssize_t, ctypes.c_int]
 _wrap.restype = ctypes.c_int
+_final = _kernel.GetFinalPathNameByHandleW
+_final.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+_final.restype = wintypes.DWORD
 _set = _kernel.SetFileInformationByHandle
 _set.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
 _set.restype = wintypes.BOOL
@@ -56,7 +59,42 @@ def open_read(path: str, flags: int) -> int:
     return fd
 
 
+FILE_READ_ATTRIBUTES = 0x80
+FILE_TRAVERSE = 0x20
 ERROR_SHARING_VIOLATION = 32
+ERROR_NOT_FOUND = (2, 3)
+
+
+def hold_directory(path: Path) -> int:
+    """A handle on the folder at ``path`` that shares no deletion: while it is open the folder, and every folder above it, keeps its name. A link
+    or junction is held itself and not what it points to."""
+    handle = _create(str(path.absolute()), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING,
+                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    if handle == INVALID_HANDLE_VALUE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+def release(handle: int) -> None:
+    """Close a handle of `hold_directory`."""
+    _close(handle)
+
+
+def real_name(path: Path) -> str | None:
+    """The name Windows knows the thing at ``path`` by, or None where nothing is there: a short alias, or a name it reads as another, differs."""
+    handle = _create(str(path.absolute()), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING,
+                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    if handle == INVALID_HANDLE_VALUE:
+        if ctypes.get_last_error() in ERROR_NOT_FOUND:
+            return None
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        if not _final(handle, buffer, len(buffer), 0):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return buffer.value.rsplit("\\", 1)[-1]
+    finally:
+        _close(handle)
 
 
 def held_open(path: Path) -> bool:

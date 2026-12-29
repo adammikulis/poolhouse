@@ -22,7 +22,8 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 | The Windows setup is unsigned, with no firewall rule | Sign it; open the port | `app/src-tauri/windows/` |
 | macOS and Linux apps use no keystore | `security` must raise no dialog | `real_machine.py` |
 | Windows model servers outlive the daemon | Re-cut the job object of #146 (`0dcb37d28`) | `serve/` |
-| A sandboxed coding agent starts on Windows | Lost with the WSL path: it does not start natively. A protection never blocks a core feature: run it, the pull request saying what is not covered | `src/poolhouse/sandbox/windows.py` |
+| Sandboxed Windows agent on a served model | Installed `claude --sandbox`, `codex`; then git's bash, outside tests, pi, opencode | `src/poolhouse/sandbox/windows.py` |
+| Confine the Windows box's network and reads | Job workers, guests refused meanwhile | `src/poolhouse/sandbox/windows.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 

@@ -159,8 +159,12 @@ def parser(name: str, what: str, port: int, slots: int) -> argparse.ArgumentPars
     ap.add_argument("--execution-mode", choices=coding_policy.EXECUTION_MODES, default=coding_policy.EXECUTE,
                     help="plan inspects without applying changes; execute uses the selected permissions")
     ap.add_argument("--sandbox", action="store_true",
-                    help="run on a copy of the git project inside an operating-system sandbox that reaches no network beyond this computer; changes are "
-                         "published when the turn ends (default: on the project folder itself, with your own settings and network)")
+                    help="run on a copy of the git project inside an operating-system sandbox that reaches no network beyond this computer (on Windows the "
+                         "network is not confined); changes are published when the turn ends (default: on the project folder itself, with your own "
+                         "settings and network)")
+    ap.add_argument("--unattended", action="store_true",
+                    help="nobody is at this computer to watch this run, as for a job worker: a sandbox that does not confine what the agent reads "
+                         "and reaches starts none")
     ap.add_argument("--protect", action="append", default=[], help="with --sandbox: additional launcher-owned paths tools cannot access")
     ap.add_argument("--read", action="append", default=[], metavar="DIR", help="with --sandbox: a folder the session may read and never change")
     ap.add_argument("--toolchain", action="append", default=[], metavar="DIR", help="with --sandbox: a folder of programs the session may run")
@@ -615,19 +619,21 @@ def admit(args: argparse.Namespace, harness: str, asked_project: str, *, interac
     """The early refusal of a launch, before a model is leased: every widening decided, and the sentence of the first guarantee this computer cannot
     hold. ``args.launch`` is what was decided."""
     args.launch = decided(args, asked_project)
-    isolation.require_capable(isolation.Spec(harness, "", "", "", 0, project=args.project, interactive=interactive))
+    isolation.require_capable(isolation.Spec(harness, "", "", "", 0, project=args.project, interactive=interactive, driven_by=args.driven_by))
 
 
 def checked(args: argparse.Namespace, name: str, say: Callable[[str], None], *, interactive: bool) -> bool:
     """What every launcher decides before it leases anything: ``--on`` and a model are not both named, the permissions are known, the project is
     a folder and no unattended agent's runner started this launch; for ``--sandbox``, also that the launch may use it and this computer can
     confine. False, after one sentence said, when any does not hold; ``args.project``, ``args.asked`` (the permissions the caller named, or empty)
-    and, in a sandbox, ``args.launch`` are set."""
+    ``args.driven_by`` (`isolation.Spec.driven_by`) and, in a sandbox, ``args.launch`` are set."""
     if args.on and args.model:
         say("error: --on names a server already running; do not name a model as well")
         return False
     args.asked, args.permissions = args.permissions or "", args.permissions or coding_policy.GUARDED
-    if args.on and not args.sandbox and is_guest_endpoint(args.on):
+    guest = bool(args.on) and is_guest_endpoint(args.on)
+    args.driven_by = "guest" if guest else "nobody" if args.unattended else ""
+    if guest and not args.sandbox:
         args.sandbox = True   # replies there come from another person's computer: their tool calls run only in the sandbox
         say("--on is a guest connection to someone else's computer, so this run is sandboxed")
     try:
@@ -752,7 +758,7 @@ def confined(args: argparse.Namespace, run: Session, how: Harness,
                           isolation.Lease.of(alias, window, args.slots), serverkeys.for_url(base_url), helper.name, decide,
                           lead.run, render, notice,
                           args.launch.grants, helper.name if how.conversation is None else how.conversation, dict(how.extras), how.interactive,
-                          verbs=lead.verbs, watch=how.watch)
+                          verbs=lead.verbs, watch=how.watch, driven_by=args.driven_by)
     confinement = isolation.prepare(plan)
     try:
         yield confinement

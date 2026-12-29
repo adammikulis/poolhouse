@@ -209,6 +209,7 @@ class Seatbelt:
     """Runs a command under a generated Seatbelt profile."""
 
     name = "seatbelt"
+    confines_network = True
 
     def available(self) -> Availability:
         if sys.platform != "darwin":
