@@ -1,5 +1,6 @@
 use super::firsts::SECRET_FOR_MS;
 use super::mode::ASK_FOR_MS;
+use super::tests_asking::card;
 use super::*;
 
 /// A public key (the Ed25519 base point) for the first key to be.
@@ -73,95 +74,6 @@ pub(super) fn person_aged() -> (Firsts, Said, Age) {
 }
 
 #[test]
-fn expired_phone_yes_exposes_no_secret_link_or_listener() {
-    let dir = tempfile::tempdir().unwrap();
-    let shared = std::sync::Arc::new(std::sync::Mutex::new(Node::open(dir.path()).unwrap()));
-    let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = reserved.local_addr().unwrap();
-    let (firsts, answer) = person();
-    let mut node = shared.lock().unwrap();
-    node.firsts = firsts;
-    node.local_server = std::sync::Arc::downgrade(&shared);
-    *answer.lock().unwrap() = Some(true);
-    node.firsts.ask(Purpose::Phone, "demo/a", "", "", 0).unwrap();
-    assert!(node.firsts.phone_ready("demo/a", 1));
-    let expired = phone_status(&mut node, "demo/a", SECRET_FOR_MS + 2, address).unwrap();
-    assert_eq!(expired["state"], "expired");
-    assert!(expired["secret"].is_null() && expired["link"].is_null());
-    assert_eq!(node.phone_port, 0, "an expired yes opens no listener");
-    let again = phone_status(&mut node, "demo/a", SECRET_FOR_MS + 3, address).unwrap();
-    assert_eq!(again["state"], "expired");
-    assert!(again["secret"].is_null() && again["link"].is_null(), "polling cannot renew or expose it");
-}
-
-#[test]
-fn activation_failure_keeps_the_same_person_yes_for_its_own_requesters_retry() {
-    let dir = tempfile::tempdir().unwrap();
-    let shared = std::sync::Arc::new(std::sync::Mutex::new(Node::open(dir.path()).unwrap()));
-    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = occupied.local_addr().unwrap();
-    let (firsts, answer) = person();
-    {
-        let mut node = shared.lock().unwrap();
-        node.firsts = firsts;
-        node.local_server = std::sync::Arc::downgrade(&shared);
-        node.firsts.ask(Purpose::Phone, "demo/a", "", "", 10).unwrap();
-        assert_eq!(phone_status(&mut node, "demo/a", 11, address).unwrap()["state"], "asking");
-        assert_eq!(node.phone_port, 0);
-        *answer.lock().unwrap() = Some(true);
-        assert_eq!(phone_status(&mut node, "demo/b", 12, address).unwrap()["state"], "none");
-        assert_eq!(node.phone_port, 0, "another session cannot open it");
-        assert!(phone_status(&mut node, "demo/a", 13, address).is_err());
-        assert_eq!(node.phone_port, 0, "no false listener after failed bind");
-        assert!(node.firsts.phone_ready("demo/a", 14), "secret was not consumed or exposed");
-    }
-    drop(occupied);
-    {
-        let mut node = shared.lock().unwrap();
-        let result = phone_status(&mut node, "demo/a", 15, address).unwrap();
-        assert_eq!(result["state"], "confirmed");
-        assert_eq!(result["expires_ms"], 12 + SECRET_FOR_MS, "retry never renews person authorization");
-        assert!(result["link"].is_string() && result["secret"].is_string());
-        assert_eq!(node.phone_port, address.port());
-        let replay = phone_status(&mut node, "demo/a", 16, address).unwrap();
-        assert!(replay["link"].is_null() && replay["secret"].is_null(), "one read only");
-        node.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while shared.lock().unwrap().phone_port != 0 && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(shared.lock().unwrap().phone_port, 0);
-}
-
-#[test]
-fn listener_readiness_requires_the_original_requester_and_a_live_unread_phone_yes() {
-    let (mut firsts, answer) = person();
-    firsts.ask(Purpose::Phone, "demo/a", "", "", 100).unwrap();
-    assert!(!firsts.phone_ready("demo/a", 101), "waiting is not permission");
-    *answer.lock().unwrap() = Some(true);
-    assert!(!firsts.phone_ready("demo/b", 102), "another requester cannot activate");
-    assert!(firsts.phone_ready("demo/a", 103));
-    assert!(firsts.phone_ready("demo/a", 104), "retry does not make another secret");
-    let confirmed = firsts.status("demo/a", 105);
-    assert_eq!(confirmed["expires_ms"], 102 + SECRET_FOR_MS);
-    assert!(!firsts.phone_ready("demo/a", 106), "a read yes cannot activate again");
-    let (mut late, answer) = person();
-    *answer.lock().unwrap() = Some(true);
-    late.ask(Purpose::Phone, "demo/a", "", "", 0).unwrap();
-    assert!(late.phone_ready("demo/a", 1));
-    assert!(!late.phone_ready("demo/a", SECRET_FOR_MS + 2), "expired yes is not renewed");
-    let (mut key, answer) = person();
-    *answer.lock().unwrap() = Some(true);
-    key.ask(Purpose::Key, "demo/a", KEY, "", 0).unwrap();
-    assert!(!key.phone_ready("demo/a", 1), "a key yes cannot open the phone endpoint");
-    let (mut refused, answer) = person();
-    *answer.lock().unwrap() = Some(false);
-    refused.ask(Purpose::Phone, "demo/a", "", "", 0).unwrap();
-    assert!(!refused.phone_ready("demo/a", 1), "a refusal leaves the endpoint closed");
-}
-
-#[test]
 fn nothing_is_made_until_the_person_says_yes_and_only_the_asker_reads_it() {
     let (mut firsts, answer) = person();
     firsts.ask(Purpose::Key, "demo/a", KEY, "", 1000).unwrap();
@@ -174,7 +86,7 @@ fn nothing_is_made_until_the_person_says_yes_and_only_the_asker_reads_it() {
     assert_eq!(said["state"], "confirmed");
     let secret = said["secret"].as_str().unwrap().to_string();
     assert!(firsts.status("demo/a", 3500)["secret"].is_null(), "the secret is read once");
-    assert!(!firsts.take(Purpose::Phone, &secret, "", 4000), "a key's secret adds no phone, and one try spends it");
+    assert!(!firsts.take(Purpose::Card, &secret, "", 4000), "a key's secret is no other kind of yes, and one try spends it");
     assert!(!firsts.take(Purpose::Key, &secret, KEY, 4000), "spent");
 }
 
@@ -182,26 +94,26 @@ fn nothing_is_made_until_the_person_says_yes_and_only_the_asker_reads_it() {
 fn a_guess_that_only_checks_never_spends_the_secret() {
     let (mut firsts, answer) = person();
     *answer.lock().unwrap() = Some(true);
-    firsts.ask(Purpose::Phone, "demo/a", "", "", 0).unwrap();
+    firsts.ask(Purpose::Key, "demo/a", KEY, "", 0).unwrap();
     let secret = firsts.status("demo/a", 10)["secret"].as_str().unwrap().to_string();
-    assert!(firsts.offered(Purpose::Phone, 20) && !firsts.offered(Purpose::Key, 20));
-    assert!(!firsts.matches(Purpose::Phone, "guess", 20) && !firsts.matches(Purpose::Phone, "", 20) && !firsts.matches(Purpose::Key, &secret, 20));
-    assert!(firsts.matches(Purpose::Phone, &secret, 30), "a wrong guess did not end it");
+    assert!(firsts.offered(Purpose::Key, 20) && !firsts.offered(Purpose::Card, 20));
+    assert!(!firsts.matches(Purpose::Key, "guess", 20) && !firsts.matches(Purpose::Key, "", 20) && !firsts.matches(Purpose::Card, &secret, 20));
+    assert!(firsts.matches(Purpose::Key, &secret, 30), "a wrong guess did not end it");
     firsts.spend();
-    assert!(!firsts.matches(Purpose::Phone, &secret, 40), "once spent it is gone");
+    assert!(!firsts.matches(Purpose::Key, &secret, 40), "once spent it is gone");
 }
 
 #[test]
 fn a_secret_adds_once_for_its_own_purpose_within_ten_minutes() {
     let (mut firsts, answer) = person();
     *answer.lock().unwrap() = Some(true);
-    firsts.ask(Purpose::Phone, "demo/a", "", "", 0).unwrap();
+    firsts.ask(Purpose::Key, "demo/a", KEY, "", 0).unwrap();
     let secret = firsts.status("demo/a", 10)["secret"].as_str().unwrap().to_string();
-    assert!(firsts.take(Purpose::Phone, &secret, "", 20));
-    assert!(!firsts.take(Purpose::Phone, &secret, "", 30), "once");
-    firsts.ask(Purpose::Phone, "demo/a", "", "", 40).unwrap();
+    assert!(firsts.take(Purpose::Key, &secret, KEY, 20));
+    assert!(!firsts.take(Purpose::Key, &secret, KEY, 30), "once");
+    firsts.ask(Purpose::Key, "demo/a", KEY, "", 40).unwrap();
     let late = firsts.status("demo/a", 50)["secret"].as_str().unwrap().to_string();
-    assert!(!firsts.take(Purpose::Phone, &late, "", 50 + SECRET_FOR_MS + 1), "ten minutes");
+    assert!(!firsts.take(Purpose::Key, &late, KEY, 50 + SECRET_FOR_MS + 1), "ten minutes");
 }
 
 #[test]
@@ -241,7 +153,7 @@ fn how_often_the_person_answered_never_refuses_a_request() {
     let (mut firsts, answer) = person();
     for n in 0..30u64 {
         *answer.lock().unwrap() = Some(n % 2 == 0);
-        firsts.ask(Purpose::Phone, "demo/a", "", "", n).unwrap_or_else(|e| panic!("request {n} was held back: {e}"));
+        firsts.ask(Purpose::Key, "demo/a", KEY, "", n).unwrap_or_else(|e| panic!("request {n} was held back: {e}"));
         firsts.status("demo/a", n);
     }
 }
@@ -250,7 +162,8 @@ fn how_often_the_person_answered_never_refuses_a_request() {
 fn a_second_request_while_one_is_open_is_told_what_is_open_and_what_to_do() {
     let (mut firsts, _) = person();
     firsts.ask(Purpose::Key, "demo/a", KEY, "", 0).unwrap();
-    let Err(refused @ Error::Quota(_)) = firsts.ask(Purpose::Phone, "demo/a", "", "", 6) else { panic!("a second question of the same asker is refused while one is open") };
+    let id = card(&mut firsts, "demo/a", &[b"payload"], false, 0);
+    let Err(refused @ Error::Quota(_)) = firsts.ask_card(Purpose::Card, "demo/a", &id, "", 6) else { panic!("a second question of the same asker is refused while one is open") };
     let said = refused.to_string();
     assert!(said.contains("your first person key") && !said.contains("minutes"), "it says what is waiting for the person, not for how long to wait: {said}");
 }
@@ -311,8 +224,9 @@ fn one_prompt_is_open_for_each_asker_and_one_asker_cannot_block_another() {
     let (mut firsts, _) = person();
     firsts.ask(Purpose::Key, "demo/a", KEY, "", 0).unwrap();
     firsts.ask(Purpose::Key, "demo/a", KEY, "", 5).unwrap();
-    assert!(matches!(firsts.ask(Purpose::Phone, "demo/a", "", "", 6), Err(Error::Quota(_))), "a second question of the same asker waits");
-    firsts.ask(Purpose::Phone, "demo/b", "", "", 10).expect("another asker's question is not blocked by the first asker's open one");
+    let id = card(&mut firsts, "demo/a", &[b"payload"], false, 0);
+    assert!(matches!(firsts.ask_card(Purpose::Card, "demo/a", &id, "", 6), Err(Error::Quota(_))), "a second question of the same asker waits");
+    firsts.ask(Purpose::Key, "demo/b", KEY, "", 10).expect("another asker's question is not blocked by the first asker's open one");
 }
 
 #[test]

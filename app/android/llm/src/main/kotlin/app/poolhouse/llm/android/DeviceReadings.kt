@@ -9,7 +9,8 @@ import android.net.ConnectivityManager
 import android.os.BatteryManager
 import android.os.PowerManager
 import app.poolhouse.llm.model.PhoneRoom
-import app.poolhouse.llm.pool.PhoneCondition
+
+data class PhoneCondition(val charging: Boolean, val batteryPercent: Int, val powerSave: Boolean, val thermalStatus: Int)
 
 fun phoneRoom(context: Context, freeStorage: Long): PhoneRoom {
     val memory = ActivityManager.MemoryInfo()

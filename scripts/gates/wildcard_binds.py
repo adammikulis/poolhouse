@@ -30,7 +30,7 @@ LAN = {
 """Every file that may name a wildcard listener, with why. A development or test file is not here."""
 
 WILD = re.compile(r"(?:0\.0\.0\.0|\[::\]|::|\*)(?::\d*)?|")
-FLAGS = frozenset({"--host", "--bind", "--listen", "--beacon-bind", "--phone", "-b"})
+FLAGS = frozenset({"--host", "--bind", "--listen", "--beacon-bind", "-b"})
 LISTENERS = frozenset({"bind", "create_server", "start_server", "HTTPServer", "ThreadingHTTPServer", "Server", "TCPServer",
                        "ThreadingTCPServer", "UDPServer", "ThreadingUDPServer", "run_app", "serve", "run"})
 RUST_BIND = re.compile(r"0\.0\.0\.0:|Ipv[46]Addr::UNSPECIFIED|\[::\]:")

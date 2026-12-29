@@ -177,7 +177,7 @@ def test_no_agent_reads_this_computer_s_guest_key(machine, tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
 def test_no_agent_reads_the_keys_the_node_writes_beside_its_socket(workspace_node, tmp_path, monkeypatch):
-    """A node with no keystore keeps its device key as a plain file, and every node keeps the key of its phone endpoint."""
+    """A node with no keystore keeps its device key as a plain file."""
     state = workspace_node.state.parent
     account = tmp_path.resolve() / "home"
     account.mkdir()
@@ -185,7 +185,7 @@ def test_no_agent_reads_the_keys_the_node_writes_beside_its_socket(workspace_nod
     monkeypatch.setenv("POOLHOUSE_HOME", str(state))
     machine = profile.Layout(home=account, state=state, primary=tmp_path / "checkout"), None
     assert len(bytes.fromhex((workspace_node.state / "device.key").read_text())) == 32, "a key, not the note of one kept elsewhere"
-    for name in ("device.key", "phone.key"):
+    for name in ("device.key",):
         _kept_from_every_agent(machine, tmp_path, workspace_node.state / name)
 
 

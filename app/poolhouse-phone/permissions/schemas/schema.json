@@ -295,18 +295,6 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "Enables the cancel command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cancel",
-          "markdownDescription": "Enables the cancel command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cancel command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cancel",
-          "markdownDescription": "Denies the cancel command without any pre-configured scope."
-        },
-        {
           "description": "Enables the chat command without any pre-configured scope.",
           "type": "string",
           "const": "allow-chat",
@@ -317,18 +305,6 @@
           "type": "string",
           "const": "deny-chat",
           "markdownDescription": "Denies the chat command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the confirm command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-confirm",
-          "markdownDescription": "Enables the confirm command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the confirm command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-confirm",
-          "markdownDescription": "Denies the confirm command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_model command without any pre-configured scope.",
@@ -353,18 +329,6 @@
           "type": "string",
           "const": "deny-download",
           "markdownDescription": "Denies the download command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the link command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-link",
-          "markdownDescription": "Enables the link command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the link command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-link",
-          "markdownDescription": "Denies the link command without any pre-configured scope."
         },
         {
           "description": "Enables the models command without any pre-configured scope.",
@@ -403,18 +367,6 @@
           "markdownDescription": "Denies the read_code command without any pre-configured scope."
         },
         {
-          "description": "Enables the request command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-request",
-          "markdownDescription": "Enables the request command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the request command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-request",
-          "markdownDescription": "Denies the request command without any pre-configured scope."
-        },
-        {
           "description": "Enables the set_node command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-node",
@@ -425,18 +377,6 @@
           "type": "string",
           "const": "deny-set-node",
           "markdownDescription": "Denies the set_node command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the state command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-state",
-          "markdownDescription": "Enables the state command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the state command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-state",
-          "markdownDescription": "Denies the state command without any pre-configured scope."
         },
         {
           "description": "Enables the stop_chat command without any pre-configured scope.",
@@ -463,18 +403,6 @@
           "markdownDescription": "Denies the stop_download command without any pre-configured scope."
         },
         {
-          "description": "Enables the unlink command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-unlink",
-          "markdownDescription": "Enables the unlink command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the unlink command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-unlink",
-          "markdownDescription": "Denies the unlink command without any pre-configured scope."
-        },
-        {
           "description": "Enables the use_model command without any pre-configured scope.",
           "type": "string",
           "const": "allow-use-model",
@@ -487,16 +415,10 @@
           "markdownDescription": "Denies the use_model command without any pre-configured scope."
         },
         {
-          "description": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`",
+          "description": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`"
-        },
-        {
-          "description": "What the linked computer's pages may ask: their own requests to that computer, signed by the phone, and whether it is linked.\n#### This permission set includes:\n\n- `allow-state`\n- `allow-request`\n- `allow-cancel`",
-          "type": "string",
-          "const": "computer-page",
-          "markdownDescription": "What the linked computer's pages may ask: their own requests to that computer, signed by the phone, and whether it is linked.\n#### This permission set includes:\n\n- `allow-state`\n- `allow-request`\n- `allow-cancel`"
+          "markdownDescription": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`"
         }
       ]
     }

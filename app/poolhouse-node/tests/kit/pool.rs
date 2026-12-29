@@ -27,7 +27,7 @@ pub struct Founded {
 pub fn found() -> Founded {
     let rig = Rig::new();
     let mut phone = FakePhone::new("admin phone");
-    rig.add(&mut phone, None);
+    rig.add(&phone);
     let typed = person();
     rig.node.lock().unwrap().persons.add(&typed.public(), "typed yes", super::grants::now_ms()).unwrap();
     let (name, token) = rig.session("demo", "lead");
@@ -50,7 +50,7 @@ impl Founded {
         let typed = self.typed.public();
         let fingerprint = self.typed.fingerprint();
         self.restarted(|root| {
-            for file in ["persons.json", "persons_removed.json", "persons_nonces.json", "phones.json"] {
+            for file in ["persons.json", "persons_removed.json", "persons_nonces.json"] {
                 let _ = std::fs::remove_file(root.join(file));
             }
             let entry = json!({"public": typed, "label": "typed yes", "at_ms": 1, "alg": "ed25519"});
@@ -60,12 +60,10 @@ impl Founded {
 
     /// This node stopped, its state directory changed by ``edit``, and started again with a new session.
     pub fn restarted(self, edit: impl FnOnce(&std::path::Path)) -> Founded {
-        let Founded { rig: Rig { node, dir, pushed }, phone, typed, .. } = self;
+        let Founded { rig: Rig { node, dir }, phone, typed, .. } = self;
         drop(node);
         edit(dir.path());
-        let mut reopened = super::node(dir.path());
-        reopened.pusher = Box::new(pushed.clone());
-        let rig = Rig { node: Mutex::new(reopened), dir, pushed };
+        let rig = Rig { node: Mutex::new(super::node(dir.path())), dir };
         let (name, token) = rig.session("demo", "lead");
         Founded { rig, phone, typed, name, token }
     }
@@ -76,9 +74,9 @@ impl Founded {
         self.rig.dir.path().join("pools").join(id)
     }
 
-    /// The reply of the phone endpoint to ``phone`` answering the request ``id`` with ``decision``.
+    /// The node's reply to ``phone`` answering the request ``id`` with ``decision``.
     pub fn answer(&self, phone: &FakePhone, id: &str, decision: &str) -> Value {
-        self.rig.phone("POST", "decide", "", phone.decision(&self.rig.get(phone, id), decision)).1
+        self.rig.decide(phone.decision(&self.rig.get(id), decision))
     }
 
     /// The id of the request the lead makes for ``action`` on ``resource``.
@@ -111,16 +109,6 @@ impl Founded {
         assert_eq!(code(reply), "denied", "{reply}");
         reply["error"]["message"].as_str().unwrap().to_string()
     }
-
-    /// What the phone endpoint answers to ``op`` for ``phone`` (with its token).
-    pub fn endpoint(&self, phone: &FakePhone, op: &str, body: Value) -> Value {
-        self.rig.phone("POST", op, &phone.token, body).1
-    }
-
-    /// The addresses the node has pushed to so far.
-    pub fn pushed_to(&self) -> Vec<String> {
-        self.rig.pushed.sent().into_iter().map(|(endpoint, _)| endpoint).collect()
-    }
 }
 
 const HOURS: i64 = 3_600_000;
@@ -134,11 +122,26 @@ impl Founded {
         self.rig.call("pool_submit", "", &self.token, json!({"act": act}))
     }
 
-    /// Let the hold run on the listing of the phone ``new`` as a second strong admin key of the same person, which the approval that added the
-    /// phone handed to the pool.
+    /// List ``new`` as a second strong admin key of the same person and let the hold on the listing run.
     pub fn add_admin(&self, new: &FakePhone) {
+        self.list_admin(new);
         self.pass(8 * 24 * HOURS);
-        assert!(self.authority().contains(&new.fingerprint()), "the approval that added the phone listed it as an admin key");
+        assert!(self.authority().contains(&new.fingerprint()), "the listed key counts when its hold has run");
+    }
+
+    /// List ``new`` as a second strong admin key of the same person; it counts once the hold on the listing has run.
+    pub fn list_admin(&self, new: &FakePhone) {
+        let (pool, prev, since) = {
+            let mut node = self.rig.node.lock().unwrap();
+            let gov = node.members.gov().unwrap();
+            let (epoch, prev) = gov.context();
+            (gov.id.clone(), prev, epoch + 1)
+        };
+        let terms = json!({"pool": pool, "prev": prev, "since": since, "person": "ann"});
+        let entry = json!({"key": new.public, "alg": "p256", "role": "admin", "claim": poolhouse_node::gov::keys::Claim::phone_keystore(), "person": "ann",
+                           "since": since, "acceptance": new.accept(&terms), "label": new.name});
+        let said = self.act("admin_add", json!({"entry": entry}));
+        assert_eq!(said["ok"], true, "{said}");
     }
 
     /// Move the awake clock of the pool on by ``ms`` and let the pool notice, as an idle node would at the next request that ticks it.

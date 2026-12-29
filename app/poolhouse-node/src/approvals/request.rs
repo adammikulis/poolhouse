@@ -38,7 +38,7 @@ fn again(node: &mut Node, found: &Approval) -> Result<Value> {
 
 /// What a session that asks for something while one of its requests waits is told: what waits, where, and what the person does now.
 pub fn waiting_words(open: &Approval) -> String {
-    format!("You already have a request waiting for the person: \"{}\" ({}). It is on their phone now. Tell them to open the Poolhouse app and answer it, and ask for the next thing after they have; another request from this session is not opened while this one waits.", open.title, open.id)
+    format!("You already have a request waiting for the person: \"{}\" ({}). It waits for their answer. Tell them to open the Poolhouse app and answer it, and ask for the next thing after they have; another request from this session is not opened while this one waits.", open.title, open.id)
 }
 
 /// The lines that say what looks off, beyond what the session's history says (`flags`): a scope declined before, a request nobody asked
@@ -89,7 +89,7 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     let Checked { asks, note, job, ttl } = check(node, p)?;
     let authority = Authority::of(node);
     if authority.governed() && !authority.any() {
-        return Err(Error::Denied("No admin phone of this pool is added to this device, so there is nobody here to ask: add the admin's phone to this device, then ask again.".into()));
+        return Err(Error::Denied("No admin key of this pool is held on this device, so there is nobody here to ask.".into()));
     }
     let scopes: Vec<(&str, &str)> = asks.iter().map(|a| (a.action.as_str(), a.resource.as_str())).collect();
     let same = same(board, &name, &scopes);
@@ -145,7 +145,6 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     };
     node.approvals.add(approval.clone())?;
     audit(node, "approval.request", &approval, &actions.join(","));
-    crate::phone::announce(node, &approval);
     let done = node.approvals.get(&approval.id).cloned().unwrap_or(approval);
     Ok(agent_view(node, &done))
 }

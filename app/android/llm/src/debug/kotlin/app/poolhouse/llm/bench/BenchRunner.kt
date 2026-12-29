@@ -65,7 +65,6 @@ class BenchRunner : Instrumentation() {
                 "info" -> info()
                 "download" -> download()
                 "run", "quality", "speed", "sustain" -> measure()
-                "pool" -> poolBench(context, text("model"), number("context", 8192), ::say)
                 "delete" -> say(JSONObject().put("event", "deleted").put("ok", store().delete(model())))
                 else -> throw IllegalArgumentException("No such action.")
             }

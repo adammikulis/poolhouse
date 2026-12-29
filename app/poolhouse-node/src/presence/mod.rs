@@ -1,7 +1,7 @@
 //! The step that says a person at this computer agrees, and the cards it answers.
 //!
 //! A node started with no `--presence` asks nobody (`Auto`): the user of this computer runs it, nothing waits for a person, and what a yes
-//! makes (the one-time secret that adds the first key or the first phone, or the ticket for a change the node drafted) is made at once. What
+//! makes (the one-time secret that adds the first key, or the ticket for a change the node drafted) is made at once. What
 //! a yes makes lives in the node's memory, never in a file, so a program that can write the state directory cannot leave one. The node
 //! raises no dialog of the operating system and reads no terminal.
 //!
@@ -42,8 +42,6 @@ pub fn boardless(method: &str) -> bool {
 pub enum Purpose {
     /// The first person key, enrolled with `person_enroll`.
     Key,
-    /// The first phone, added with the code in the link a phone scans.
-    Phone,
     /// A key the node made for a pool, for one change the node drafted: the yes enrols it and is the ticket for the change.
     PoolKey,
     /// A change the node drafted that keys already enrolled sign: the yes is the ticket for it.
@@ -54,17 +52,15 @@ impl Purpose {
     fn named(name: &str) -> Result<Purpose> {
         match name {
             "key" => Ok(Purpose::Key),
-            "phone" => Ok(Purpose::Phone),
             "pool_key" => Ok(Purpose::PoolKey),
             "card" => Ok(Purpose::Card),
-            _ => Err(Error::Invalid("purpose is key (the first person key), phone (the first phone), pool_key (the key a pool's card makes) or card (a change to sign)".into())),
+            _ => Err(Error::Invalid("purpose is key (the first person key), pool_key (the key a pool's card makes) or card (a change to sign)".into())),
         }
     }
 
     fn name(self) -> &'static str {
         match self {
             Purpose::Key => "key",
-            Purpose::Phone => "phone",
             Purpose::PoolKey => "pool_key",
             Purpose::Card => "card",
         }
@@ -73,7 +69,6 @@ impl Purpose {
     fn words(self) -> &'static str {
         match self {
             Purpose::Key => "your first person key",
-            Purpose::Phone => "your first phone",
             Purpose::PoolKey => "a key for a pool",
             Purpose::Card => "a change to a pool",
         }
@@ -120,14 +115,14 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
 }
 
 pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("A registered session asks for the first key or phone.".into()))?;
+    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("A registered session asks for the first key.".into()))?;
     let (by, now) = (format!("{}/{}", holder.board, holder.name), node.now_ms());
     if method == "ticket_spend" {
         return node.firsts.spend_payload(&by, text(p, "ticket")?, text(p, "payload")?, now).map(|()| json!({"spent": true})).map_err(|why| Error::Denied(why.into()));
     }
     if method == "presence_ask" {
         let purpose = Purpose::named(text(p, "purpose")?)?;
-        // The first key and the first phone are the person's own session's to ask. A change (a pool's card, a window, a join) is asked by the
+        // The first key is the person's own session's to ask. A change (a pool's card, a window, a join) is asked by the
         // person's own session too, and also by a live main session while nobody is asked (`may_ask`).
         let person = person_session(node, &holder);
         if !person && !(matches!(purpose, Purpose::PoolKey | Purpose::Card) && may_ask(node, &holder)) {
@@ -140,16 +135,15 @@ pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) 
             }
             node.firsts.ask_card(purpose, &by, text(p, "card")?, &terminal, now)?;
         } else {
-            // This computer's own key is enrolled by this prompt unless one is enrolled already, even when a phone's key came first, so that the
-            // computer never waits for a phone; a phone, or another key, is approved by a key that is enrolled.
-            let held = if purpose == Purpose::Key { node.persons.has_computer_key() } else { !node.persons.is_empty() };
-            if held {
-                return Err(Error::Denied("A person key is enrolled already: a further key or phone is approved by one that is, not by this prompt.".into()));
+            // This computer's own key is enrolled by this prompt unless one is enrolled already.
+            if node.persons.has_computer_key() {
+                return Err(Error::Denied("A person key is enrolled already: a further key is approved by one that is, not by this prompt.".into()));
             }
             node.firsts.ask(purpose, &by, text(p, "public")?, &terminal, now)?;
         }
     }
-    let mut out = phone_status(node, &by, now, "0.0.0.0:7449".parse().expect("fixed phone address"))?;
+    let mut out = node.firsts.status(&by, now);
+    out["presence"] = json!(node.firsts.kind());
     if out["state"] == "confirmed" && out["purpose"] == "pool_key" {
         if let Some(made) = node.firsts.take_key(&by) {
             out["public"] = json!(made.public);
@@ -180,22 +174,6 @@ pub(crate) fn main_session(node: &mut Node, holder: &crate::identity::Holder) ->
 /// no claim sets.
 pub(crate) fn person_session(node: &mut Node, holder: &crate::identity::Holder) -> bool {
     node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.person)).unwrap_or(false)
-}
-
-fn phone_status(node: &mut Node, by: &str, now: u64, listen: std::net::SocketAddr) -> Result<Value> {
-    if node.firsts.phone_ready(by, now) && node.phone_port == 0 {
-        if let Some(shared) = node.local_server.upgrade() {
-            crate::phone::http::start_locked(node, shared, listen)?;
-            node.pusher = Box::new(crate::phone::push::Web::start(&node.dir));
-        }
-    }
-    let mut out = node.firsts.status(by, now);
-    if out["state"] == "confirmed" && out["purpose"] == "phone" && out["secret"].is_string() {
-        let secret = out["secret"].as_str().unwrap_or_default().to_string();
-        out["link"] = json!(crate::phone::calls::link(node, &secret, out["expires_ms"].as_u64().unwrap_or(0)));
-    }
-    out["presence"] = json!(node.firsts.kind());
-    Ok(out)
 }
 
 #[cfg(test)]

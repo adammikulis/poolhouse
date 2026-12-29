@@ -42,10 +42,8 @@ pub const EXPIRED: &str = "expired";
 pub const CANCELLED: &str = "cancelled";
 pub const FAILED: &str = "failed";
 
-/// The kinds of approval: grants an agent asks for, a phone's own addition and a phone's removal.
+/// The kind of approval: grants an agent asks for.
 pub const GRANTS: &str = "grants";
-pub const PHONE_ADD: &str = "phone_add";
-pub const PHONE_REMOVE: &str = "phone_remove";
 
 /// How many requests wait on a node: memory. The person sees every one of them, and a request past it is told so.
 pub const MOST_PENDING: usize = 64;

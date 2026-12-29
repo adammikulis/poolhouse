@@ -761,7 +761,6 @@
   "tests/test_person_session_stamp.py": 4.5,
   "tests/test_phone_attestation.py": 229.7,
   "tests/test_phone_candidate_native.py": 31.1,
-  "tests/test_phone_friction.py": 0.1,
   "tests/test_phone_native_governance.py": 210.5,
   "tests/test_phone_receipt_native.py": 8.6,
   "tests/test_pi_edit_policy.py": 0.6,

@@ -167,14 +167,7 @@ token = "MLXPair"
 reason = "a torch/mlx implementation pair in the backend parity code"
 
 [[allow]]
-path = ["app/android/core/src/main/kotlin/app/poolhouse/core/store/SessionTree.kt",
-        "app/android/core/src/main/kotlin/app/poolhouse/core/store/Work.kt",
-        "app/android/core/src/testFixtures/kotlin/app/poolhouse/core/SampleComputer.kt",
-        "app/android/llm/src/debug/kotlin/app/poolhouse/llm/bench/PoolBench.kt",
-        "app/android/llm/src/main/kotlin/app/poolhouse/llm/engine/ModelHost.kt",
-        "app/android/llm/src/main/kotlin/app/poolhouse/llm/pool/PoolProtocol.kt",
-        "app/android/llm/src/test/kotlin/app/poolhouse/llm/pool/LocalEndpointTest.kt",
-        "app/android/llm/src/test/kotlin/app/poolhouse/llm/pool/PoolTest.kt"]
+path = ["app/android/llm/src/main/kotlin/app/poolhouse/llm/engine/ModelHost.kt"]
 words = ["pair"]
 reason = "Kotlin's own Pair type, a tuple of two values, in the Android app; nothing to do with membership"
 
