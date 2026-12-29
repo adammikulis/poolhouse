@@ -15,7 +15,7 @@ import pytest
 from net_site import gguf_bytes
 
 import poolhouse as ph
-from poolhouse import caller, http, hub, sentinel
+from poolhouse import caller, http, hub
 from poolhouse.api import models as api_models
 from poolhouse.hub import admission, hf_cache, listing, publishers, transfer
 from poolhouse.hub.admission import Trust
@@ -27,6 +27,7 @@ from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.pins_helpers import pins
 
 pytest_plugins = ["serve_node"]
 
@@ -62,10 +63,6 @@ def stand(monkeypatch, tmp_path):
             return server
 
         yield make
-
-
-def pins():
-    return sentinel.default().manifest.pins()
 
 
 def ref(repo: str = "maker/thing-GGUF", file: str = FILE) -> str:
