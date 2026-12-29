@@ -95,7 +95,7 @@ def members(*, timeout_s: float = 2.0, port: int = DEFAULT_HTTP_PORT) -> list[di
     if local is not None:
         found.append(describe(str(local.get("name") or "this machine"), f"http://127.0.0.1:{port}",
                               str(local.get("machine") or ""), local, is_self=True))
-    others = [row for row in services if row.fingerprint != own]
+    others = [row for row in services if row.fingerprint != own and row.answers]
     with ThreadPoolExecutor(max_workers=max(1, len(others))) as asking:
         answers = list(asking.map(lambda row: _asked(row, timeout_s), others))
     found.extend(sorted((a for a in answers if a), key=lambda a: a["name"]))

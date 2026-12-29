@@ -390,6 +390,29 @@ class TestThePoolView:
             finally:
                 served.close()
 
+    def test_only_the_founder_s_computer_is_offered_the_setup_for_away_from_home(self, node_binary, monkeypatch, tmp_path, open_page):
+        from poolhouse import api
+
+        with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
+            a.use()
+            api.pool.found("home", "open")
+            made = api.pool.add_device()
+            b.use()
+            api.pool.join(made["addresses"][0], fingerprint=made["fingerprint"])
+            for computer, offered in ((a, 1), (b, 0)):
+                computer.use()
+                served = gated(Serving(tmp_path / str(offered)))
+                try:
+                    served.cookie = sign_in(served)
+                    served.ui.setup_finished()
+                    page, errors = open_page(served, cookie=served.cookie)
+                    connections(page)
+                    page.get_by_role("button", name="Add a device", exact=True).wait_for()
+                    assert page.get_by_role("button", name="Reach devices away from home", exact=True).count() == offered
+                    assert not errors
+                finally:
+                    served.close()
+
     def test_a_code_on_show_stays_while_the_screen_draws_the_pool_again(self, node_binary, monkeypatch, tmp_path, open_page):
         from poolhouse import api
 

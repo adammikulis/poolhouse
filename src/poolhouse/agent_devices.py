@@ -218,7 +218,7 @@ class Asking:
     def devices(self) -> list[Any]:
         """The other devices whose daemon the node authorizes, as its service rows."""
         own = self.pool.own(self.identity).device
-        return [row for row in self.pool.services() if row.device != own]
+        return [row for row in self.pool.services() if row.device != own and row.answers]
 
     def _key(self) -> str:
         """This process's app key, written as its digest on the device board by the person's session the first time."""

@@ -157,3 +157,15 @@ def test_the_founder_gives_an_admitted_device_its_key_and_deletes_a_departed_one
     said["members"][0]["status"] = "left"
     pool.tend_tailscale(done)
     assert not pool_tailscale.configured(), "a device out of its pool keeps no client"
+
+
+def test_only_the_founder_s_device_sets_tailscale_up(monkeypatch):
+    """The app forgets the client on any other device of the pool (`tend_tailscale`), so none is taken there."""
+    joined = SimpleNamespace(governance="governed", members=(SimpleNamespace(this_device=True, joined_by="code"),
+                                                            SimpleNamespace(this_device=False, joined_by="found")))
+    monkeypatch.setattr(pool.caller, "marked", lambda: False)
+    monkeypatch.setattr(pool._node, "person_session", lambda: SimpleNamespace(token="t"))
+    monkeypatch.setattr(pool, "status", lambda: joined)
+    with pytest.raises(errors.Error, match="founded this pool"):
+        pool.set_up_tailscale("id-1", SECRET)
+    assert not pool_tailscale.configured()

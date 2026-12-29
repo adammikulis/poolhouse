@@ -22,6 +22,8 @@ HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 GENERATION = re.compile(r"[0-9a-f]{32}\Z")
 DOMAIN = b"poolhouse/service-request/v1"
 FIELDS = {"device", "name", "endpoint", "cert", "fingerprint", "generation", "service"}
+ASKS_ONLY = "https://127.0.0.1:9"
+"""The address of a service that only asks: a phone's daemon answers its own app alone, and is bound so that others answer it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +38,11 @@ class Binding:
     fingerprint: str
     generation: str
     service: str
+
+    @property
+    def answers(self) -> bool:
+        """Whether another device can call this service."""
+        return self.endpoint != ASKS_ONLY
 
     @property
     def certificate(self) -> str:

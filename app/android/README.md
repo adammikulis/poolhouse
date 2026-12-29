@@ -59,7 +59,8 @@ that is often absent, and then reads nothing without saying so.
 Then a notification: `NodeService` posts one when a member's request arrives.
 
 **Other devices' work.** The Agent jobs page lists, steers, stops and starts runs on the pool devices that gave the phone a project
-(`poolhouse project share <phone>` there; `poolhouse.agent_devices`). Still to do: check it on a phone.
+(`poolhouse project share <phone>` there; `poolhouse.agent_devices`). The phone's daemon answers nobody else, so its certificate is
+bound at `service_pool.ASKS_ONLY`, an address no device calls. Still to do: check it on a real phone.
 
 ## Build and install
 
@@ -112,8 +113,8 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `quiet`, `home`, `models`, `join`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named:
-on the emulator `install`, `quiet`, `home`, `models`, `join`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
+Steps: `install`, `quiet`, `home`, `models`, `join`, `devices`, `download`, `chat`, `boot`, `swipe`, `off`, `tailscale`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `join`, `devices`, `boot`, `swipe`, `off`, `tailscale`, `crashes`; on a phone `install`, `home`,
 `models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
 (the emulator alone) puts the app in no pool, opens it and holds that nothing of the node runs or
 listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
@@ -121,7 +122,9 @@ then force stops the app and holds that opening it runs the node again; `swipe` 
 the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
 runs, and turns it on again. The three never run on a person's phone. `join` is real, a pool: a
 real node in temporary state of its own founds one on this computer (`pool_computer.py`), its join code is shown to the camera, the app scans it and joins, and both sides must list each
-other, the computer reaching the phone. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
+other, the computer reaching the phone. `devices` then has that computer share a project with the phone and run a plumbing-only
+job (no model), which the Jobs page reads, steers and stops; `tailscale` founds a pool on the phone and opens "Reach devices away
+from home", sending nothing. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
 gets `report.txt`, numbered pictures of each place and step, and the app's own log. The emulator's
 pictures are the whole screen; a phone's are cut below the status bar, which also cuts into the app's top row.
 
