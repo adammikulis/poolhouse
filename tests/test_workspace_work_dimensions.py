@@ -13,22 +13,30 @@ AWARD = {"policy": "completion-quality-v1", "currency": "work-credit", "base": 1
          "total": 10, "quality": []}
 
 
-def outcome(agent, completion, *, outcome="accepted", verified_at=1000.0, model="first.gguf", runtime="llama.cpp",
-            model_source="local", runtime_source="reviewed", artifact="artifact-one", broker_runtime="broker-1",
-            alias=None, device_id="device-one", award=AWARD, review=None):
-    """One ledger row: a reviewed attempt (`contributions`) and, with `award`, the verified evidence it earned."""
-    provenance = {"model": model, "runtime": runtime, "model_source": model_source, "runtime_source": runtime_source,
-                  "artifact": {"id": artifact} if artifact else None, "broker_runtime": broker_runtime,
-                  "device_id": device_id}
-    if alias:
-        provenance["alias"] = alias
-    item = {"completion": completion, "agent": agent, "outcome": outcome, "verified_at": verified_at,
-            "provenance": provenance}
-    if review is not None:
-        item["review"] = review
+DEFAULTS = {"outcome": "accepted", "verified_at": 1000.0, "model": "first.gguf", "runtime": "llama.cpp",
+            "model_source": "local", "runtime_source": "reviewed", "artifact": "artifact-one",
+            "broker_runtime": "broker-1", "alias": None, "device_id": "device-one", "award": AWARD, "review": None}
+
+
+def outcome(agent, completion, **changed):
+    """One ledger row: a reviewed attempt (`contributions`) and, with `award`, the verified evidence it earned.
+
+    Keyword arguments override the `DEFAULTS` for this row.
+    """
+    fields = {**DEFAULTS, **changed}
+    provenance = {"model": fields["model"], "runtime": fields["runtime"], "model_source": fields["model_source"],
+                  "runtime_source": fields["runtime_source"],
+                  "artifact": {"id": fields["artifact"]} if fields["artifact"] else None,
+                  "broker_runtime": fields["broker_runtime"], "device_id": fields["device_id"]}
+    if fields["alias"]:
+        provenance["alias"] = fields["alias"]
+    item = {"completion": completion, "agent": agent, "outcome": fields["outcome"],
+            "verified_at": fields["verified_at"], "provenance": provenance}
+    if fields["review"] is not None:
+        item["review"] = fields["review"]
     row = {"agent": agent, "verified_tasks": 0, "evidence": [], "contributions": [item]}
-    if award is not None:
-        row["evidence"].append({"completion": completion, "award": award, "id": f"work:{completion}"})
+    if fields["award"] is not None:
+        row["evidence"].append({"completion": completion, "award": fields["award"], "id": f"work:{completion}"})
     return row
 
 
