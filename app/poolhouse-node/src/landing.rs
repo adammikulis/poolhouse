@@ -205,6 +205,9 @@ fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     if on && device.as_ref().is_some_and(|d| d.by == "open") {
         return Err(Error::Denied("a device that `open` admitted is never counted".into()));
     }
+    if on && node.members.is_guest(fingerprint) {
+        return Err(Error::Denied("that device is a guest of this pool, not one of yours; add it with \"Add my device\" to count it".into()));
+    }
     if fingerprint == node.cert.fingerprint() {
         return Err(Error::Invalid("this device's own entries always count".into()));
     }

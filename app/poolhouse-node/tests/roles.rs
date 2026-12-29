@@ -116,3 +116,12 @@ fn a_guest_sends_no_tests_and_takes_none() {
     assert!(matches!(to_guest.call(&put), Err(Error::Denied(_))), "nor does a guest's computer run the owner's tests");
     assert_eq!(guest.ok("shard_consent", "", "", json!({}))["accepts"], json!([]));
 }
+
+#[test]
+fn a_guest_is_never_marked_as_the_owners_device() {
+    let (a, guest) = with_guest();
+    let said = a.call("device_trust", "demo", &a.token, json!({"device": guest.fp(), "trusted": true}));
+    assert!(said["ok"] == false && said.to_string().contains("guest"), "{said}");
+    let pool = a.node.lock().unwrap().members.id.clone();
+    assert!(!a.node.lock().unwrap().device_trust.devices(&pool).contains(&guest.fp()));
+}
