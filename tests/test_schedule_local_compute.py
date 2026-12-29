@@ -20,6 +20,8 @@ from poolhouse import (
     backlog_ledger,
     daily_checks,
     jobs,
+    paths,
+    runtime_store,
 )
 from poolhouse.schedule import checks, local_compute, steps
 
@@ -218,3 +220,13 @@ def test_a_ledger_record_that_is_not_a_number_is_read_as_absent_and_the_check_st
     backlog_ledger.edit(root, lambda ledger: ledger.update(watch={"kind": "empty", "at": "long ago"}))
     assert used(root, at)[0] == "ok"
     assert backlog_ledger.read(root)["watch"]["at"] == at, "a watch with no usable time started afresh"
+
+
+def test_an_installed_runtime_knows_the_project_it_was_built_from(root, monkeypatch):
+    spec(root, "junk-job")
+    monkeypatch.setattr(paths, "source_checkout", lambda: None)   # as an installed runtime's job runs: from its own folder, with no checkout
+    assert local_compute._projects() == []
+    runtime_store.write_state({"checkout": str(root)})
+    assert local_compute._projects() == [root]
+    state, why = local_compute.used(now=time.time, runner=lambda: True, models=lambda: INSTALLED, tell=lambda _failures: None)
+    assert state == "ok" and "held" in why, (state, why)

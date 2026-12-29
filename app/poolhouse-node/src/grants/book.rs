@@ -128,7 +128,7 @@ pub struct Standing {
     pub ignored: Vec<(String, String)>,
 }
 
-fn refusal(authority: &Authority, persons: &Persons, own: &str, row: &Row, issue: &Issue, map: &Map<String, Value>, counted: bool) -> Option<&'static str> {
+fn refusal(authority: &Authority, persons: &Persons, waits: Option<&str>, own: &str, row: &Row, issue: &Issue, map: &Map<String, Value>, counted: bool) -> Option<&'static str> {
     if !counted {
         return Some("written by a device this one does not trust");
     }
@@ -136,6 +136,14 @@ fn refusal(authority: &Authority, persons: &Persons, own: &str, row: &Row, issue
         return Some("this action is granted on the device it applies to");
     }
     let sig = map.get("sig").and_then(Value::as_str).unwrap_or("");
+    if let Some(phone) = waits {
+        // What waits is approved one thing at a time: a grant of `*` or a prefix covers nothing while it waits.
+        if !crate::approvals::waits::exact(&issue.action, &issue.place.resource) {
+            return Some("this action waits for the person's phone, which approves one named thing at a time");
+        }
+        let approved = issue.person == phone && map.contains_key("approval") && persons.signed(phone, &signing_bytes(map), sig);
+        return (!approved).then_some("this action waits for the person's approval on their phone");
+    }
     if authority.pool_wide(&issue.action) {
         if !map.contains_key("approval") {
             return Some(NO_APPROVAL);
@@ -192,7 +200,7 @@ pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
             Some("issue") => match parse_issue(map) {
                 Ok(issue) if found.iter().any(|(_, i, why)| why.is_none() && i.gid == issue.gid) => ignored.push((row.id(), "that grant id was used before".to_string())),
                 Ok(issue) => {
-                    let why = refusal(&authority, &node.persons, &own, row, &issue, map, counted(&row.origin));
+                    let why = refusal(&authority, &node.persons, node.waits.key_for(node, &issue.action), &own, row, &issue, map, counted(&row.origin));
                     found.push((row.clone(), issue, why));
                 }
                 Err(e) => ignored.push((row.id(), e.to_string())),

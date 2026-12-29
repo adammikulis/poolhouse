@@ -169,7 +169,10 @@ def _unrunnable() -> str:
             f"none: deploy a commit that has them with `poolhouse runtime ensure`, then add the job")
 
 
-def _said_blockers() -> None:
+def _said_blockers(job: list[dict[str, Any]]) -> None:
+    """Say what holds the device now, for a job that waits for it."""
+    if not steps.waits_for_device(job):
+        return
     found = device.blockers()
     for line in found:
         say(f"blocking now: {line}")
@@ -252,7 +255,7 @@ def add(args: argparse.Namespace) -> int:
         say(autostart_note(autostart_check.state_word()))
         if why := _unrunnable():
             say(f"blocking now: {why}")
-        _said_blockers()
+        _said_blockers(job["steps"])
         say("nothing was scheduled: --dry-run")
         return 0
     made = add_job(file, Asked(at, latest, args.name, args.code, args.python, args.notify, args.max_hours, every))
@@ -263,7 +266,7 @@ def add(args: argparse.Namespace) -> int:
             f"while it is")
     say(f"the notice goes to {made.by['agent'] or '#announcements'}; `poolhouse schedule show {made.id}`")
     say(autostart_note(autostart_check.state_word()))
-    _said_blockers()
+    _said_blockers(made.steps)
     return 0
 
 

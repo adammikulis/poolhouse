@@ -368,8 +368,12 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         try:
             with bound(ASKING, pid), grant.broker_grant():
                 info = launcher.start(spec, timeout=timeout, how=how, on_event=caller.on_event, say=caller.say)
-            return self._held_by(info, spec, pid, caller.label or who(),
-                                 provenance.observe(pid, caller.claim))
+            if info.adopted:
+                self.adopt()   # who holds it is on record, perhaps another broker's, and letting this lease go must not stop it under them
+            record = provenance.observe(pid, caller.claim)
+            if how.borrow:
+                record = {**record, "borrowed": True}
+            return self._held_by(info, spec, pid, caller.label or who(), record)
         finally:
             self.unclaim(reservation, pid)
 
@@ -403,6 +407,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
                 self.servers[info.port] = held
             elif not info.adopted:
                 held.info = info
+            if entry.get("owner_pid") == info.pid:   # put up by hand: its own hold, which no look at the holders on file counts
+                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse serve up")
             held.holders[lease] = (pid, label)
             named = {"draft": Path(str(entry.get("draft") or "")).name} if entry.get("asked") else {}
             held.records[lease] = {**record, **named}
@@ -417,6 +423,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         self.taken.pop(info.lease, None)
         with self._cond:
             held = self.servers.get(info.port)
+            borrowed = held is not None and bool(held.records.get(info.lease, {}).get("borrowed"))
             if held is not None:
                 self._end(held, info.lease)
                 held.idle_since = time.monotonic()
@@ -427,7 +434,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
             if not info.adopted and info.pid:
                 self._end_server(info, grace_s=grace_s)
             return
-        if held.holders or held.loading or not held.ours:
+        if held.holders or held.loading or not held.ours or borrowed:
             return
         if why := self._in_use(held):
             self._keep(held, why)

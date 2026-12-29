@@ -385,11 +385,12 @@ def serve(
     say: Callable[[str], None] | None = None,
     reason: str = "",
     adopt_only: bool = False,
+    borrow: bool = False,
     **spec_kwargs: object,
 ) -> Iterator[ServerInfo]:
     """Run a server for the duration of the block, yielding its ``ServerInfo``.
 
-    ``roam``, ``escalate``, ``anyway``, ``iq``, ``on_event``, ``say``, ``reason`` and ``adopt_only`` go to
+    ``roam``, ``escalate``, ``anyway``, ``iq``, ``on_event``, ``say``, ``reason``, ``adopt_only`` and ``borrow`` go to
     :meth:`~poolhouse.serve.broker_leasing.Leasing.take` of ``manager``'s broker. The keyword ``keep=True`` (not a spec field) leaves a server this block started up when it
     ends, recorded under its own pid as `poolhouse serve up` leaves one, so the next caller takes it warm; `poolhouse serve down` ends it.
     """
@@ -409,5 +410,6 @@ def serve(
             for note in resolved.notes:
                 say(note)
     with manager.broker.leased(spec, keep=keep, timeout=timeout, roam=roam, escalate=escalate, anyway=anyway, iq=iq,
-                               on_event=on_event, say=say, reason=reason, adopt_only=adopt_only) as info:
+                               on_event=on_event, say=say, reason=reason, adopt_only=adopt_only,
+                               borrow=borrow) as info:
         yield info

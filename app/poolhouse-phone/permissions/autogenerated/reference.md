@@ -14,6 +14,9 @@ What the phone's own page may ask: its node, the camera's frames and the model o
 - `allow-delete-model`
 - `allow-chat`
 - `allow-stop-chat`
+- `allow-approval-key`
+- `allow-sign-choices`
+- `allow-sign-decision`
 
 ## Permission Table
 
@@ -23,6 +26,32 @@ What the phone's own page may ask: its node, the camera's frames and the model o
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`poolhouse-phone:allow-approval-key`
+
+</td>
+<td>
+
+Enables the approval_key command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-approval-key`
+
+</td>
+<td>
+
+Denies the approval_key command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -202,6 +231,58 @@ Enables the set_node command without any pre-configured scope.
 <td>
 
 Denies the set_node command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:allow-sign-choices`
+
+</td>
+<td>
+
+Enables the sign_choices command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-sign-choices`
+
+</td>
+<td>
+
+Denies the sign_choices command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:allow-sign-decision`
+
+</td>
+<td>
+
+Enables the sign_decision command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-sign-decision`
+
+</td>
+<td>
+
+Denies the sign_decision command without any pre-configured scope.
 
 </td>
 </tr>

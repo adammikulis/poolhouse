@@ -211,14 +211,14 @@ def tail_library(sdk: Path, env: dict[str, str], out: Path) -> int:
 
 
 def phone_page(out: Path) -> None:
-    """The app's page on a phone: the desktop's own shell and components, with `phone-device` ahead of them, and the files it loads."""
+    """The app's page on a phone: the desktop's own shell and components, with `phone-device` and `phone-approvals` ahead of them, and the files it loads."""
     from poolhouse.fleet import page
 
     web = ROOT / "src" / "poolhouse" / "fleet" / "web"
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(ROOT / "src" / "poolhouse" / "ui" / "assets", out / "ui" / "poolhouse-ui")
     shutil.copytree(web, out / "ui" / "static", ignore=shutil.ignore_patterns("components", "shell.html"))
-    (out / "index.html").write_text(page.render(("phone-device", *page.COMPONENTS)), encoding="utf-8")
+    (out / "index.html").write_text(page.render(("phone-device", "phone-approvals", *page.COMPONENTS)), encoding="utf-8")
 
 
 def tauri_environment(env: dict[str, str], sdk: Path, cli: Path, rust: dict[str, str]) -> dict[str, str]:

@@ -16,11 +16,17 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import org.json.JSONArray
 import java.io.File
 import kotlin.concurrent.thread
 
 private const val CHANNEL = "poolhouse-node"
 private const val NOTICE = 43
+private const val APPROVALS = "poolhouse-approvals"
+private const val APPROVAL_NOTICE = 44
+/** What the daemon writes of the requests that wait for this phone (`poolhouse.phone_approvals`). */
+private const val WAITING = "approvals-waiting.json"
+private const val WATCH_MS = 3_000L
 internal const val TAG = "PoolhouseNode"
 private const val LOG_BYTES = 1L shl 20
 private const val LONGEST_PAUSE = 60_000L
@@ -54,6 +60,7 @@ internal object NodeLibrary {
 class NodeService : Service() {
     private var multicast: WifiManager.MulticastLock? = null
     private var keeper: Thread? = null
+    private var watcher: Thread? = null
 
     @Volatile private var daemon: Process? = null
 
@@ -87,11 +94,54 @@ class NodeService : Service() {
                 }
             }
         }
+        if (watcher == null) {
+            watcher = thread(name = "poolhouse-approvals", isDaemon = true) { watch() }
+        }
         return START_STICKY
     }
 
+    /** Post a notification for each request that newly waits for this phone, and take away those that no longer do. */
+    private fun watch() {
+        val notices = getSystemService(NotificationManager::class.java)
+        notices.createNotificationChannel(NotificationChannel(APPROVALS, "Requests waiting for you", NotificationManager.IMPORTANCE_HIGH))
+        val waiting = File(NodeSwitch.root(this), WAITING)
+        waiting.delete()
+        val shown = mutableSetOf<String>()
+        while (!ending) {
+            try {
+                val list = if (waiting.exists()) JSONArray(waiting.readText()) else JSONArray()
+                val now = (0 until list.length()).map { list.getJSONObject(it) }.associateBy { it.getString("id") }
+                for ((id, each) in now) {
+                    if (shown.add(id)) notices.notify(id, APPROVAL_NOTICE, asked(each.getString("computer"), each.getString("title")))
+                }
+                for (id in shown - now.keys) notices.cancel(id, APPROVAL_NOTICE)
+                shown.retainAll(now.keys)
+                Thread.sleep(WATCH_MS)
+            } catch (ended: InterruptedException) {
+                return
+            } catch (unreadable: Exception) {
+                Log.w(TAG, "the requests that wait could not be read", unreadable)
+                Thread.sleep(WATCH_MS)
+            }
+        }
+    }
+
+    private fun asked(computer: String, title: String): Notification =
+        Notification.Builder(this, APPROVALS)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("$computer is waiting for you")
+            .setContentText(title)
+            .setStyle(Notification.BigTextStyle().bigText(title))
+            .setContentIntent(opening())
+            .setAutoCancel(true)
+            .build()
+
+    private fun opening(): PendingIntent? =
+        packageManager.getLaunchIntentForPackage(packageName)?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+
     override fun onDestroy() {
         ending = true
+        watcher?.interrupt()
         keeper?.interrupt()
         daemon?.destroy()
         multicast?.release()
@@ -166,14 +216,12 @@ class NodeService : Service() {
     }
 
     private fun notice(text: String): Notification {
-        val open = packageManager.getLaunchIntentForPackage(packageName)
-            ?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
         val stop = PendingIntent.getService(this, 1, Intent(this, NodeService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Poolhouse")
             .setContentText(text)
-            .setContentIntent(open)
+            .setContentIntent(opening())
             .addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
             .setOngoing(true)
             .build()

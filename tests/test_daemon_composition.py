@@ -4,7 +4,7 @@ import io
 
 import pytest
 
-from poolhouse import backlog_keep, strays
+from poolhouse import backlog_keep, phone_approvals, strays
 from poolhouse.api import pool
 from poolhouse.board import model_uploads, service_binding
 from poolhouse.cli import daemon as composition
@@ -65,7 +65,7 @@ def test_the_phone_app_gets_a_daemon_that_answers_the_phone_alone_and_holds_the_
         keyring.set_keyring(held)
     [(argv, handed)] = received
     assert argv[:2] == ["--name", "Pixel"] and argv[2:4] == ["--host", "127.0.0.1"] and argv[4] == "--port" and int(argv[5]) > 0
-    assert (handed.pool_actions, handed.announcer, handed.member_box, handed.keepers) == (pool, None, None, (pool.keep_tailscale,))
+    assert (handed.pool_actions, handed.announcer, handed.member_box, handed.keepers) == (pool, None, None, (pool.keep_tailscale, phone_approvals.keep))
     assert handed.compute_service is service_binding.Keeper and handed.asks_only, "no other device answers an unbound phone"
     assert handed.signed_only, "every app on the phone reaches its port"
     settings = Settings.load(runtime_paths.default_root() / "settings.json")

@@ -45,8 +45,11 @@ class Leasing:
         if iq == "block":
             quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers, asked=iq)
         claim = {**provenance.asked(reason), **({"yields": True} if guest else {})}
+        options = asdict(replace(asked, iq=iq))
+        if not asked.borrow:   # a broker from before the option refuses a key it does not know, and is asked until it hands over
+            del options["borrow"]
         info = self.start(spec, Caller(on_event=on_event, say=say or self.manager.say, claim=claim),
-                          timeout=timeout, options=asdict(replace(asked, iq=iq)))
+                          timeout=timeout, options=options)
         if info.lease:
             self.taken[info.lease] = info
         return info

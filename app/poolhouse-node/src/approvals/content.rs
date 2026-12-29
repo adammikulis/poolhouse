@@ -149,6 +149,8 @@ pub fn pool_line(policy: &str, joining: bool) -> String {
 pub struct Line<'a> {
     pub action: &'a str,
     pub resource: &'a str,
+    /// The sentence of what it does, where the action and resource alone do not say it.
+    pub said: Option<String>,
     pub lasts_ms: u64,
     pub uses: Option<u64>,
     pub review: bool,
@@ -211,7 +213,7 @@ pub fn grants_text(d: &Draft) -> (String, String, &'static str) {
     let many = d.lines.len() > 1;
     for (i, l) in d.lines.iter().enumerate() {
         let n = if many { format!(" {}", i + 1) } else { String::new() };
-        out.push(format!("ASK{n}: {}", sentence(l.action, l.resource)));
+        out.push(format!("ASK{n}: {}", l.said.clone().unwrap_or_else(|| sentence(l.action, l.resource))));
         out.push(format!("SCOPE{n}: {}", scope(d, l)));
     }
     out.extend(d.ctx.held_line());
