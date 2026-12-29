@@ -16,7 +16,7 @@ const MINUTE: i64 = 60_000;
 
 /// A device-signed admit of ``guest`` signed by the device made from ``signer``, with ``via``.
 fn device_admit(g: &mut GovPool, signer: u8, guest: &Identity, via: &str) -> Ingest {
-    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via, &g.id), wall_ms()).unwrap();
     device_sign(&mut act, signer);
     take(g, act)
 }
@@ -278,7 +278,7 @@ fn a_member_that_relays_a_admission_signers_admit_cannot_undo_it_by_adding_its_o
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     assert_eq!(take(&mut g, act.clone()), Ingest::Accepted);
     let mut relayed = act.clone();
@@ -294,7 +294,7 @@ fn an_admit_carrying_the_signature_of_a_device_that_may_not_admit_is_refused() {
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     device_sign(&mut act, plain_seed);
     assert!(matches!(take(&mut g, act), Ingest::Refused(_)));
@@ -339,7 +339,7 @@ fn an_admit_held_with_a_second_device_signature_still_counts_for_the_admission_s
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     assert_eq!(take(&mut g, act.clone()), Ingest::Accepted);
     let reopened = reopened_with_signature(&mut g, &act.id(), plain_seed);
@@ -384,7 +384,7 @@ fn a_device_that_left_admits_nobody_whatever_time_it_puts_on_the_admit() {
     assert_eq!(device_leave(&mut g, &member, &[20]), Ingest::Accepted);
     advance(&mut g, 10);
     let guest = ident(30);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment"), wall_ms() - MINUTE as u64).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16)), wall_ms() - MINUTE as u64).unwrap();
     device_sign(&mut act, 20);
     take(&mut g, act);
     assert!(!is_member(&g, &guest), "it was seen after the leave, so it was signed by a device that was not a member");

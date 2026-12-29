@@ -174,11 +174,24 @@ fn unknown() -> Error {
 
 /// Why this device does not take the tests of a device, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`). Membership
 /// is the only rule: a device that turned sharing off is the one exception, and that is a setting of the device.
-pub(crate) fn not_taken(consent: &Consent) -> String {
+pub(crate) fn not_taken(consent: &Consent, guest: bool) -> String {
+    if guest {
+        return "test shards are not for a guest: a guest of this pool calls its models, and neither sends tests to its computers nor runs them".into();
+    }
     match consent.mode {
         consent::Mode::Off => "test shards are off on this device: it turned test sharing off, and the members of its pool send it tests again once it is on".into(),
         consent::Mode::On => "this device takes tests only from the members of its pool that were invited, by a join code or at founding (a device that joined under policy open is not one), and you are not one here".into(),
     }
+}
+
+/// Whether the device ``fp`` or this one is a guest of the pool, which shares no test shards.
+pub(crate) fn guests(node: &Node, fp: &str) -> bool {
+    node.members.is_guest(fp) || node.members.is_guest(&node.cert.fingerprint())
+}
+
+/// `guests`, for the words of a refusal: a device nobody invited (joined under `open`) is told that, not that it is a guest.
+pub(crate) fn invited_guest(node: &Node, fp: &str) -> bool {
+    guests(node, fp) && node.members.vouched(fp)
 }
 
 impl Shards {
@@ -220,7 +233,7 @@ impl Shards {
             let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
             node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not taken here ({})", &fp[..8], consent.mode.word()))?;
         }
-        Err(Error::Denied(not_taken(&consent)))
+        Err(Error::Denied(not_taken(&consent, invited_guest(node, fp))))
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
@@ -228,13 +241,13 @@ impl Shards {
         let mut reason = String::new();
         let mut python = Value::Null;
         let allowed = consent.reaches(node, fp);
-        if !allowed && !node.members.vouched(fp) {
+        if !allowed && (!node.members.vouched(fp) || guests(node, fp)) {
             // A device nobody vouched for (one that joined under `open`) is told that it is not taken, and nothing of this device: not its platform, its
             // name, its fingerprint or how busy it is.
-            return Ok(json!({"accepts": false, "reason": not_taken(&consent), "allowed": false}));
+            return Ok(json!({"accepts": false, "reason": not_taken(&consent, invited_guest(node, fp)), "allowed": false}));
         }
         if !allowed {
-            reason = not_taken(&consent);
+            reason = not_taken(&consent, false);
         } else {
             let places = &node.shard_places;
             // The same question `shard_start` asks, so that what this device advertises is what it then starts.

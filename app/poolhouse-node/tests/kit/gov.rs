@@ -184,13 +184,15 @@ pub fn device_sign(act: &mut Act, seed: u8) {
     act.add_signature(ActSig { kind: SigKind::Device, key: ident(seed).fingerprint(), sig });
 }
 
-pub fn admit_body(device: &Identity, name: &str, how: &str, via: &str) -> Value {
-    json!({"cert": hex(&device.der), "name": name, "how": how, "via": via})
+/// ``person`` is whose the device is: the pool's id for one of the owner's. An admit by segment is a guest's, whatever is passed.
+pub fn admit_body(device: &Identity, name: &str, how: &str, via: &str, person: &str) -> Value {
+    let person = if via == "segment" { "ee".repeat(16) } else { person.to_string() };
+    json!({"cert": hex(&device.der), "name": name, "how": how, "via": via, "person": person})
 }
 
 /// An `admit` of ``device`` signed by the admin keys ``seeds``.
 pub fn admit(g: &GovPool, device: &Identity, seeds: &[u8]) -> Act {
-    make(g, "admit", admit_body(device, "laptop", "join-code", ""), seeds)
+    make(g, "admit", admit_body(device, "laptop", "join-code", "", &g.id), seeds)
 }
 
 pub fn is_member(g: &GovPool, device: &Identity) -> bool {

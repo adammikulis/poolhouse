@@ -437,7 +437,9 @@ impl GovPool {
         let via = act.body["via"].as_str().unwrap_or("");
         match act.kind.as_str() {
             "leave" => device.status == Status::Active && act.body["fingerprint"] == key,
-            "admit" => (self.state.chain.latest().charter.policy == Policy::Open && via == "segment") || (via.is_empty() && (self.state.roster.admission_signers.contains_key(key) || self.state.roster.held_a_window(key))),
+            // a guest admits nobody, and a member of an open pool admits a guest only
+            "admit" => (self.state.chain.latest().charter.policy == Policy::Open && via == "segment" && act.body["person"].as_str() != Some(self.id.as_str()))
+                || (via.is_empty() && device.person == self.id && (self.state.roster.admission_signers.contains_key(key) || self.state.roster.held_a_window(key))),
             _ => false,
         }
     }

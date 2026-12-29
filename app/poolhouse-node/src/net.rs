@@ -750,9 +750,18 @@ impl Net {
             }),
             "add_device" => self.admitted(Source::Network, EffectFlow::AddDevice, |op| {
                 let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::AddDevice).map_err(activity_error)?;
+                let owner = match c.params.get("role").and_then(Value::as_str).unwrap_or("guest") {
+                    "owner" => true,
+                    "guest" => false,
+                    _ => return Err(Error::Invalid("a role is owner or guest".into())),
+                };
+                if owner {
+                    let mut node = tracked_node(&self.node, Source::Network)?;
+                    crate::poolapi::person_only(&mut node, &c.token, "add_device", "the device the code admits gets everything of this pool")?;
+                }
                 let by_yes = self.allow_join(c, peer)?;
                 let ttl_s = c.params.get("ttl_s").and_then(Value::as_u64).unwrap_or(120);
-                self.open_window(text("passphrase"), ttl_s, c.params.get("presigned") == Some(&Value::Bool(true)), by_yes, op)
+                self.open_window(text("passphrase"), ttl_s, c.params.get("presigned") == Some(&Value::Bool(true)), by_yes, owner, op)
             }),
             "join_pool" => self.admitted(Source::Network, EffectFlow::Join, |op| {
                 let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::Join).map_err(activity_error)?;
@@ -844,7 +853,7 @@ impl Net {
             // and any device that is not such a member, is refused here.
             let consent=shard::consent::load_or_off(&node.dir);
             if !consent.reaches(&node,&fp) {
-                return Err(Error::Denied(shard::host::not_taken(&consent)));
+                return Err(Error::Denied(shard::host::not_taken(&consent, shard::host::invited_guest(&node, &fp))));
             }
             if request["op"]=="shard_start" {
                 node.record_event("shard_send",&fp,&format!("{}/{} asked {} to run tests",who.board,who.name,name.chars().take(60).collect::<String>()))?;

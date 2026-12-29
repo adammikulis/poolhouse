@@ -111,7 +111,8 @@ fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
     match parsed {
         Body::Admit(a) => {
             let fingerprint = body::cert_of(&a).map(|(_, f)| short(&f)).unwrap_or_default();
-            format!("Let the device {} (certificate {fingerprint}) join the pool.", quoted(&a.name))
+            let whose = if a.person == act.pool { "as one of your own" } else { "as a guest" };
+            format!("Let the device {} (certificate {fingerprint}) join the pool {whose}.", quoted(&a.name))
         }
         Body::Remove(r) => format!("Remove {} from the pool; it stops working with every device at once.", device(g, &r.fingerprint)),
         Body::Leave(d) => format!("Let {} leave the pool.", device(g, &d.fingerprint)),

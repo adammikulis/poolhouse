@@ -31,7 +31,7 @@ fn open_pool() -> (tempfile::TempDir, GovPool, String) {
 fn open_admits(g: &GovPool, seed: u8, fingerprint: &str, n: usize) -> Vec<Act> {
     let guest = ident(30);
     (0..n).map(|i| {
-        let mut act = g.new_act("admit", admit_body(&guest, &format!("guest {i}"), "open", "segment"), wall_ms()).unwrap();
+        let mut act = g.new_act("admit", admit_body(&guest, &format!("guest {i}"), "open", "segment", &"ee".repeat(16)), wall_ms()).unwrap();
         fast_sign(&mut act, seed, fingerprint);
         act
     }).collect()

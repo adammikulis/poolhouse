@@ -30,6 +30,8 @@ pub struct Admit {
     /// `segment` when an open pool's member checked that the device is on its network segment.
     #[serde(default)]
     pub via: String,
+    /// The person the device belongs to: the pool's id for a device of the owner's (the `owner` role), any other id for a `guest`.
+    pub person: String,
 }
 
 /// A device named by the fingerprint of its certificate.
@@ -183,6 +185,9 @@ pub fn cert_of(admit: &Admit) -> Result<(Vec<u8>, String)> {
 
 fn check_admit(a: &Admit) -> Result<()> {
     cert_of(a)?;
+    if !(a.person.len() == 32 && a.person.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        return bad("an admit names the person the device belongs to, 32 hex digits");
+    }
     if !HOW.contains(&a.how.as_str()) || !(a.via.is_empty() || a.via == "segment") || a.name.chars().count() > 80 {
         return bad("an admit says how the device came in, and by `segment` only when it did");
     }

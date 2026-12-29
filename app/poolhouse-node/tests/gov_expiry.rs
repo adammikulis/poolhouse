@@ -26,7 +26,7 @@ fn refused(i: Ingest) -> String {
 
 /// An `admit` of a new device written ``ago`` ms ago and signed by ann.
 fn old_admit(g: &poolhouse_node::gov::pool::GovPool, ago: u64) -> Act {
-    let mut act = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms() - ago).unwrap();
+    let mut act = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms() - ago).unwrap();
     sign(&mut act, A);
     act
 }
@@ -48,7 +48,7 @@ fn a_window_a_signer_did_not_sign_is_no_window() {
     let mut stale = old_admit(&g, 2 * HOUR_U);
     stale.not_after = wall_ms() + HOUR_U;
     assert!(refused(take(&mut g, stale)).contains("does not verify"), "moving not_after after the signature makes the signature fail");
-    let mut resigned = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms() - 2 * HOUR_U).unwrap();
+    let mut resigned = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms() - 2 * HOUR_U).unwrap();
     resigned.not_after = wall_ms() + HOUR_U;
     sign(&mut resigned, A);
     assert_eq!(take(&mut g, resigned), Ingest::Accepted, "a window the key signed is the window: the signer chose a long one and the pool takes it");
@@ -58,16 +58,16 @@ fn a_window_a_signer_did_not_sign_is_no_window() {
 fn a_window_that_is_empty_or_longer_than_a_week_is_no_act() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Secure);
     for (what, window) in [("none", 0), ("a week and a millisecond", LONG_WINDOW_MS + 1), ("a year", 365 * 24 * HOUR_U)] {
-        let mut act = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms()).unwrap();
+        let mut act = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms()).unwrap();
         act.not_after = act.at_ms + window;
         sign(&mut act, A);
         assert!(refused(take(&mut g, act)).contains("good for a time"), "{what}");
     }
-    let mut before = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms()).unwrap();
+    let mut before = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms()).unwrap();
     before.not_after = before.at_ms - 1;
     sign(&mut before, A);
     assert!(refused(take(&mut g, before)).contains("good for a time"), "a window that ended before the act was written");
-    let mut week = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms()).unwrap();
+    let mut week = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms()).unwrap();
     week.not_after = week.at_ms + LONG_WINDOW_MS;
     sign(&mut week, A);
     assert_eq!(take(&mut g, week), Ingest::Accepted, "a week exactly is the most");
@@ -76,7 +76,7 @@ fn a_window_that_is_empty_or_longer_than_a_week_is_no_act() {
 #[test]
 fn an_act_of_the_version_before_is_refused_in_one_sentence() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Secure);
-    let mut old = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", ""), wall_ms()).unwrap();
+    let mut old = g.new_act("admit", admit_body(&ident(10), "laptop", "join-code", "", &g.id), wall_ms()).unwrap();
     old.v = 1;
     sign(&mut old, A);
     assert!(refused(take(&mut g, old)).contains("another version of Poolhouse"));

@@ -65,7 +65,8 @@ fn change(act: &Act, pool: &GovPool, depth: usize) -> Result<String> {
     Ok(match body::parse(act)? {
         Body::Admit(admit) => {
             let (_, fingerprint) = body::cert_of(&admit)?;
-            format!("Admit device {}\nCertificate: {fingerprint}\nJoining method: {}\nLocal network checked: {}", quote(&admit.name), admit.how, if admit.via == "segment" { "yes" } else { "no" })
+            let role = if admit.person == act.pool { "one of the owner's devices" } else { "guest" };
+            format!("Admit device {}\nCertificate: {fingerprint}\nRole: {role}\nJoining method: {}\nLocal network checked: {}", quote(&admit.name), admit.how, if admit.via == "segment" { "yes" } else { "no" })
         }
         Body::Remove(remove) => {
             let mut lines = vec![format!("Remove {}", named_device(pool, &remove.fingerprint)), "Retain only these recorded board entries:".into()];

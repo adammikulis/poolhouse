@@ -158,6 +158,9 @@ pub struct Device {
     /// The fingerprint of the device that recorded this, or why (`join-code`, `open`, `self`).
     #[serde(default)]
     pub by: String,
+    /// The person the device belongs to (the admit's): the pool's id for one of the owner's devices.
+    #[serde(default)]
+    pub person: String,
 }
 
 impl Device {
@@ -232,7 +235,7 @@ impl Pool {
         }
         let fingerprint = cert_fingerprint(der);
         let name = shown_name(name, 80);
-        self.devices.insert(fingerprint.clone(), Device { fingerprint, cert: hex(der), name, status: Status::Active, at: now_ms, by: "self".into() });
+        self.devices.insert(fingerprint.clone(), Device { fingerprint, cert: hex(der), name, status: Status::Active, at: now_ms, by: "self".into(), person: String::new() });
     }
 
     /// Name the project of an unfounded device, for the pools it may join.
@@ -276,6 +279,17 @@ impl Pool {
             && self.devices.get(fingerprint).is_some_and(|d| {
                 d.status == Status::Active && matches!(d.by.as_str(), "found" | "join-code" | "tap" | "delegate" | "handoff")
             })
+    }
+
+    /// Whether ``fingerprint`` is listed here as a guest: a device of a governed pool that does not belong to the pool's owner. A guest calls
+    /// a model the pool offers and nothing else unless the owner gives it (`sharing`, `shard::consent`).
+    pub fn is_guest(&self, fingerprint: &str) -> bool {
+        self.gov.is_some() && self.devices.get(fingerprint).is_some_and(|d| d.person != self.id)
+    }
+
+    /// `owner` or `guest`: what the device ``fingerprint`` is in this pool.
+    pub fn role(&self, fingerprint: &str) -> &'static str {
+        if self.is_guest(fingerprint) { "guest" } else { "owner" }
     }
 
     /// Whether no device but one is active: the pool is one device (or none yet).

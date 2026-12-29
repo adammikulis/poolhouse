@@ -81,7 +81,7 @@ fn admission_signerd(keys: &[K]) -> (GovPool, GovPool, tempfile::TempDir, tempfi
 /// Whether ``g`` honors an admit of a new device that the admission signer (made from seed 20) signed.
 fn admission_signer_admits(g: &mut GovPool, seed: u8) -> bool {
     let guest = ident(seed);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), poolhouse_node::poolops::wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), poolhouse_node::poolops::wall_ms()).unwrap();
     device_sign(&mut act, 20);
     take(g, act);
     is_member(g, &guest)

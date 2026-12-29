@@ -74,7 +74,7 @@ fn a_device_that_cannot_sign_does_not_open_a_window_and_says_so_in_one_sentence(
     let reply = b.call("add_device", "", &b.token, json!({}));
     assert_eq!(reply["ok"], false);
     let say = reply["error"]["say"].as_str().unwrap();
-    assert!(say.len() <= 160 && say.contains("the computer that made it") && say.contains("Add a device"), "{say}");
+    assert!(say.len() <= 160 && say.contains("the computer that made it") && say.contains("Add my device"), "{say}");
     assert_eq!((reply["error"]["needs"].as_str(), reply["error"]["then"].as_str()), (Some("device"), Some("ask-owner")));
 }
 
@@ -128,7 +128,7 @@ fn three_nodes_converge_on_the_same_members_and_a_removal_reaches_the_third_thro
 fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     let (a, b, _) = pool_of_three();
     let victim = identity(9);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).unwrap();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false, true).unwrap();
     a.ok("member_remove", "", &a.token, json!({"fingerprint": victim.fingerprint()}));
     sync(&b);
     let dir = a.stop();
@@ -142,7 +142,7 @@ fn two_admins_removing_different_devices_while_apart_end_with_both_removed_on_bo
     let (a, b, c) = pool_of_three();
     let extra = (identity(40), identity(41));
     for (d, n) in [(&extra.0, "x"), (&extra.1, "y")] {
-        a.node.lock().unwrap().enrol_device(&d.der, n, "join-code", false).unwrap();
+        a.node.lock().unwrap().enrol_device(&d.der, n, "join-code", false, true).unwrap();
     }
     sync(&b);
     sync(&c);
@@ -196,7 +196,7 @@ fn a_plain_member_cannot_remove_the_founder_enrol_a_device_or_move_the_policy_in
     };
     // 3. an admit of a stranger signed by a key made up
     let stranger = identity(31);
-    let mut self_admit = Act::new(&pool, 1, "admit", admit_body(&stranger, "stranger", "join-code", ""), wall_ms(), &first_hash(&c)).unwrap();
+    let mut self_admit = Act::new(&pool, 1, "admit", admit_body(&stranger, "stranger", "join-code", "", &pool), wall_ms(), &first_hash(&c)).unwrap();
     sign(&mut self_admit, 77);
     // 4. a second founding act
     let other_charter = charter(&[phone_admin(77, "mallory")], poolhouse_node::membership::Policy::Secure, poolhouse_node::gov::charter::Unit::Person);
@@ -275,7 +275,7 @@ fn a_second_person_cosigns_on_another_device_and_the_act_takes_effect_everywhere
 fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signer_on_the_node() {
     let (a, b, _) = pool_of_three();
     let victim = identity(50);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).unwrap();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false, true).unwrap();
     let act = {
         let n = a.node.lock().unwrap();
         let mut act = n.members.gov().unwrap().new_act("remove", json!({"fingerprint": victim.fingerprint()}), wall_ms()).unwrap();
@@ -322,7 +322,7 @@ fn a_pool_is_founded_drafted_and_signed_by_a_key_outside_the_node_with_no_signer
     assert_eq!(founded["pool"], charter.pool_id().as_str());
     assert!(a.is_member(&a.fp()), "the charter names the device, which is the pool's first member with no admit");
     assert!(!a.is_member(&b.fp()));
-    let draft = a.ok("pool_draft", "", &a.token, json!({"kind": "admit", "body": admit_body(&b.net.me, "this-device", "join-code", "")}));
+    let draft = a.ok("pool_draft", "", &a.token, json!({"kind": "admit", "body": admit_body(&b.net.me, "this-device", "join-code", "", &a.pool())}));
     let mut admit: Act = serde_json::from_value(draft["act"].clone()).unwrap();
     assert_eq!(draft["sign_bytes"], poolhouse_node::fsutil::hex(&admit.sign_bytes()).as_str(), "the bytes a person's key signs are the act's");
     assert!(draft["summary"].as_str().unwrap().contains("this-device"));
@@ -342,7 +342,7 @@ fn a_window_opened_with_no_signer_on_the_node_admits_only_the_device_an_admin_al
     let charter = charter_for(&a, &[phone_admin(ANN, "ann")], poolhouse_node::membership::Policy::Secure);
     a.ok("pool_found", "", &a.token, json!({"act": found_act(&charter)}));
     kit::govnode::grant(&a, "demo", &a.token, &["add_device"]);
-    let draft = a.ok("pool_draft", "", &a.token, json!({"kind": "admit", "body": admit_body(&b.net.me, "dev", "join-code", "")}));
+    let draft = a.ok("pool_draft", "", &a.token, json!({"kind": "admit", "body": admit_body(&b.net.me, "dev", "join-code", "", &a.pool())}));
     let mut act: Act = serde_json::from_value(draft["act"].clone()).unwrap();
     sign(&mut act, ANN);
     a.ok("pool_submit", "", &a.token, json!({"act": act}));
@@ -362,10 +362,10 @@ fn devices_that_join_an_open_pool_do_not_use_up_the_asks_the_owner_is_spared() {
     let a = device();
     found(&a, person(ANN, "ann"), "open");
     let victim = identity(60);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).ok();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false, true).ok();
     for seed in 70..86 {
         let guest = identity(seed);
-        let _ = a.node.lock().unwrap().enrol_device(&guest.der, "guest", "open", false);
+        let _ = a.node.lock().unwrap().enrol_device(&guest.der, "guest", "open", false, false);
     }
     let removed = a.call("member_remove", "", &a.token, json!({"fingerprint": victim.fingerprint()}));
     assert_eq!(removed["ok"], true, "sixteen devices asked to join and the owner's removal was refused: {removed}");

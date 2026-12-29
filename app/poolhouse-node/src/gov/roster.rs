@@ -226,7 +226,8 @@ fn founding(chain: &Chain) -> Option<Candidate> {
     let genesis = chain.epochs.first()?;
     let (der, fingerprint) = genesis.charter.first.device()?;
     let (cert, name) = (genesis.charter.first.cert.clone(), genesis.charter.first.name.clone());
-    Some(Candidate { id: genesis.hash.clone(), admit: Admit { cert, name, how: "found".into(), via: String::new() }, fingerprint, der, at_ms: genesis.charter.at_ms, signers: Vec::new() })
+    let person = genesis.charter.pool_id();
+    Some(Candidate { id: genesis.hash.clone(), admit: Admit { cert, name, how: "found".into(), via: String::new(), person }, fingerprint, der, at_ms: genesis.charter.at_ms, signers: Vec::new() })
 }
 
 /// The admits that stand, given the device that has already been let in: an admin's, then those of a live admission signer or (in an open
@@ -234,13 +235,14 @@ fn founding(chain: &Chain) -> Option<Candidate> {
 fn standing<'a>(cands: &'a [Candidate], cx: &Facts, gone: &BTreeSet<String>, limited: &BTreeSet<String>) -> (Vec<&'a Candidate>, BTreeMap<String, String>) {
     let mut ok: Vec<&Candidate> = Vec::new();
     let mut by: BTreeMap<String, String> = BTreeMap::new();
-    let mut active: BTreeSet<String> = BTreeSet::new();
+    // each device let in so far, and whose it is
+    let mut active: BTreeMap<String, String> = BTreeMap::new();
     let mut waiting: Vec<&Candidate> = Vec::new();
     for c in cands.iter().filter(|c| !gone.contains(&c.fingerprint) && !limited.contains(&c.id)) {
         if c.id == cx.device_found || cx.admin_ok.contains(&c.id) {
             let signer = if c.id == cx.device_found { "found".into() } else { format!("admin {}", cx.admin_of.get(&c.id).cloned().unwrap_or_default()) };
             by.insert(c.id.clone(), signer);
-            active.insert(c.fingerprint.clone());
+            active.insert(c.fingerprint.clone(), c.admit.person.clone());
             ok.push(c);
         } else {
             waiting.push(c);
@@ -252,7 +254,7 @@ fn standing<'a>(cands: &'a [Candidate], cx: &Facts, gone: &BTreeSet<String>, lim
         waiting.retain(|c| {
             let Some((signer, kind)) = c.signers.iter().find_map(|s| cx.admits(s, c, &active).map(|kind| (s, kind))) else { return true };
             by.insert(c.id.clone(), format!("{kind} {signer}"));
-            active.insert(c.fingerprint.clone());
+            active.insert(c.fingerprint.clone(), c.admit.person.clone());
             ok.push(c);
             progress = true;
             false
@@ -264,6 +266,8 @@ fn standing<'a>(cands: &'a [Candidate], cx: &Facts, gone: &BTreeSet<String>, lim
 /// The per-signer facts the admits are judged by.
 struct Facts {
     open: bool,
+    /// The person id of the pool's owner.
+    owner: String,
     /// For each device, its admits and leaves by the order this device first saw them, then by the time signed, then a leave after an
     /// admit (each is that sight, that time and whether it is a leave): whether it was a member at a given point of that order.
     life: BTreeMap<String, Vec<(i64, u64, bool)>>,
@@ -288,13 +292,14 @@ impl Facts {
 
     /// How the device ``signer``, taken in as ``active`` has it, may sign the admit ``c``: `member` in an open pool, `admission signer`, or `window ACT` by the
     /// window act the person's yes made, which lets it admit one device.
-    fn admits(&self, signer: &str, c: &Candidate, active: &BTreeSet<String>) -> Option<String> {
-        if !active.contains(signer) || !self.member_at(signer, c) {
+    fn admits(&self, signer: &str, c: &Candidate, active: &BTreeMap<String, String>) -> Option<String> {
+        if !active.contains_key(signer) || !self.member_at(signer, c) {
             return None;
         }
         if self.open && c.admit.via == "segment" {
-            Some("member".into())
-        } else if c.admit.via.is_empty() {
+            // a member of an open pool lets a device in as a guest only
+            (c.admit.person != self.owner).then(|| "member".into())
+        } else if c.admit.via.is_empty() && active.get(signer) == Some(&self.owner) {
             self.admission_signer_at(signer, &c.id).or_else(|| self.window_at(signer, &c.id))
         } else {
             None
@@ -393,7 +398,8 @@ pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen,
         life.entry(fp).or_default().push((first(&id), at, true));
     }
     life.values_mut().for_each(|events| events.sort_unstable());
-    let mut facts = Facts { open: chain.latest().charter.policy == Policy::Open, life, windows: out.windows.clone(), opened: out.opened.clone(), window_of: BTreeMap::new(), seen: seen_of, device_found: String::new(), admin_ok: BTreeSet::new(), admin_of: BTreeMap::new() };
+    let owner = chain.epochs.first().map(|e| e.charter.pool_id()).unwrap_or_default();
+    let mut facts = Facts { open: chain.latest().charter.policy == Policy::Open, owner, life, windows: out.windows.clone(), opened: out.opened.clone(), window_of: BTreeMap::new(), seen: seen_of, device_found: String::new(), admin_ok: BTreeSet::new(), admin_of: BTreeMap::new() };
     if let Some(admin) = chain.epochs.first().and_then(|e| e.charter.admins.first()).filter(|_| !found_id.is_empty()) {
         facts.admin_ok.insert(found_id.clone());
         facts.admin_of.insert(found_id.clone(), admin.fingerprint());
@@ -458,12 +464,12 @@ pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen,
         let status = if gone.contains(&fp) { Status::Revoked } else if left { Status::Left } else { Status::Active };
         out.signed_by.insert(fp.clone(), by.get(&c.id).cloned().unwrap_or_default());
         out.admitted_by.insert(fp.clone(), c.id.clone());
-        out.devices.insert(fp.clone(), Device { fingerprint: fp.clone(), cert: hex(&c.der), name: clean(&c.admit.name), status, at, by: came });
+        out.devices.insert(fp.clone(), Device { fingerprint: fp.clone(), cert: hex(&c.der), name: clean(&c.admit.name), status, at, by: came, person: vouched.unwrap_or(c).admit.person.clone() });
     }
     for (fp, id) in &removed {
         let known = cands.iter().find(|c| &c.fingerprint == fp);
         let at = acts.get(id).map_or(0, |a| a.at_ms);
-        out.devices.insert(fp.clone(), Device { fingerprint: fp.clone(), cert: known.map(|c| hex(&c.der)).unwrap_or_default(), name: known.map(|c| clean(&c.admit.name)).unwrap_or_default(), status: Status::Revoked, at, by: "removed".into() });
+        out.devices.insert(fp.clone(), Device { fingerprint: fp.clone(), cert: known.map(|c| hex(&c.der)).unwrap_or_default(), name: known.map(|c| clean(&c.admit.name)).unwrap_or_default(), status: Status::Revoked, at, by: "removed".into(), person: known.map(|c| c.admit.person.clone()).unwrap_or_default() });
     }
     out
 }

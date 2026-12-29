@@ -14,7 +14,7 @@ const A: u8 = 1;
 const MINUTE: i64 = 60_000;
 
 fn device_admit(g: &mut GovPool, signer: u8, guest: &Identity) -> Ingest {
-    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, signer);
     take(g, act)
 }

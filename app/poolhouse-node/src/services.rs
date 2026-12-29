@@ -194,7 +194,8 @@ impl Node {
         let member = self.members.get(&body.device).filter(|m| self.members.is_active(&body.device) && m.by != "open").ok_or_else(denied)?;
         binding.verify(&self.members.id, &body.device, &member.der().ok_or_else(denied)?, self.now_ms())?;
         Ok(json!({"pool": body.pool, "device": body.device, "service": body.service, "name": member.name,
-            "cert": body.cert, "fingerprint": body.fingerprint, "endpoint": body.endpoint, "generation": body.generation}))
+            "cert": body.cert, "fingerprint": body.fingerprint, "endpoint": body.endpoint, "generation": body.generation,
+            "role": self.members.role(&body.device)}))
     }
 
     pub fn service_members(&mut self) -> Result<Value> {
@@ -376,7 +377,7 @@ mod tests {
         node.members.id = body.pool.clone();
         for (by, given) in [("join-code", true), ("open", false)] {
             node.members.record_for_test(crate::membership::Device { fingerprint: body.device.clone(), cert: hex(&cert),
-                name: "other".into(), status: crate::membership::Status::Active, at: 0, by: by.into() });
+                name: "other".into(), status: crate::membership::Status::Active, at: 0, by: by.into(), person: body.pool.clone() });
             node.services = Services::default();
             let published = serde_json::to_value(&binding).unwrap();
             assert_eq!(node.take_service_binding(&body.device, &published).is_ok(), given, "{by}");

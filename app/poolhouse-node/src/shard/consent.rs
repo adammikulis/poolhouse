@@ -94,6 +94,7 @@ impl Consent {
     /// joined; and a member that was put out or left is not an active member at all.
     pub fn reaches(&self, node: &Node, fp: &str) -> bool {
         self.mode == Mode::On && node.members.vouched(fp) && node.members.vouched(&node.cert.fingerprint())
+            && !node.members.is_guest(fp) && !node.members.is_guest(&node.cert.fingerprint())
     }
 }
 

@@ -86,7 +86,7 @@ fn a_member_whose_sync_is_not_admitted_is_taken_up_by_a_later_round() {
         }
         node.set_signer(signer);
         node.pool_create("home",crate::membership::Policy::Secure,"").unwrap();
-        node.enrol_device(&other.cert.der,"other","join-code",false).unwrap();
+        node.enrol_device(&other.cert.der,"other","join-code",false, true).unwrap();
         node.facts.set_addr(&other.cert.fingerprint(),"127.0.0.1:1").unwrap();
     }
     // the round is admitted, then waits for the node; new work is paused before it takes up the member
@@ -105,14 +105,14 @@ fn join_add_continuation_keeps_domain_checks_and_rejects_wrong_flow_before_effec
     let owned=running(); let net=&owned.net;
     let add=net.activity.admit_effect(Source::Network,EffectFlow::AddDevice).unwrap();
     let join=net.activity.admit_effect(Source::Network,EffectFlow::Join).unwrap();
-    let baseline=net.open_window("valid-code",60,false,false,&add).unwrap_err().code().to_string();
+    let baseline=net.open_window("valid-code",60,false,false,false,&add).unwrap_err().code().to_string();
     net.activity.drain_for_test();
     // Scheduling continuation preserves the normal missing-governance refusal; it grants no authority.
-    assert_eq!(net.open_window("valid-code",60,false,false,&add).unwrap_err().code(),baseline);
+    assert_eq!(net.open_window("valid-code",60,false,false,false,&add).unwrap_err().code(),baseline);
     assert!(net.window.lock().unwrap().is_none());
-    assert_eq!(net.open_window("valid-code",60,true,false,&join).unwrap_err().code(),"update_pending");
+    assert_eq!(net.open_window("valid-code",60,true,false,false,&join).unwrap_err().code(),"update_pending");
     assert!(net.window.lock().unwrap().is_none());
-    assert!(net.admitted(Source::Network,EffectFlow::AddDevice,|op| net.open_window("valid-code",60,false,false,op)).is_err());
+    assert!(net.admitted(Source::Network,EffectFlow::AddDevice,|op| net.open_window("valid-code",60,false,false,false,op)).is_err());
     let addr=SocketAddr::from(([127,0,0,1],1));
     assert_eq!(net.join(addr,"","invalid",&join).unwrap_err().code(),"invalid");
     assert_eq!(net.join(addr,"","invalid",&add).unwrap_err().code(),"update_pending");
