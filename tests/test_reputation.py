@@ -12,20 +12,10 @@ from poolhouse.reputation import cli, model
 from poolhouse.reputation.store import MAX_EVENTS, MAX_SOURCES, Ledger
 from poolhouse.sentinel import observers
 from tests import memory_keys
+from tests.kit.clock_helpers import Clock
 
 ring = memory_keys.ring
 DAY = 86400.0
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1_800_000_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
 
 
 @pytest.fixture

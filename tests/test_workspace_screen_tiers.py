@@ -12,7 +12,7 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.workspace import board_cli, inbound, notes_cli, screen, standing
 from tests import memory_keys
-from tests.test_reputation import Clock
+from tests.kit.clock_helpers import Clock
 
 pytest_plugins = ["node_kit"]
 ring = memory_keys.ring

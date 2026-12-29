@@ -14,7 +14,8 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
-from tests.test_reputation import Clock, make_established
+from tests.kit.clock_helpers import Clock
+from tests.test_reputation import make_established
 
 ring = memory_keys.ring
 
