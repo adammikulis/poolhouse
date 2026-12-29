@@ -28,6 +28,7 @@ from poolhouse import (
     harness,
     job_cli,
     jobs,
+    runtime_git,
 )
 
 pytest_plugins = ["node_kit", "agent_job_kit", "runs_kit"]
@@ -241,13 +242,59 @@ def test_a_worktree_git_cannot_commit_is_left_as_it_is(leading, monkeypatch, cap
     assert "could not be committed" in told and rec.workdir in told, told
 
 
-def test_in_place_and_an_agent_job_that_only_reads_make_no_worktree(leading):
+def test_in_place_is_for_a_linked_worktree_and_an_agent_job_that_only_reads_makes_none(leading, capsys):
     node, lead, project = leading
-    assert started("--task", "edit here", "--project", str(project), "--edit") == 0
+    before = checkout(project)
+    assert started("--task", "edit the lead's checkout", "--project", str(project), "--edit") != 0
+    assert "primary checkout" in said(capsys) and agent_names(node, lead) == [] and checkout(project) == before
+    linked = project.parent / "linked"
+    git(project, "worktree", "add", "-q", "-b", "mine", str(linked))
+    assert started("--task", "edit here", "--project", str(linked), "--edit") == 0
     assert started("--task", "read", "--project", str(project), tree=True) == 0
     records = [agent_job_record.load(name) for name in agent_names(node, lead)]
-    assert [(each.branch, each.workdir == each.source) for each in records] == [("", True), ("", True)], records
+    assert sorted((each.branch, each.workdir == each.source) for each in records) == [("", True), ("", True)], records
     assert git(project, "branch", "--list", "agent/*") == ""
+
+
+def another_accounts(monkeypatch, tmp_path, *trusted):
+    """Every git sees a repository another account owns (git's own test switch), and the account's settings trust the folders ``trusted``."""
+    settings = tmp_path / "account.gitconfig"
+    settings.write_text("[safe]\n" + "".join(f"\tdirectory = {each.as_posix()}\n" for each in trusted), encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    real = runtime_git.environment
+    monkeypatch.setattr(runtime_git, "environment", lambda **kw: {**real(**kw), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"})
+
+
+def test_a_checkout_another_account_owns_and_this_one_trusts_gives_the_agent_job_its_worktree(leading, monkeypatch, tmp_path):
+    node, lead, project = leading
+    before = checkout(project)
+    another_accounts(monkeypatch, tmp_path, project)
+    assert started("--task", "add made.py", "--project", str(project), "--edit", tree=True) == 0
+    [rec] = [agent_job_record.load(name) for name in agent_names(node, lead)]
+    assert rec.branch == f"agent/{rec.name}" and Path(rec.workdir) != project and rec.commit == before[0], rec
+    assert checkout(project) == before
+
+
+def test_a_checkout_git_cannot_read_starts_no_agent_job_rather_than_let_it_write_there(leading, monkeypatch, capsys, tmp_path):
+    node, lead, project = leading
+    another_accounts(monkeypatch, tmp_path)
+    assert started("--task", "add made.py", "--project", str(project), "--edit", tree=True) != 0
+    assert "git cannot read" in said(capsys) and agent_names(node, lead) == []
+
+
+def test_an_edit_started_in_a_folder_of_a_checkout_is_made_in_a_worktree_of_the_checkout(leading):
+    node, lead, project = leading
+    (project / ".git" / "hooks" / "pre-commit").unlink()
+    (project / "sub").mkdir()
+    (project / "sub" / "kept.py").write_text("x = 1\n", encoding="utf-8")
+    git(project, "add", "sub/kept.py")
+    git(project, "commit", "-qm", "a folder")
+    assert started("--task", "add made.py", "--project", str(project / "sub"), "--edit", tree=True) == 0
+    [rec] = [agent_job_record.load(name) for name in agent_names(node, lead)]
+    assert rec.source == str(project) and rec.branch and project not in (Path(rec.workdir), *Path(rec.workdir).parents), rec
+    (project / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    (project / "scratch").mkdir()
+    assert agent_job_tree.root_of(str(project / "scratch")) == str(project / "scratch"), "an ignored folder is no part of the checkout"
 
 
 def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, monkeypatch, capsys):

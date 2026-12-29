@@ -423,6 +423,59 @@ def test_a_worktree_listing_git_cannot_give_is_refused_with_gits_own_error(tmp_p
     assert "not a git repository" in worktreerules.worktree_refusal(tmp_path / "task", tmp_path)
 
 
+def _saved_on_a_branch(repo):
+    """The primary as a run left it: `a.py` changed, `gone.py` deleted and `new.py` untracked; branch `work` holds `a.py` and `new.py` as
+    they are and nothing published does."""
+    primary, work, _ = repo
+    (primary / "gone.py").write_text("g = 1\n", encoding="utf-8")
+    git(primary, "add", "gone.py")
+    git(primary, "commit", "-qm", "chore: a second file")
+    (primary / "gone.py").unlink()
+    for name, text in (("a.py", "x = 7\n"), ("new.py", "n = 1\n")):
+        (work / name).write_text(text, encoding="utf-8")
+        (primary / name).write_text(text, encoding="utf-8")
+    git(work, "add", "a.py", "new.py")
+    git(work, "commit", "-qm", "wip: saved")
+    (work / "a.py").write_text("x = 8\n", encoding="utf-8")
+    git(work, "commit", "-qam", "wip: the branch went on")
+    return primary
+
+
+@pytest.mark.parametrize("command", [
+    "git restore -- a.py", "git restore --source=HEAD --staged --worktree -- a.py", "git checkout -- a.py", "git restore -- gone.py",
+    "git clean -f -- new.py",
+])
+def test_the_primary_returns_to_clean_what_a_local_branch_holds(repo, command):
+    primary = _saved_on_a_branch(repo)
+    assert worktreerules.bash_refusal(command, str(primary)) == ""
+
+
+def test_a_deletion_staged_in_the_primary_may_be_restored(repo):
+    primary, _, _ = repo
+    git(primary, "rm", "-q", "a.py")
+    assert worktreerules.bash_refusal("git restore --staged --worktree -- a.py", str(primary)) == ""
+
+
+@pytest.mark.parametrize("command", ["git restore -- a.py", "git clean -f -- new.py"])
+def test_the_primary_discards_nothing_no_commit_holds(repo, command):
+    primary = _saved_on_a_branch(repo)
+    assert worktreerules.bash_refusal(command, str(primary)) == ""
+    for name in ("a.py", "new.py"):
+        (primary / name).write_text("only here\n", encoding="utf-8")
+    said = worktreerules.bash_refusal(command, str(primary))
+    assert "changes the primary checkout" in said and "commit" in said
+
+
+@pytest.mark.parametrize("command", [
+    "git clean -f", "git clean -fd -- new.py", "git clean -fx -- new.py", "git clean -f -- .", "git clean -f -- a.py new.py gone.py",
+    "git clean -f new.py", "git clean -f -- *.py",
+])
+def test_the_primary_cleans_only_named_untracked_files_it_has_saved(repo, command):
+    primary = _saved_on_a_branch(repo)
+    assert worktreerules.bash_refusal("git clean -f -- new.py", str(primary)) == ""
+    assert worktreerules.bash_refusal(command, str(primary))
+
+
 def test_a_restore_in_the_guarded_hook_is_allowed_for_a_published_file(repo):
     primary = _published(repo)
     assert bash("git restore -- a.py", primary) == ALLOWED

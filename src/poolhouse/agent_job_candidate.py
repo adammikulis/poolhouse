@@ -150,8 +150,11 @@ def _run_git(folder: str | Path, command: str, args: Sequence[str], env: Mapping
     args = list(args)
     boundary = args.index("--") if "--" in args else len(args)
     args[boundary:boundary] = options.get(command, ())
-    done = runtime_git.run(folder, "-c", "commit.gpgSign=false", "--literal-pathspecs", "--no-optional-locks", command, *args,
-                           env={**runtime_git.environment(), **(env or {})}, timeout=120, decode=None)
+    closed = {**runtime_git.environment(), **(env or {})}
+    words = ("-c", "commit.gpgSign=false", "--literal-pathspecs", "--no-optional-locks", command, *args)
+    done = runtime_git.run(folder, *words, env=closed, timeout=120, decode=None)
+    if done.returncode and b"dubious ownership" in done.stderr and (trusted := runtime_git.account_trust()):
+        done = runtime_git.run(folder, *words, env={**closed, **trusted}, timeout=120, decode=None)
     if done.returncode:
         said = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise ValueError(f"git failed with status {done.returncode}" + (f": {said[-1][:200]}" if said else ""))

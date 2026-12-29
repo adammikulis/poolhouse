@@ -332,27 +332,50 @@ def _switches_to_a_branch(segment: str) -> bool:
 
 
 RESTORE_FLAGS = frozenset({"--staged", "-S", "--worktree", "-W", "--quiet", "-q"})
+CLEAN_FLAGS = frozenset({"-f", "--force", "-q", "--quiet"})
 GLOB_OR_MAGIC = re.compile(r"[*?\[\]\\]|^:")
 
 
-def _blob(primary: Path, spec: str) -> str:
-    done = subprocess.run(["git", "-C", str(primary), "rev-parse", "--verify", "-q", spec],
-                          capture_output=True, text=True, timeout=5, check=False, env=_git_environment())
+def _answer(primary: Path, *args: str) -> str:
+    """What git in ``primary`` says to ``args``; empty when it fails or does not answer, which the rules below read as nothing saved."""
+    try:
+        done = subprocess.run(["git", "-C", str(primary), "--literal-pathspecs", *args], capture_output=True, text=True, timeout=20,
+                              check=False, env=_git_environment())
+    except subprocess.TimeoutExpired:
+        return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def _holds_only_published(primary: Path, relative: str, file: Path) -> bool:
-    """Whether `file` and its staged copy are byte-identical to the blob at origin/<development> or at HEAD."""
-    published = {_blob(primary, f"{rev}:{relative}") for rev in (f"origin/{_branch(primary)}", "HEAD")} - {""}
-    done = subprocess.run(["git", "-C", str(primary), "hash-object", "--", str(file)],
-                          capture_output=True, text=True, timeout=5, check=False, env=_git_environment())
+def _blob(primary: Path, spec: str) -> str:
+    return _answer(primary, "rev-parse", "--verify", "-q", spec)
+
+
+def _saved(primary: Path, relative: str, blob: str) -> bool:
+    """Whether ``blob`` is what HEAD, origin/<development> or a commit of a local branch holds at ``relative``."""
+    if blob in (_blob(primary, f"{rev}:{relative}") for rev in ("HEAD", f"origin/{_branch(primary)}")):
+        return True
+    rows = _answer(primary, "log", "--branches", "--full-history", "-m", "--no-renames", "--root", "--format=", "--raw", "--no-abbrev",
+                   "--", relative)
+    return any(row.split()[3] == blob for row in rows.splitlines() if row.startswith(":"))
+
+
+def _discards_nothing(primary: Path, relative: str, file: Path) -> bool:
+    """Whether the working copy and the staged copy of ``relative`` are each saved (`_saved`) or not there to lose. A missing file
+    must be one git holds, in the index or at HEAD."""
     staged = _blob(primary, f":{relative}")
-    return done.returncode == 0 and done.stdout.strip() in published and staged in published
+    if staged and not _saved(primary, relative, staged):
+        return False
+    if not pathlook.exists(file):
+        return bool(staged) or _answer(primary, "cat-file", "-t", f"HEAD:{relative}") == "blob"
+    if not pathlook.is_file(file):
+        return False
+    held = _answer(primary, "hash-object", "--", str(file))
+    return bool(held) and _saved(primary, relative, held)
 
 
-def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) -> bool:
-    """Whether `git restore [--source=REV] [--staged] [--worktree] -- <paths>` or `git checkout -- <paths>` names
-    only plain files whose content is already published at origin/<development> or HEAD."""
+def _returns_to_clean(rest: str, verb: str, where: Path, primary: Path) -> bool:
+    """Whether `git restore [--source=REV] [--staged] [--worktree] -- <paths>`, `git checkout -- <paths>` or
+    `git clean -f -- <untracked paths>` names only plain files whose content a commit holds (`_discards_nothing`)."""
     try:
         words = shlex.split(rest, posix=os.name != "nt")
     except ValueError:
@@ -360,7 +383,7 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
     if "--" not in words:
         return False
     options, paths = words[:words.index("--")], [_unquote(one) for one in words[words.index("--") + 1:]]
-    flags = RESTORE_FLAGS if verb == "restore" else {"-q", "--quiet"}
+    flags = {"restore": RESTORE_FLAGS, "checkout": {"-q", "--quiet"}, "clean": CLEAN_FLAGS}[verb]
     index = 0
     while index < len(options):
         if options[index] in {"--source", "-s"} and verb == "restore":
@@ -373,11 +396,14 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
     root = Path(pathlook.real(primary))
     for one in paths:
         file = Path(pathlook.real(where / one))
-        if GLOB_OR_MAGIC.search(one) or one in {".", ".."} or not pathlook.is_file(file) or pathlook.is_link(where / one):
+        if GLOB_OR_MAGIC.search(one) or one in {".", ".."} or pathlook.is_link(where / one):
             return False
         if root not in file.parents or ".git" in file.relative_to(root).parts:
             return False
-        if not _holds_only_published(primary, file.relative_to(root).as_posix(), file):
+        relative = file.relative_to(root).as_posix()
+        if verb == "clean" and (_blob(primary, f":{relative}") or not pathlook.is_file(file)):
+            return False
+        if not _discards_nothing(primary, relative, file):
             return False
     return True
 
@@ -441,13 +467,14 @@ def bash_refusal(command: str, cwd: str, owns: Callable[[str], bool] | None = No
                 continue
             if primary and git["verb"] == "switch" and _switches_to_a_branch(segment):
                 continue
-            if primary and git["verb"] in {"restore", "checkout"}:
-                if _restores_published_files(segment[git.end():], git["verb"], where, primary):
+            if primary and git["verb"] in {"restore", "checkout", "clean"}:
+                if _returns_to_clean(segment[git.end():], git["verb"], where, primary):
                     continue
-                return (f"`git {git['verb']}` changes the primary checkout. A restore of plain files "
-                        f"(`git restore -- <file>` or `git checkout -- <file>`, no glob, directory or `.`) is "
-                        f"allowed when each file already holds exactly what origin/{_branch(primary)} or HEAD "
-                        f"holds. " + USE_A_WORKTREE.format(primary=primary))
+                return (f"`git {git['verb']}` changes the primary checkout. Named files may be put back "
+                        f"(`git restore -- <file>`, `git checkout -- <file>`, or `git clean -f -- <file>` for an untracked "
+                        f"one; no glob, directory or `.`) when a commit already holds exactly what each holds: HEAD, "
+                        f"origin/{_branch(primary)} or a local branch. To keep other content, commit a copy of it on a branch "
+                        f"of a worktree beside the checkout, then run this again. " + USE_A_WORKTREE.format(primary=primary))
             if primary and not (git["verb"] == "merge" and _landing(segment)):
                 what = ("`git merge` in the primary checkout lands one branch: "
                         "`git merge --ff-only <branch>`" if git["verb"] == "merge"

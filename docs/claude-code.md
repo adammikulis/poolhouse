@@ -92,6 +92,9 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   so helpers are named even where the rest of that hook fails.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
+- In the primary checkout the Bash guard lets named files be put back (`git restore -- FILE`, `git checkout -- FILE`, and `git clean -f --
+  FILE` for an untracked one) when a commit holds exactly what each holds: HEAD, `origin/<dev>` or a local branch. So a stray change is
+  saved first (commit a copy on a branch of a sibling worktree) and then put back, by the agent, with nothing lost.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
   subagent stopping a task, `gh workflow run` of a workflow that only checks, and a command that only names a protected path:
   `echo` that prints it to no file, pipe, substitution or function, a search pattern, text posted with `gh`, `git`,
