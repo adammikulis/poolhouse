@@ -450,6 +450,7 @@ impl Net {
             })
         })?;
         self.drop_removed();
+        self.tell_removed(force);
         Ok(reached)
     }
 
@@ -571,6 +572,10 @@ impl Net {
             let link = self.reverse.lock().ok().and_then(|m| m.get(&fp).cloned());
             if let Some(link) = link {
                 self.drop_reverse(&fp, &link);
+                // the last word over a removed device's own connection, which closes once it is said
+                if tracked_node(&self.node, Source::Network).is_ok_and(|n| n.members.standing(&fp) == Standing::Revoked) {
+                    self.tell(fp, None, Some(link));
+                }
             }
         }
     }
@@ -693,6 +698,7 @@ impl Net {
             let _ = handed_over.recv_timeout(HEAD_START);
         }
         self.drop_removed();
+        self.tell_removed(false);
         Ok(())
     }
 
@@ -725,6 +731,7 @@ impl Net {
                 };
                 if matches!(request["method"].as_str(), Some("member_remove" | "pool_submit" | "pool_leave")) {
                     self.drop_removed();
+                    self.tell_removed(true);
                     if let Some(net) = self.this.get().and_then(Weak::upgrade) {
                         net.overlay_tick();
                     }
@@ -871,5 +878,6 @@ impl Net {
 
 mod join;
 mod overlay;
+mod removed;
 #[cfg(test)]
 mod tests;

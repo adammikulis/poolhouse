@@ -18,12 +18,14 @@ from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.hub import free_memory, room as machine_room, uploads
 from poolhouse.limits import read as limits_read
+from poolhouse.lock import only_one
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import (
     admission,
     draftstart,
     guarded,
     inuse,
+    ledger,
     llamacpp_provider,
     mtp,
     private,
@@ -427,24 +429,26 @@ class Launcher(Admitting, Projecting):
         saved = save_live(run, live)
         summaries = summarise(run, plan.too_long, prompts=prompts, saved=saved)
 
-        pid = self.manager.recorded_pid(spec.port)
-        emit(on_event, "stopping", port=spec.port, pid=pid)
-        inuse.stopped(spec.port, pid, f"relaunched with {new_slots} slot(s), its live conversations saved first", asker=caller.label)
-        stopping.stop_server(self.manager.children, spec.port, self.manager.proven(spec.port, pid))
-        self.manager.forget(spec.port)
+        # a holder of this server judges it by its record, which names a stopped process or none until the new one is written
+        with only_one(ledger.relaunch_lock(self.manager.state_file, spec.port), announce=logger.debug):
+            pid = self.manager.recorded_pid(spec.port)
+            emit(on_event, "stopping", port=spec.port, pid=pid)
+            inuse.stopped(spec.port, pid, f"relaunched with {new_slots} slot(s), its live conversations saved first", asker=caller.label)
+            stopping.stop_server(self.manager.children, spec.port, self.manager.proven(spec.port, pid))
+            self.manager.forget(spec.port)
 
-        # kv_unified keeps the cache's stream count at 1 across the relaunch; any other
-        # value makes a save from the old slot count unrestorable into the new one,
-        # "n_stream mismatch" thrown by llama.cpp's own state reader whichever slot it is.
-        new_spec = replace(spec, parallel=new_slots, context=plan.new_context,
-                           kv_unified=True)
-        resolved_timeout = (
-            timeout if timeout is not None else scaled_timeout(weight_of(spec.model)))
-        info, served = self._launch(new_spec, timeout=resolved_timeout, on_event=on_event,
-                                    anyway=anyway, spare=bool(entry.get("spare_mb")))
-        # recorded now, not after every restore: a restore failure below must not leave a
-        # live, healthy process this manager has forgotten it started
-        self.manager.record(served, info, asked=new_spec)
+            # kv_unified keeps the cache's stream count at 1 across the relaunch; any other
+            # value makes a save from the old slot count unrestorable into the new one,
+            # "n_stream mismatch" thrown by llama.cpp's own state reader whichever slot it is.
+            new_spec = replace(spec, parallel=new_slots, context=plan.new_context,
+                               kv_unified=True)
+            resolved_timeout = (
+                timeout if timeout is not None else scaled_timeout(weight_of(spec.model)))
+            info, served = self._launch(new_spec, timeout=resolved_timeout, on_event=on_event,
+                                        anyway=anyway, spare=bool(entry.get("spare_mb")))
+            # recorded now, not after every restore: a restore failure below must not leave a
+            # live, healthy process this manager has forgotten it started
+            self.manager.record(served, info, asked=new_spec)
 
         restore(replace(run, base_url=info.base_url), live, summaries=summaries,
                 saved=saved)
