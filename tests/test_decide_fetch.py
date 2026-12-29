@@ -7,6 +7,7 @@ import pytest
 from poolhouse.decide.fetch import Pin, locate
 from poolhouse.decide.types import BackendUnavailable, DecideError
 from poolhouse.hub import hfstore
+from tests.kit.hub_cache_helpers import hub_cache_basic
 from tests.web_site import Site
 
 REV = "a" * 40
@@ -19,8 +20,7 @@ def pin(name="lora/adapter_config.json", body=BODY):
 
 @pytest.fixture(autouse=True)
 def hub_cache(monkeypatch, tmp_path):
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    return tmp_path / "hub"
+    return hub_cache_basic(monkeypatch, tmp_path)
 
 
 def laid_out_by_hf(hub_cache, name="lora/adapter_config.json", body=BODY):
