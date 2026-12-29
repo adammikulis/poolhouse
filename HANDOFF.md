@@ -14,7 +14,6 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 |---|---|---|
 | Phone: approve or deny (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
 | Phone: notifications (needed for 0.3.0) | Same | `app/android` |
-| Phone: see and direct other devices' work (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
 | Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
 | Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: a person's fresh install and signed-in window; WSL as a pool device (`device_setup.py`) | `app/`, `packaging/` |
@@ -32,7 +31,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Updates need nothing from a person | The host follows the selected runtime, says what it waits for, and the service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | A hung older daemon keeps port 8770 after an update | `runtime restart-host` stops at no `/health` answer: end it without a person | `runtime_host.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
-| A job that only repeats itself ends | A local job's self-check looped for 2h45m (2,700 turns, the same missing-file read 157 times; the tool warned each time) and the no-progress check never ended it. Repeated identical results should count as no progress | `agent_job_resume.py` |
+| A job that only repeats itself ends | A local job's self-check looped for 2h45m (2,700 turns, one missing-file read 157 times) and the no-progress check never ended it. Repeated identical results should count as no progress | `agent_job_resume.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | `serve up` of a listed model needs `--context` | Without it, `hf:owner/repo/file.gguf` raises a traceback: "not a GGUF file on this machine" | `serve/fitted.py` |
 | `serve up` on Windows is not announced to the fleet | `[WinError 32]`, a file in use | `fleet/serving.py` |
@@ -49,6 +48,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
+| Nine tests fail on the Windows PC | `test_node_binary_build` hostile path (6 cases), `test_redteam_spawn` hostile argument (2), `test_tail_nodes` undialable member | `tests/` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | See [github-protection.md](docs/github-protection.md), "Open work" | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |

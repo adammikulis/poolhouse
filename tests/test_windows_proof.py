@@ -51,6 +51,12 @@ def proof(tmp_path, monkeypatch):
     return module
 
 
+@pytest.fixture(autouse=True)
+def beside_it(monkeypatch):
+    """The folder the proof runs from, where its neighbours are imported from."""
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+
+
 @pytest.mark.parametrize("already", ["account/.poolhouse", "local/Poolhouse"])
 def test_a_machine_that_already_has_poolhouse_is_left_as_it_is(proof, tmp_path, already):
     kept = tmp_path / already / "kept"
@@ -68,6 +74,31 @@ def test_a_clean_machine_ends_only_what_the_build_started_and_gives_the_app_a_pe
         proof.main()
     assert proof.ended == [(tmp_path.resolve() / "bundle", earlier)]
     assert "POOLHOUSE_HOME" not in os.environ
+
+
+@pytest.mark.parametrize("notices, loads", [("", True), ("tailscale.com v1", False)])
+def test_an_installed_app_without_its_tailscale_library_or_notices_fails_the_proof(proof, tmp_path, monkeypatch, notices, loads):
+    folder = tmp_path / "local" / "Poolhouse"
+
+    def installed(setup, into):
+        into.mkdir(parents=True)
+        (into / "poolhouse-headless.exe").write_bytes(b"")
+        if notices:
+            (into / "tailscale-notices.txt").write_text(notices, encoding="utf-8")
+        return into / "Poolhouse.exe"
+
+    monkeypatch.setattr(proof, "install", installed)
+    monkeypatch.setattr(proof, "run", lambda argv, **kwargs: "Poolhouse 1")
+    asked = []
+
+    def program(argv, **kwargs):
+        asked.append(argv)
+        return types.SimpleNamespace(returncode=0 if loads else 1, stdout="tailnet: loads", stderr="tailnet: did not load")
+
+    monkeypatch.setattr(sys.modules["bundle_check"].subprocess, "run", program)
+    with pytest.raises(SystemExit, match="did not load" if notices else "tailscale-notices.txt is missing"):
+        proof.main()
+    assert asked == ([] if not notices else [[str(folder / "poolhouse-headless.exe"), "-m", "poolhouse.pool_tailscale"]])
 
 
 def test_the_release_build_keeps_the_earlier_windows_steps_state_out_of_the_accounts(proof):
