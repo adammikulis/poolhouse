@@ -224,7 +224,7 @@ def install(archive: Path | str, *, app_path: Path | str | None = None, keep_bac
 
 
 def _setup_for(staging: Path, target: Path) -> Path | None:
-    """The Windows installer the download carries, moved out of the download, where ``target`` is a copy that installer put there
+    """The Windows installer the download carries, copied out of the download, where ``target`` is a copy that installer put there
     (its uninstaller is beside it): the window installed with it is updated by the installer, which replacing one file would not do."""
     found = next(staging.rglob("*-setup.exe"), None)
     if found is None or not (target.parent / "uninstall.exe").is_file():
@@ -232,7 +232,7 @@ def _setup_for(staging: Path, target: Path) -> Path | None:
     kept = home.state("update-setup")
     shutil.rmtree(kept, ignore_errors=True)
     kept.mkdir(parents=True, exist_ok=True)
-    return Path(shutil.move(found, kept / found.name))
+    return Path(shutil.copy2(found, kept / found.name))
 
 
 def complete_install(target: Path) -> None:

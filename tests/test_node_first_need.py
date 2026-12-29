@@ -24,7 +24,7 @@ from poolhouse import (
     provision,
     runtime,
 )
-from poolhouse.fleet import daemon, frozen_dispatch, launch
+from poolhouse.fleet import daemon, launch
 from tests.kit.ports import free_port
 
 

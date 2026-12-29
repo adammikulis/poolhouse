@@ -97,14 +97,12 @@ def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
     def go() -> None:
         time.sleep(delay_s)
         fresh = {**runtime.environment(), "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+        if _SETUP:   # its hooks end this daemon; /UPDATE keeps the shortcuts and settings, /R reopens the window, which starts the daemon
+            argv = [str(_SETUP[0]), "/S", "/UPDATE", "/R"]
+        else:
+            argv = ["open", "-n", str(target)] if target.suffix == ".app" else [str(target)]
         try:
-            if _SETUP:
-                # its hooks end this daemon; /UPDATE keeps the shortcuts and settings, /R reopens the window, which starts the daemon
-                reap_in_background(subprocess.Popen([str(_SETUP[0]), "/S", "/UPDATE", "/R"], env=fresh, **detached_kwargs()))
-            elif target.suffix == ".app":
-                reap_in_background(subprocess.Popen(["open", "-n", str(target)]))
-            else:
-                reap_in_background(subprocess.Popen([str(target)], env=fresh, **detached_kwargs()))
+            reap_in_background(subprocess.Popen(argv, env=fresh, **detached_kwargs()))
         finally:
             if stop:
                 os._exit(0)
