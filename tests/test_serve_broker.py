@@ -414,6 +414,30 @@ def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
         kill_process_tree(info.pid)
 
 
+def test_a_broker_that_had_not_seen_a_server_put_up_by_hand_does_not_stop_it_when_its_lease_is_let_go(
+        models, llama_binary, tmp_path):
+    """Its only holder is itself, which only the lease records say: a broker reads them when it takes a server already up."""
+    from poolhouse.serve import ServerSpec
+    from poolhouse.serve.ports import free_port
+
+    def broker() -> Broker:
+        return Broker(ServerManager(LlamaServerBackend(binary=llama_binary), state_file=tmp_path / "servers.json"),
+                      room=lambda: 65536 * admission.MIB, scan=lambda: [])
+
+    plain = {"roam": False, "check_flags": False, "preflight": False, "warmup_request": False}
+    spec = ServerSpec(model=models[0], port=free_port(), context=512)
+    first, other = broker(), broker()
+    info = first.take(spec, timeout=30.0, **plain)
+    first.detach(info)
+    try:
+        taken = other.start(spec, timeout=30.0, options=plain)
+        assert taken.adopted
+        other.drop(taken)
+        assert procscan.alive(info.pid)
+    finally:
+        kill_process_tree(info.pid)
+
+
 def test_a_server_nobody_holds_is_not_reaped_while_it_is_answering(broker, models, holders):
     a = holders()
     grant = broker.lease(ask(models[0], a.pid), timeout=30)
