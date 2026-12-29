@@ -4,8 +4,8 @@ its administrator password dialog or `security`.
 No environment variable or argument switches it on: a copied environment, a script that forgot a flag, a test child, a checkout
 run with ``PYTHONPATH=src`` and a worktree all fail it by what they are. It is true only when the process is not a test run, its
 state root (symlinks resolved) is the account's own ``~/.poolhouse`` (the account's home from the password database, whatever
-``HOME`` says), and this code is the copy installed under that home's ``runtimes`` directory, or is what the packaged app carries
-and no agent started it. `poolhouse.keystore` and every place that starts ``osascript``, ``security`` or an administrator prompt
+``HOME`` says), and this code is the copy installed under that home's ``runtimes`` directory, or is what the packaged Windows app
+carries and no agent started it. `poolhouse.keystore` and every place that starts ``osascript``, ``security`` or an administrator prompt
 ask first.
 """
 
@@ -32,8 +32,9 @@ def _module_file() -> Path:
 
 
 def _packaged(module: Path) -> bool:
-    """Whether ``module`` is one the frozen app unpacked for itself, in a process no agent started."""
-    unpacked = getattr(sys, "_MEIPASS", "") if getattr(sys, "frozen", False) else ""
+    """Whether ``module`` is one the frozen Windows app unpacked for itself, in a process no agent started. Windows only: on macOS
+    the same answer would let the bundle run `security`, whose dialog nobody asked for."""
+    unpacked = getattr(sys, "_MEIPASS", "") if sys.platform == "win32" and getattr(sys, "frozen", False) else ""
     return bool(unpacked) and not caller.marked() and _resolved(module).is_relative_to(_resolved(Path(unpacked)))
 
 

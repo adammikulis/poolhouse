@@ -99,6 +99,7 @@ def test_no_variable_turns_it_on_for_a_path_outside_the_real_home(machine, monke
 def packaged(machine, tmp_path, monkeypatch):
     """The packaged app a person opened: a frozen program whose modules are the files it unpacked for itself, on the real home."""
     unpacked = tmp_path / "temp" / "_MEI1"
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
     monkeypatch.setattr(real_machine, "_module_file", lambda: unpacked / "poolhouse" / "real_machine.py")
@@ -108,9 +109,14 @@ def packaged(machine, tmp_path, monkeypatch):
     return machine
 
 
-def test_the_packaged_app_on_the_real_home_is_the_installed_software(packaged, tmp_path):
+def test_the_packaged_app_on_the_real_home_is_the_installed_software(packaged):
     assert real_machine.refusal() == ""
-    assert keystore.Keystore(directory=tmp_path / "ks").available()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_the_packaged_app_elsewhere_runs_no_security_tool(packaged, monkeypatch, platform):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert "not the one installed" in real_machine.refusal()
 
 
 @pytest.mark.parametrize("which", ["a test run", "another state root", "an agent started it", "code it did not unpack"])
