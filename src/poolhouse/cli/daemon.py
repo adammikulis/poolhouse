@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None, *, start_node=None) -> int:
     runtime.forward("poolhouse.cli.daemon", words)
     return daemon.run(argv, handed=daemon.DaemonOptions(pool_actions=pool, announcer=model_uploads.board_notice,
                                                         compute_service=service_binding.Keeper, member_box=member_box,
-                                                        keepers=(backlog_keep.keep, keeper.keep, strays.keep),
+                                                        keepers=(backlog_keep.keep, keeper.keep, strays.keep, pool.keep_tailscale),
                                                         start_node=start_node))
 
 
@@ -42,7 +42,7 @@ def _in_the_phone_app(words: list[str]) -> int:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     return daemon.run([*words, "--host", "127.0.0.1", "--port", str(port)],
-                      handed=daemon.DaemonOptions(pool_actions=pool, signed_only=True))
+                      handed=daemon.DaemonOptions(pool_actions=pool, keepers=(pool.keep_tailscale,), signed_only=True))
 
 
 if __name__ == "__main__":

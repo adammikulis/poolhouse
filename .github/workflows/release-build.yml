@@ -89,6 +89,12 @@ jobs:
       - name: the root-owned Swift toolchain
         if: runner.os == 'macOS'
         run: sudo xcode-select --switch /Library/Developer/CommandLineTools
+      # windows_proof.py starts only where ~/.poolhouse does not exist and removes none, so the steps before it keep their state apart,
+      # in the profile folder: private storage is refused in the runner's temporary folder, which other accounts may write.
+      - name: the earlier Windows steps keep their own state
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "POOLHOUSE_HOME=$USERPROFILE/.poolhouse-build" >> "$GITHUB_ENV"
       - run: python -m pip install --upgrade pip build
       - run: python packaging/build.py --bundle
 
@@ -150,7 +156,7 @@ jobs:
           B=http://127.0.0.1:8899
           # A page is signed in only by a one-use ticket from the daemon's own launch secret
           # (what `poolhouse members open` presents), never by headers a client writes.
-          SECRET=$(python -c "import json,pathlib; print(json.loads((pathlib.Path.home()/'.poolhouse'/'traind'/'launch'/'secret.json').read_text())['secret'])")
+          SECRET=$(python -c "import json,os,pathlib; state = pathlib.Path(os.environ.get('POOLHOUSE_HOME') or pathlib.Path.home()/'.poolhouse'); print(json.loads((state/'traind'/'launch'/'secret.json').read_text())['secret'])")
           TICKET=$(curl -sf -H "$J" -H "$U" -H "X-Poolhouse-Launch: $SECRET" -X POST -d '{}' \
             $B/ui/launch/ticket | python -c "import json,sys; print(json.load(sys.stdin)['ticket'])")
           C=$(curl -s -D- -o /dev/null -H "$J" -H "$U" -X POST \

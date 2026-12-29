@@ -240,7 +240,7 @@ words = ["cluster"]
 reason = "literal Kubernetes kubeconfig wire-schema keys; Poolhouse objects remain pools"
 
 [[allow]]
-path = ["src/poolhouse/fleet/tailnet.py", "tests/test_onboard_tailnet.py"]
+path = ["src/poolhouse/fleet/tailnet.py", "tests/test_onboard_tailnet.py", "app/poolhouse-tail/tail/conns.go"]
 words = ["peer"]
 reason = "Tailscale status uses this literal key for other devices."
 

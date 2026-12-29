@@ -284,10 +284,12 @@ def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_nd
     monkeypatch.setattr(tools, "provide_rust", lambda root, env, refused: {"RUSTUP_HOME": "own-rustup", "RUSTUP_TOOLCHAIN": tools.RUST})
     monkeypatch.setattr(build.subprocess, "run", lambda command, cwd, env, check: ran.append((command, cwd, env)) or subprocess.CompletedProcess(command, 0))
     monkeypatch.setattr(build.python_bundle, "build", lambda home, sdk, rust, out, refused: ran.append((["the phone's Python"], out, rust)))
+    monkeypatch.setattr(build, "tail_library", lambda sdk, env, out: ran.append((["the Tailscale library"], out, env)) or 0)
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     assert build.main(["debug", "--home", str(tmp_path / "home")]) == 0
     assert pages == [build.ROOT / "app" / "phone" / "dist"]
-    (gradle, gradle_at, _), (python, python_at, _), (tauri, tauri_at, env) = ran
+    (gradle, gradle_at, _), (python, python_at, _), (library, library_at, _), (tauri, tauri_at, env) = ran
+    assert library == ["the Tailscale library"] and library_at == build.PYTHON, "the node's library is packaged beside the Python"
     assert python == ["the phone's Python"] and python_at == build.PYTHON, "the app is packaged with the Python made for it"
     assert gradle[0] == str(tmp_path / "gradle") and gradle[-len(build.CHECKS):] == build.CHECKS and gradle_at == build.PROJECT
     assert tauri[:6] == [str(tmp_path / "cli" / "cargo-tauri"), "android", "build", "--apk", "--target", "aarch64"] and "--debug" in tauri

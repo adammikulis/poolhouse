@@ -362,7 +362,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
       const founded = pool?.governance === "governed";
       if (this.actionsFounded !== founded) {
         this.actionsFounded = founded;
-        this.actions = M.poolForm({ founded, onComplete: refresh });
+        this.actions = M.poolForm({ founded, pool, onComplete: refresh });
         joined.replaceChildren(status, this.actions);
       }
     }

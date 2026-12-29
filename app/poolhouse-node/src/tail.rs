@@ -26,6 +26,7 @@ struct Api {
     read: unsafe extern "C" fn(c_longlong, *mut c_void, c_int, Failure) -> c_int,
     write: unsafe extern "C" fn(c_longlong, *const c_void, c_int, Failure) -> c_int,
     close: unsafe extern "C" fn(c_longlong, Failure) -> c_int,
+    set_interfaces: unsafe extern "C" fn(*const c_char, Failure) -> c_int,
     free: unsafe extern "C" fn(*mut c_char),
 }
 
@@ -50,6 +51,7 @@ impl Api {
             read: symbol!(b"ph_tail_read\0"),
             write: symbol!(b"ph_tail_write\0"),
             close: symbol!(b"ph_tail_close\0"),
+            set_interfaces: symbol!(b"ph_tail_set_interfaces\0"),
             free: symbol!(b"ph_tail_free\0"),
         })
     }
@@ -111,6 +113,15 @@ fn milliseconds(of: Duration) -> c_int {
     c_int::try_from(of.as_millis()).unwrap_or(c_int::MAX)
 }
 
+/// Hands the library the network interfaces (`ph_tail_set_interfaces`), which Android keeps from it.
+pub fn set_interfaces(library: &Path, json: &str) -> Result<()> {
+    let api = Api::load(library)?;
+    let json = text(json)?;
+    // SAFETY: a NUL-terminated string that outlives the call.
+    api.call(|failure| unsafe { (api.set_interfaces)(json.as_ptr(), failure) }, |code| *code < 0)?;
+    Ok(())
+}
+
 /// This device on the tailnet.
 pub struct Tail(Handle);
 
@@ -160,6 +171,12 @@ impl Tail {
 pub struct TailListener(Handle);
 
 impl TailListener {
+    /// Ends a waiting `accept`.
+    pub fn close(&self) {
+        // SAFETY: the listener's own number; closing it again is refused there.
+        unsafe { (self.0.api.close)(self.0.number, std::ptr::null_mut()) };
+    }
+
     /// Waits for the next connection.
     pub fn accept(&self) -> Result<TailStream> {
         // SAFETY: the listener's own number.
@@ -182,7 +199,15 @@ fn moved(api: &Api, run: impl FnOnce(Failure) -> c_int) -> io::Result<usize> {
     }
 }
 
-impl io::Read for TailStream {
+impl TailStream {
+    /// Ends a waiting read or write.
+    pub fn close(&self) {
+        // SAFETY: the connection's own number; closing it again is refused there.
+        unsafe { (self.0.api.close)(self.0.number, std::ptr::null_mut()) };
+    }
+}
+
+impl io::Read for &TailStream {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let length = c_int::try_from(buffer.len()).unwrap_or(c_int::MAX);
         if length == 0 {
@@ -193,7 +218,7 @@ impl io::Read for TailStream {
     }
 }
 
-impl io::Write for TailStream {
+impl io::Write for &TailStream {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let length = c_int::try_from(buffer.len()).unwrap_or(c_int::MAX);
         // SAFETY: the library reads at most `length` bytes of `buffer`.
