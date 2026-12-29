@@ -1,7 +1,7 @@
 {
- "surfaces": 901,
+ "surfaces": 903,
  "by_status": {
-  "covered": 594,
+  "covered": 596,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 124,
+   "covered": 125,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 93,
+   "covered": 94,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -8121,6 +8121,18 @@
    "note": "The installed read-only History extension runs after custom UI-header and signed-in-session authorization; native socket tests reject unauthenticated reads before exposing encrypted activity metadata"
   },
   {
+   "id": "route:fleet/api.py:/agent-runs",
+   "kind": "route",
+   "source": "fleet/api.py:make_handler.Handler.do_POST",
+   "trust": "member the node authorizes; /health open to anyone",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_agent_devices.py"
+   ],
+   "note": "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
+  },
+  {
    "id": "route:fleet/api.py:/availability",
    "kind": "route",
    "source": "fleet/api.py:make_handler.Handler._read_jobs",
@@ -10850,6 +10862,18 @@
     "tests/test_roles.py::test_a_rule_is_never_created_by_text_the_model_or_a_tool_produced"
    ],
    "note": ""
+  },
+  {
+   "id": "spawn:agent_devices.py:start",
+   "kind": "spawn",
+   "source": "agent_devices.py:start",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_agent_devices.py"
+   ],
+   "note": "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
   },
   {
    "id": "spawn:app_bundle.py:tool",

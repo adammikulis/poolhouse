@@ -58,9 +58,8 @@ that is often absent, and then reads nothing without saying so.
 
 Then a notification: `NodeService` posts one when a member's request arrives.
 
-**Other devices' work.** `/ui/agent-jobs` answers only its own daemon, and a member sees only the jobs it asked for
-(`fleet/member_view.py`). It needs a route between the owner's own devices to list runs, read their events and steer them, and the
-phone's page to draw them.
+**Other devices' work.** The Agent jobs page lists, steers, stops and starts runs on the pool devices that gave the phone a project
+(`poolhouse project share <phone>` there; `poolhouse.agent_devices`). Still to do: check it on a phone.
 
 ## Build and install
 
