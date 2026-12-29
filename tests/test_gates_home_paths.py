@@ -7,14 +7,9 @@ from pathlib import Path
 import pytest
 from gates import home_paths
 
+from tests.kit.found_helpers import found
+
 REPO = Path(__file__).resolve().parent.parent
-
-
-def _found(tmp_path: Path, source: str, name: str = "one.py") -> list[str]:
-    where = tmp_path / "src" / "poolhouse" / name
-    where.parent.mkdir(parents=True, exist_ok=True)
-    where.write_text(source, encoding="utf-8")
-    return [f.detail for f in home_paths.find(tmp_path)]
 
 
 @pytest.mark.parametrize("line", [
@@ -24,7 +19,7 @@ def _found(tmp_path: Path, source: str, name: str = "one.py") -> list[str]:
     'ap.add_argument("--root", default="~/.poolhouse")',
 ])
 def test_a_literal_state_path_is_found(tmp_path, line: str) -> None:
-    assert _found(tmp_path, line + "\n")
+    assert found(tmp_path, line + "\n", home_paths.find)
 
 
 @pytest.mark.parametrize("line", [
@@ -33,11 +28,11 @@ def test_a_literal_state_path_is_found(tmp_path, line: str) -> None:
     'ROOT = state("traind")',
 ])
 def test_prose_naming_the_path_is_left_alone(tmp_path, line: str) -> None:
-    assert not _found(tmp_path, line + "\n")
+    assert not found(tmp_path, line + "\n", home_paths.find)
 
 
 def test_the_module_that_resolves_paths_may_name_them(tmp_path) -> None:
-    assert not _found(tmp_path, 'ROOT = ".poolhouse"\n', name="home.py")
+    assert not found(tmp_path, 'ROOT = ".poolhouse"\n', home_paths.find, name="home.py")
 
 
 def test_the_library_holds_none() -> None:
