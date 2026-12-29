@@ -231,8 +231,10 @@ fn main() {
                 }
             }
             RunEvent::Exit => {
-                if let Some(child) = app.state::<Shell>().daemon.lock().unwrap().take() {
-                    daemon::stop(child);
+                let state = app.state::<Shell>();
+                let started = state.daemon.lock().unwrap().take();
+                if let Some(child) = started {
+                    daemon::stop(app, child, state.port, &state.root.to_string_lossy());
                 }
             }
             _ => {}

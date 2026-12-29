@@ -1,4 +1,4 @@
-use super::gone_within;
+use super::{gone_within, stop_words};
 use crate::identity::{self, healthy, valid_health, SECRET_FILE};
 use std::fs;
 use std::io::{Read, Write};
@@ -141,4 +141,9 @@ fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
         answer(challenge)
     });
     assert!(healthy(port, &root));
+}
+
+#[test]
+fn a_stop_names_the_daemon_the_window_started() {
+    assert_eq!(stop_words("8771", "C:\\state"), ["--stop", "--port", "8771", "--root", "C:\\state"]);
 }
