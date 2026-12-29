@@ -48,7 +48,7 @@ The Python device daemon and the Rust node are separate interfaces with separate
   `--lan` selects port 7447 on all interfaces. Device links use TLS 1.3 and certificate-based standing checks.
   An unfounded node defaults to `secure` and admits nobody. A founded charter fixes `secure` or `open` joining;
   `open` permits the supported automatic joining path and is not an assurance that nearby devices are harmless.
-  See [the node](docs/node.md), [network configuration](app/poolhouse-node/src/main.rs) and
+  See [the node](docs/node.md), [network configuration](app/poolhouse-node/src/cli.rs) and
   [certificate checks](app/poolhouse-node/src/tls.rs).
 - **Phone endpoint:** this is a separate pinned TLS 1.3 endpoint. Its certificate pin differs from the node's device
   certificate fingerprint. Existing startup configuration can enable it; the first-phone presence flow can start

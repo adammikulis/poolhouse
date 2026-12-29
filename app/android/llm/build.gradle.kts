@@ -1,8 +1,7 @@
 import java.security.MessageDigest
 
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.compose)
+    id("com.android.library")
 }
 
 // The on-device runtime, pinned by version and by the bytes of its archives.
@@ -15,7 +14,7 @@ val pinnedArchives = mapOf(
 
 android {
     namespace = "app.poolhouse.llm"
-    compileSdk { version = release(37) { minorApiLevel = 0 } }
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig {
         minSdk = 31
@@ -25,7 +24,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 val checkPinnedArchives = tasks.register("checkPinnedArchives") {
@@ -49,16 +51,9 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkPinnedAr
 
 dependencies {
     implementation(project(":core"))
-    implementation(project(":theme"))
     implementation("com.google.ai.edge.litertlm:litertlm-android:$litertLm") { version { strictly(litertLm) } }
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
-    implementation(libs.activity.compose)
-    implementation(libs.lifecycle.runtime.compose)
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.ui)
-    implementation(libs.compose.foundation)
-    implementation(libs.compose.material3)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

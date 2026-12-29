@@ -1,7 +1,6 @@
 <style>
-.app[data-workspace="models"]{--header-height:0px}
-.app[data-workspace="models"] #workspace{padding:0;margin:0;max-width:none;height:var(--app-height,100dvh)}
-models-view #models{max-width:none;height:var(--app-height,100dvh);min-height:0;display:flex;flex-direction:column;gap:14px;overflow:hidden;padding:24px}
+.app:has(models-view #models:not([hidden])) #workspace{padding:0;margin:0;max-width:none}
+models-view #models{max-width:none;height:calc(var(--app-height,100dvh) - var(--header-height));min-height:0;display:flex;flex-direction:column;gap:14px;overflow:hidden;padding:24px}
 models-view .models-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:0;flex-shrink:0}
 models-view .models-heading h1{font-size:1.714rem;letter-spacing:-.03em;margin:0}
 models-view #add-model{background:var(--poolhouse-orange,#ff8a3d);color:var(--poolhouse-orange-ink,var(--poolhouse-navy,#1b1f3a));font-weight:750;border:0;padding:13px 20px;border-radius:12px;white-space:nowrap}
@@ -23,7 +22,7 @@ models-view .models-utilities{margin-top:0;display:flex;gap:8px 16px;flex-shrink
 models-view #models-room{margin:0;flex-shrink:0}
 models-view #models-note{flex-shrink:0}
 models-view #models-note:empty{display:none}
-models-view .models-auxiliary{max-height:22%;min-height:0;overflow:auto;overscroll-behavior:contain;flex-shrink:0;display:grid;gap:8px}
+models-view .models-auxiliary{max-height:18%;min-height:0;overflow:auto;overscroll-behavior:contain;flex-shrink:0;display:grid;gap:8px}
 models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-raised);border:1px solid var(--line);color:var(--muted)}
 @media(max-width:700px){models-view #models{padding:12px;gap:10px}models-view .models-overview{gap:6px}models-view .models-stat{padding:8px;gap:0;min-width:0}models-view .models-stat strong{font-size:18px;overflow-wrap:anywhere}models-view .models-stat span{font-size:11px}models-view .stat-icon{display:none}models-view .models-heading{align-items:center}models-view #add-model{padding:8px;white-space:normal;max-width:170px}models-view .models-utilities{font-size:11px;gap:4px 12px}}
 @media(max-height:700px){models-view #models{padding:12px;gap:8px}models-view .models-stat{padding:8px 12px}models-view .stat-icon{width:32px;height:32px}models-view .models-stat strong{font-size:20px}models-view #add-model{padding:8px 14px}}

@@ -40,6 +40,20 @@ fn held_pools(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(held)
 }
 
+/// Whether the device of the node kept in `state` is an active member of a pool, read from the pool's record and the certificate the
+/// node keeps there; nothing is made or changed. A phone asks this before it starts its node with nobody opening the app.
+pub fn active_member(state: &Path) -> Result<bool> {
+    let pool = Pool::load(state)?;
+    if pool.is_unfounded() {
+        return Ok(false);
+    }
+    match std::fs::read(state.join(crate::cert::FILE)) {
+        Ok(der) => Ok(pool.is_active(&cert_fingerprint(&der))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// How a new device gets in.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

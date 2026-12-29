@@ -9,6 +9,7 @@ pub mod board;
 pub mod build;
 pub mod cert;
 pub mod claims;
+pub mod cli;
 pub mod contract;
 #[allow(dead_code)] // Sealed interface only; no native root/provider admission implementation.
 mod contract_authority_admission;
