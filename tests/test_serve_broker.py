@@ -764,3 +764,14 @@ def test_a_start_that_needs_the_room_takes_it_from_a_guest(broker, models, holde
     owner = holders()
     got = broker.lease(ask(models[1], owner.pid, purpose="vision"), timeout=30)
     assert got.model == models[1] and not procscan.alive(server["pid"])
+
+
+@pytest.mark.parametrize("borrow", [False, True])
+def test_a_request_names_borrow_only_when_it_borrows(broker, models, monkeypatch, borrow):
+    """A broker from before the option takes no `borrow` key, and is asked until it hands over."""
+    sent: list[dict] = []
+    start = broker.start
+    monkeypatch.setattr(broker, "start", lambda *given, **kw: sent.append(kw["options"]) or start(*given, **kw))
+    from poolhouse.serve.ports import free_port
+    broker.drop(broker.take(ServerSpec(model=models[0], port=free_port(), context=512), borrow=borrow, timeout=30.0))
+    assert sent[0].get("borrow", "not sent") == (True if borrow else "not sent")
