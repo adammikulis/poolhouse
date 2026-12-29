@@ -86,3 +86,10 @@ writing speed; a code word found at three depths of prompts up to 245,000 tokens
 much of a conversation is reused on the next turn and after another conversation; the thinking switch; refusal of pictures named
 by file or address; and the drafter. The record is written under `~/.poolhouse/strata/proof/`. A measurement is quoted with that
 record's date, command, model and device.
+
+## Open work
+
+The detail of the backlog rows of HANDOFF.md that point here.
+
+- `strata-proof` adopts a running Strata server and sizes prompts by the server's count: It starts a second ~40 GiB server and assumes 4 characters a token (really ~2.8), so its 245,000 step exceeds 262,144: reuse the server and its lengths, with tests.
+- Strata engine choice in the app and agents: Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse job start --engine`.
