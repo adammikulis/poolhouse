@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import isolation
+from poolhouse import caller, coding_policy, isolation
 from poolhouse.isolation.capability import WATCHABLE, cause_of, drop_cache
 from poolhouse.isolation.refusals import (
     DECISION_LINES,
@@ -24,6 +24,7 @@ from poolhouse.isolation.refusals import (
     sentence,
 )
 from poolhouse.sandbox.seatbelt_open import EXPOSURES
+from tests.isolation_kit import OpenBackend, open_box, without_a_sandbox
 from tests.sandbox_kit import AbsentBackend
 
 SRC = Path(__file__).resolve().parent.parent / "src"
@@ -117,3 +118,23 @@ def test_nothing_in_the_library_asks_prompts_or_waits_for_anyone():
                          if banned.search(line.split("#", 1)[0].replace(polling.get(path.name, "\0"), ""))]
              for path in (SRC / "poolhouse" / "isolation").glob("*.py")}
     assert {name: lines for name, lines in found.items() if lines} == {}
+
+
+@pytest.mark.parametrize("driven_by", ["nobody", "guest"])
+def test_a_box_that_holds_neither_reads_nor_the_network_takes_no_agent_nobody_here_drives(monkeypatch, tmp_path, driven_by):
+    refused = []
+    monkeypatch.setattr(caller, "record", lambda event, **fields: refused.append((event, fields["why"])))
+    open_box(monkeypatch)
+    spec = isolation.Spec("claude", "", "", "", 0, driven_by=driven_by)
+    expected = sentence(f"open_box_{driven_by}")
+    with pytest.raises(IsolationRefused, match=re.escape(expected)):
+        isolation.require_capable(spec)
+    assert refused == [("refused", f"open_box_{driven_by}")], "a protection that refuses says so in the audit log"
+    plan = isolation.Plan("claude", "", str(tmp_path), coding_policy.Policy(), "http://127.0.0.1:1", isolation.Lease("unused", 1, 1), "", "helper",
+                          None, None, None, None, driven_by=driven_by)
+    with pytest.raises(IsolationRefused, match=re.escape(expected)):
+        isolation.prepare(plan)
+    assert isolation.require_capable(isolation.Spec("claude", "", "", "", 0)).can_start, "the person's own launch starts"
+    without_a_sandbox(monkeypatch, OpenBackend)   # read as a Mac, whose box holds both
+    drop_cache()
+    assert isolation.require_capable(spec).can_start

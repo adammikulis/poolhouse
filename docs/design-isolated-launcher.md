@@ -872,6 +872,11 @@ box (`sandbox/windows.py`, `sandbox/windows_start.py`) is staged, proved (`isola
 - G2, G3: folders Windows labels Low and another running box's working copy; a control name that does not exist yet (publication refuses it, 4.4).
 - G9, G11, G13: screen, camera and microphone; bounds on processes, memory and disk; machine identifiers.
 
+While G1 or G4 is uncovered the box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
+worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) and a guest connection (`--on` another
+person's model, with `--sandbox` or without) are refused at once, with one sentence, in the audit log. What an agent job's or a local agent's
+runner starts is refused every launch already (8.3), and another device's job is refused here because it cannot be boxed.
+
 The account's SID is among the restricting ones because Windows gives a named pipe, and a folder made for its owner alone, to the account and to
 no restricting SID: without it Codex starts no MCP server or command, `asyncio` and `multiprocessing` fail, and so does pytest's `tmp_path`.
 Not used: an AppContainer (its loopback exemption opens every port, and a per-port rule of the Windows Filtering Platform takes an administrator).
@@ -1261,6 +1266,8 @@ sentences are the host facts of the exception recorded in "Zero friction":
 | The stage volume is too small | "This computer has `M` MB free for the working copy and this project needs `N` MB; free some space and the agent will start." |
 | No trusted git | "Coding agents need git, and none was found that Poolhouse can trust." |
 | `--on` names a non-loopback server | "A coding agent can only use a model server on this computer; `URL` is not." |
+| A job worker on a box that holds neither reads nor the network (5.4) | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent that nobody is watching is started in it." |
+| A guest connection on such a box | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent is started here on the model of another person's computer." |
 | The project is not a git repository | "A coding agent works on a copy of a git project, and this folder is not one." |
 | The project is the person's home or a folder around it | "Refused: a coding session cannot work in your home folder or a folder around it." |
 | The project is Poolhouse's state root, or around or inside it | "Refused: a coding session cannot work in the folder where Poolhouse keeps its own state or around it." |

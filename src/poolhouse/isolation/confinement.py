@@ -165,6 +165,8 @@ class Plan:
     """The tools ``workspace`` answers, which are all the session bridge offers."""
     watch: prompt_watch.Watch | None = None
     """What compares the session's prompts (`ModelBridge`); a caller's own for a conversation that goes on from an earlier box."""
+    driven_by: str = ""
+    """Who drives the session where no person or session of this computer does (`Spec.driven_by`)."""
 
 
 class Admission:
@@ -547,7 +549,7 @@ def prepare(plan: Plan) -> Confinement:
     `IsolationRefused` before anything is made when this computer cannot confine, and `IsolationFailed` when the proof finds the confinement open;
     in both the harness does not exist."""
     began = time.monotonic()
-    require_capable(Spec(plan.harness, "", "", "", 0, project=plan.project, interactive=plan.interactive))
+    require_capable(Spec(plan.harness, "", "", "", 0, project=plan.project, interactive=plan.interactive, driven_by=plan.driven_by))
     session = Session.begin(Launch(plan.project, str(state_home.state("isolation")), plan.agent, plan.notice, plan.conversation))
     parts = Parts()
     parts.admission.box = box = _new_box()

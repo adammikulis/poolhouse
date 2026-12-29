@@ -146,13 +146,17 @@ def exchange(folder: Folder, one: str, other: str) -> None:
 
 
 def remove_tree(path: str | os.PathLike[str]) -> None:
-    """Remove the tree at ``path`` as far as it can be: Git makes its objects read-only, which on Windows stops their removal."""
-    def writable(remove: Callable[[str], object], failed: str, _error: BaseException) -> None:
-        with contextlib.suppress(OSError):
-            Path(failed).chmod(stat.S_IRWXU)
-            remove(failed)
+    """Remove the tree at ``path`` as far as it can be, and never raise: what a box left in it may refuse. Only Windows asks something of a file
+    before it goes, as of the objects Git makes read-only: there the attribute is cleared on the entry and its removal tried once more. Nowhere
+    else is a mode changed: through a link a box planted it would be that of a file outside the tree."""
+    def again(remove: Callable[[str], object], failed: str, _error: BaseException) -> None:
+        entry = Path(failed)
+        if WINDOWS and remove in (os.unlink, os.rmdir) and not entry.is_symlink() and not entry.is_junction():
+            with contextlib.suppress(OSError):
+                entry.chmod(stat.S_IWRITE)
+                remove(failed)
 
-    shutil.rmtree(path, onexc=writable)
+    shutil.rmtree(path, onexc=again)
 
 
 def sync(folder: Folder) -> None:

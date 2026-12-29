@@ -23,7 +23,8 @@ def launch_coding_agent(model: str, policy: coding_policy.Policy, project: str |
                         **options: Any) -> int:
     """Run ``harness`` on ``model`` in ``project`` under ``policy``; returns the harness's exit code.
 
-    ``model`` "" takes the coding default. Options: ``sandbox`` runs on a copy of the project in an operating-system sandbox; ``name`` overrides the
+    ``model`` "" takes the coding default. Options: ``sandbox`` runs on a copy of the project in an operating-system sandbox; ``unattended`` says nobody
+    watches the run, which a box that confines neither reads nor the network then refuses; ``name`` overrides the
     workspace identity (``local-<model>-<harness>``); ``parent`` names the session that starts the agent (else the one of
     ``$POOLHOUSE_WORKSPACE_AGENT``); ``orders_from`` lists identities the agent obeys besides the person and the lead; ``harness_args`` go to the
     harness after ``--``; ``say`` receives the launcher's lines; ``run_pi``, ``run_codex``, ``run_claude`` or ``run_opencode`` is given the run
@@ -38,6 +39,8 @@ def launch_coding_agent(model: str, policy: coding_policy.Policy, project: str |
     argv = [model or harnessing.default_model(), "--permissions", policy.permissions, "--execution-mode", policy.execution_mode, "--project", str(project)]
     if options.pop("sandbox", False):
         argv += ["--sandbox"]
+    if options.pop("unattended", False):
+        argv += ["--unattended"]
     for path in options.pop("protected_paths", ()):
         argv += ["--protect", str(path)]
     if context := options.pop("context", 0):

@@ -33,6 +33,7 @@ The setup adds no firewall rule. `install.ps1` adds them when its shell is alrea
 
 - **A sandbox for coding agents that does less.** A coding agent writes only its working copy, but its network is not confined, it reads what you
   read and can end your programs ([the design](design-isolated-launcher.md), 5.4). A model server runs as your user, unconfined.
+  Until network and reads are confined it starts no agent for a job worker or on another person's model (a guest connection).
 - **A signed setup.** The setup is not signed with a Windows publisher certificate, so Windows may warn before running a
   downloaded one.
 

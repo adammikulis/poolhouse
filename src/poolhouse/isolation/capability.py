@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import safelaunch
+from poolhouse import caller, safelaunch
 from poolhouse.isolation.refusals import IsolationRefused, sentence
 from poolhouse.isolation.spec import Spec
 from poolhouse.sandbox import bubblewrap, seatbelt, seatbelt_open
@@ -50,6 +50,9 @@ GUARANTEES = {
 """The thirteen guarantees of 5.1, by id."""
 WATCHABLE = ("G10", "G11")
 """The only guarantees the parent may enforce by watching, when the watcher ends the session loudly on a limit derived from the machine."""
+UNDRIVEN_NEEDS = ("G1", "G4")
+"""What a box holds before it takes an agent that no person or session of this computer drives (`Spec.driven_by`): what it reads and where it
+reaches."""
 RESOURCES = {
     "darwin": {"processes": "enforced", "cpu": "enforced", "file size": "enforced", "descriptors": "enforced", "memory": "watched",
                "disk": "watched"},
@@ -263,9 +266,12 @@ def _trusted_git() -> bool:
     return True
 
 
-def _launch_facts(spec: Spec, stage_free: int, need: int) -> tuple[str, ...]:
-    """The sentences of facts of this launch that refuse it whatever the platform guarantees."""
+def _launch_facts(spec: Spec, guarantees: tuple[Entry, ...], stage_free: int, need: int) -> tuple[str, ...]:
+    """The sentences of the facts of this launch that refuse it: what its driver needs of a box that ``guarantees`` leaves open, and what is
+    refused whatever the platform guarantees."""
     out = []
+    if spec.driven_by and any(each.state == "uncovered" for each in guarantees if each.id in UNDRIVEN_NEEDS):
+        out.append(sentence(f"open_box_{spec.driven_by}"))
     if spec.interactive:
         out.append(sentence("interactive"))
     if _wsl() == "wsl1":
@@ -307,7 +313,7 @@ def capability(spec: Spec | None = None, *, via: Backend | None = None, stage_fr
     if spec is None:
         return base
     return Report(base.platform, base.backend, base.backend_version, base.os_build, base.guarantees, base.exposures,
-                  _launch_facts(spec, stage_free, need), base.unchecked)
+                  _launch_facts(spec, base.guarantees, stage_free, need), base.unchecked)
 
 
 def require_capable(spec: Spec | None = None, *, via: Backend | None = None) -> Report:
@@ -315,5 +321,8 @@ def require_capable(spec: Spec | None = None, *, via: Backend | None = None) -> 
     is leased, that every site that refused before asks for."""
     report = capability(spec, via=via)
     if not report.can_start:
+        if spec and spec.driven_by and report.enforcement_error == sentence(f"open_box_{spec.driven_by}"):
+            with contextlib.suppress(OSError):   # a protection that refuses says so in the audit log, and refuses all the same where it cannot
+                caller.record("refused", action="starting a coding agent nobody here drives", why=f"open_box_{spec.driven_by}")
         raise IsolationRefused(report.enforcement_error)
     return report
