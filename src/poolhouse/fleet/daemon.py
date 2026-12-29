@@ -53,6 +53,7 @@ from .framing import LimitedServer
 from .jobs import JobRunner
 from .launch_secret import LaunchSecret
 from .measuring import BenchHost, bench_home as bench_home_beside
+from .member_door import MemberDoor
 from .models import Downloads, Models
 from .pausing import ADOPT_S, adopt_pause, member_pause
 from .projects import ProjectRegistry, lan_host, local_candidates
@@ -125,8 +126,9 @@ class DaemonOptions:
     the daily model upload check's lines. None checks and posts nothing."""
     compute_service: Callable[..., Any] | None = None
     """`poolhouse.board.service_binding.Keeper`, handed in by the command: it keeps the daemon's certificate bound to the node, without which
-    no member answers what this device asks. Listening off this machine it binds the address members reach it at; on this machine alone,
-    `service_pool.ASKS_ONLY`. None binds nothing."""
+    no member answers what this device asks. It binds the address members reach the daemon at: its own when it listens off this machine, and
+    otherwise a `member_door.MemberDoor` it opens while the device is in a pool. `service_pool.ASKS_ONLY` where it may open none, or where
+    `--host` named this machine alone. None binds nothing."""
     asks_only: bool = False
     """A phone's daemon: it listens on this device alone and is bound at `service_pool.ASKS_ONLY` whatever its address says."""
     member_box: Any = None
@@ -327,7 +329,7 @@ class DaemonRuntime:
     def report_startup(self) -> None:
         say(
             f"poolhouse traind on {('http' if self.listening == LOOPBACK else 'https')}://{self.listening}:{self.port}"
-            + ("" if self.listening != LOOPBACK else "  (this machine only; --lan opens it)")
+            + ("" if self.listening != LOOPBACK else "  (this machine; in a pool, its members reach it too)")
         )
         say(f"  name  {self.name}")
         say(f"  root  {self.root}")
@@ -445,12 +447,20 @@ class DaemonRuntime:
                              tls=tls.member_context(self.identity(), self.members))
 
     def keep_service(self) -> Any:
-        """Bind this daemon to its node and keep it bound; what to close, or None. A daemon that listens on this machine alone only asks:
-        it opens nothing, and the members it asks answer it."""
+        """Bind this daemon to its node and keep it bound; what to close, or None. A daemon that listens on this machine alone by default
+        also opens the members' listener while the device is in a pool; a phone's, and one whose ``--host`` named it, only ask."""
         if self.compute_service is None:
             return None
-        asks = self.asks_only or self.listening == LOOPBACK
-        keeper = self.compute_service(self.members.state, self.identity, (lambda: ASKS_ONLY) if asks else self.service_endpoint)
+        left: dict[str, Callable[[], None]] = {}
+        if self.asks_only or (self.listening == LOOPBACK and self.host):
+            def endpoint() -> str:
+                return ASKS_ONLY
+        elif self.listening == LOOPBACK:
+            door = MemberDoor(lambda: (self.handler, self.httpd.server_address[1]), self.identity, self.members, lambda: primary_ip())
+            endpoint, left = door.endpoint, {"left": door.close}
+        else:
+            endpoint = self.service_endpoint
+        keeper = self.compute_service(self.members.state, self.identity, endpoint, **left)
         keeper.start()
         return keeper
 

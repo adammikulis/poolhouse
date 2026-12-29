@@ -24,8 +24,8 @@ poolhouse-codex Qwen3.8 --on studio                # name it when it serves seve
 
 `claude`, `codex`, `opencode`, `pi` and `chat` take it. `--on` with a device's name or fingerprint (no scheme, path or port) uses a model that device already serves (`poolhouse serve up` or its
 app there). This computer holds a lease on it for the session, so the other device does not unload it, and reaches it over the pool's own
-connection. Poolhouse's daemon runs on both devices; the serving one listens for the pool (`poolhouse-traind --lan`), and this one needs
-no listener. The session runs here, on this computer's files; the model, and so what the agent is
+connection. Poolhouse's daemon runs on both devices; the serving one listens for its pool's members with no flag while it is in the pool, and
+this one needs no listener. The session runs here, on this computer's files; the model, and so what the agent is
 told to do, is the other device's (`--sandbox` confines it). When that device stops answering, stops the server or puts this one out of the
 pool, the launcher says so within the 60 s the lease lasts, and every later call is answered with the reason. Who can reach what: docs/pools-and-serving.md, 7.6.1.
 

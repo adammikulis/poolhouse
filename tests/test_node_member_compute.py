@@ -44,7 +44,7 @@ from poolhouse.fleet import (
     tls,
 )
 from poolhouse.fleet.api import Daemon, make_handler
-from poolhouse.fleet.availability import Availability
+from poolhouse.fleet.availability import Availability, parse_window
 from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.measuring import BenchHost
@@ -88,6 +88,7 @@ class Used:
     ui: object = None
     store: object = None
     hosting: NoModelStarted = field(default_factory=NoModelStarted)
+    schedule: Availability | None = None
 
 
 def refused_without_a_session(nodes) -> None:
@@ -121,10 +122,11 @@ def used(two_nodes, tmp_path):  # noqa: F811
     hosting = NoModelStarted()
     (tmp_path / "b" / "ui").mkdir()
     ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb, signed_only=False)
+    schedule = Availability()
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
                     service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_box=members_box, ui=ui,
                     models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving),
-                    schedule=Availability(), bench=BenchHost(runner, home=tmp_path / "b" / "bench", name="b"))
+                    schedule=schedule, bench=BenchHost(runner, home=tmp_path / "b" / "bench", name="b"))
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -138,7 +140,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
         (files / "owner.txt").write_text(OWNERS)
         owners = runner.label(runner.submit("owners", [sys.executable, "-c", f"print({OWNERS!r})"], str(files)), "local")
         [member] = Member.discover(pool=service_pool.Pool(nodes.a.state), identity=nodes.ida)
-        yield Used(member, runner, files, model, owners.id, nodes, ui, store, hosting)
+        yield Used(member, runner, files, model, owners.id, nodes, ui, store, hosting, schedule)
     finally:
         if executions := getattr(ui, "studio_executions", None):
             executions.close()
@@ -375,12 +377,25 @@ def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
     assert [job for job in used.runner.jobs.values() if job.name == "unboxed"] == []
 
 
-def test_a_member_pauses_and_resumes_the_device(used, monkeypatch):
-    stopped = []
+def test_a_member_pauses_the_device_and_lifts_none_of_the_owners_holds(used, monkeypatch):
+    stopped, schedule = [], used.schedule
     monkeypatch.setattr(used.runner, "stop_running", lambda: stopped.append(True))
     assert used.member._json("POST", "/availability", {"action": "pause"})["available"] is False
-    assert used.member._json("POST", "/availability", {"action": "resume"})["available"] is True
     assert stopped == []   # a member's pause holds new work and ends none that runs
+    assert used.member._json("POST", "/availability", {"action": "resume"})["available"] is True   # its own pause
+    schedule.pause()                                  # the owner's, until switched back on
+    schedule.windows.append(parse_window("00:00-23:59"))
+    schedule.reserve("the owner", 600)
+    held = schedule.paused_until
+    for action in ({"action": "resume"}, {"action": "clear_windows"}, {"action": "window", "spec": "00:00-23:59", "busy": False}):
+        with pytest.raises(MemberError, match="403"):
+            used.member._json("POST", "/availability", action)
+    used.member._json("POST", "/availability", {"action": "pause", "minutes": 1})
+    used.member._json("POST", "/availability", {"action": "release", "holder": "the owner"})
+    with pytest.raises(MemberError, match="400"):
+        used.member._json("POST", "/availability", {"action": "reserve", "holder": "the owner", "seconds": 1})
+    assert schedule.paused_until == held and len(schedule.windows) == 1 and schedule.held_by().holder == "the owner"
+    assert schedule.held_by().until > time.time() + 500
 
 
 def test_a_members_download_carries_none_of_the_owners_hub_token(used, monkeypatch):

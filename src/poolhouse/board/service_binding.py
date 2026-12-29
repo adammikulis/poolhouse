@@ -41,10 +41,12 @@ def bind(state: Path, identity: tls.Identity, endpoint: str) -> None:
 
 
 class Keeper:
-    """Keep this process's compute service bound while it runs. ``endpoint`` is asked each time, so a new address is bound."""
+    """Keep this process's compute service bound while it runs. ``endpoint`` is asked each time the device is in a pool, so a new
+    address is bound; ``left`` is called when it is in none, and when the keeper closes: what ``endpoint`` opened is closed there."""
 
-    def __init__(self, state: Path, identity: Callable[[], tls.Identity], endpoint: Callable[[], str]) -> None:
-        self.state, self.identity, self.endpoint = Path(state), identity, endpoint
+    def __init__(self, state: Path, identity: Callable[[], tls.Identity], endpoint: Callable[[], str],
+                 left: Callable[[], None] = lambda: None) -> None:
+        self.state, self.identity, self.endpoint, self.left = Path(state), identity, endpoint, left
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._said = ""
@@ -52,11 +54,13 @@ class Keeper:
     def check(self) -> bool:
         """Whether the pool can reach this service now, binding it when needed. False on a device that is in no pool."""
         if not (self.state / "device.cert").is_file():
+            self.left()
             return False   # a device whose node never ran is in no pool
         if node_health.node_health(self.state) is None:
             node_launch.ensure_node(self.state)
         pool = Pool(self.state)
-        if not pool.pool_id(or_unfounded=True):
+        if not pool.joined():
+            self.left()
             return False
         identity, endpoint = self.identity(), self.endpoint()
         try:
@@ -91,3 +95,4 @@ class Keeper:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=INTERVAL_S)
+        self.left()

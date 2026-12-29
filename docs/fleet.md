@@ -228,8 +228,10 @@ Neither ever interrupts work: an update waits for no job running and no benchmar
 `python -m poolhouse.bench status` reads, so a run started at the keyboard counts). A machine part way through a sweep is left
 alone until it is not, however new the code is.
 
-**Who can reach it.** The daemon listens on TCP 8770 and nothing else. It listens on this machine alone
-until `--lan`, `--host ADDRESS` or `--setup-from-lan` says otherwise. A request from another machine
+**Who can reach it.** The daemon listens on TCP 8770 and nothing else. It listens on this machine, and while the
+device is in a pool also at its network address for the members of that pool alone: a connection without a current
+member's certificate is dropped before any request. `--lan`, `--host ADDRESS` or `--setup-from-lan` change what it
+listens on. A request from another machine
 arrives over TLS 1.3 and is authorized by the node for the pool it belongs to
 (docs/node.md, "Pool compute service bindings"); a device the pool has put out is refused. An unsigned `/health` from another
 machine says only that a daemon is there. File downloads, model downloads and the streamed output of the

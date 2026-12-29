@@ -34,7 +34,7 @@ A job a device submits is limited to an allowlist of Poolhouse commands
 
 | Surface | Default | Who can reach it |
 |---|---|---|
-| Fleet daemon, TCP 8770 | `127.0.0.1` (plain HTTP) until the machine joins a pool, or `--lan`, `--host`, `--setup-from-lan`; beyond this machine it speaks TLS only | a LAN device that pins its certificate and shows a member device's certificate in the TLS 1.3 handshake, and that the node authorizes for its pool; plain HTTP from another machine is dropped |
+| Fleet daemon, TCP 8770 | `127.0.0.1` (plain HTTP); while the machine is in a pool also its network address, for member certificates only; `--lan`, `--host`, `--setup-from-lan` change it; beyond this machine it speaks TLS only | a LAN device that pins its certificate and shows a member device's certificate in the TLS 1.3 handshake, and that the node authorizes for its pool; plain HTTP from another machine is dropped |
 | Daemon web interface, `/ui` | this machine alone | other machines only with `--ui-from-lan`, and then over TLS only (it signs in with a launch ticket from the Poolhouse window) |
 | llama-server and other model servers | `127.0.0.1`, a random port | this machine; the daemon's `/infer` passes signed requests on to a fixed set of model-server paths |
 | `poolhouse graph` page | `127.0.0.1` | this machine |

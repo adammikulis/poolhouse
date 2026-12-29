@@ -1285,9 +1285,12 @@ screen has the stop button without a grant. Removing a member ends its calls at 
     model start that needs the room and `poolhouse serve`'s stop take the server from under it, and the member's use ends with
     that reason. `poolhouse pool end-leases [DEVICE]` ends members' leases at any time.
   * Between the devices nothing new listens and there is no new credential: the same signed, sealed, certificate-pinned
-    connection to the daemon. The serving daemon must listen for the pool (`--lan`). A daemon that listens on its own machine alone
-    still binds its certificate to its node, as a caller that is never called (`service_pool.ASKS_ONLY`, as the phone's does), so
-    that members answer what it asks.
+    connection to the daemon. A daemon started with no flag listens on its own machine, and while the device is in a pool also at
+    the machine's network address for that pool's members alone (`poolhouse.fleet.member_door`): TLS 1.3 with a current member's
+    service certificate, or the connection is dropped. It closes when the device leaves or is removed. A member may pause this
+    device or reserve it and lift its own pause, and lifts or changes none of its owner's holds or hours. A daemon that may open nothing (the phone's,
+    one whose `--host` names this machine, one with no network) still binds its certificate to its node as a caller that is never
+    called (`service_pool.ASKS_ONLY`), so that members answer what it asks.
   * A sandboxed launch reaches that listener only through its model bridge; a closed Windows box (nobody at the computer drives
     it) through the bridge's relay, and not the listener itself.
   * On the calling device a loopback listener lasts as long as the use. It answers only the holder of its port's key

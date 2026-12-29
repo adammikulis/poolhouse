@@ -235,4 +235,5 @@ def adopt_pause(schedule: Availability, found: Adopted | None) -> Adopted | None
         return None
     schedule.paused_until = found.until
     schedule.paused_reason = found.reason or POOL_PAUSE
+    schedule.paused_by = ""   # the pool's pause, not the one a member made here
     return found

@@ -103,8 +103,7 @@ def _reach(pool: service_pool.Pool, identity: tls.Identity | None, fingerprint: 
     """The client of the compute service of the device ``fingerprint``, called ``name``."""
     rows = [row for row in pool.services() if row.device == fingerprint and row.answers]
     if not rows:
-        raise Unavailable(f"{name} takes no calls now: it serves other devices while its Poolhouse daemon runs and listens for them "
-                          "(`poolhouse-traind --lan` there)")
+        raise Unavailable(f"{name} takes no calls now: it serves other devices while Poolhouse runs there, connected to a network")
     return Member.from_binding(rows[0], pool=pool, identity=identity)
 
 

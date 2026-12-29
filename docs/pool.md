@@ -33,9 +33,9 @@ performance are not claimed anywhere.
 
 ### 1.1 Joining
 
-- A device starts its daemon with `poolhouse-traind`; it listens on loopback until it has joined a pool or is
-  given `--lan` (`fleet/daemon.py:bind_address` [V]). Once joined it binds all interfaces over TLS with a
-  self-signed certificate that devices pin; loopback is plain HTTP (`Daemon.listen`, `tls.py` [V]).
+- A device starts its daemon with `poolhouse-traind`; it listens on loopback, in plain HTTP. While it is in a pool it
+  also listens at its network address, over TLS with a self-signed certificate that devices pin, for the pool's members
+  alone (`fleet/member_door.py` [V]). `--lan` instead listens on every interface (`fleet/daemon.py:bind_address` [V]).
 - A pool is founded and approved by a person's admin key on the node (`docs/node.md`). On the existing device
   `poolhouse pool add-device` prints a short join code; on the new device `poolhouse pool join CODE --host H`
   joins the pool (`docs/fleet.md` "Joining a pool" [D]).

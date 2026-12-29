@@ -112,6 +112,8 @@ class Reservation:
     holder: str
     until: float
     reason: str = ""
+    by: str = ""
+    """The member that made it, or "" for this device's owner."""
 
     @property
     def live(self) -> bool:
@@ -133,6 +135,8 @@ class Availability:
     paused_until: float | None = None
     """``None`` when running. A timestamp when paused for a while, and ``math.inf`` when"""
     paused_reason: str = ""
+    paused_by: str = ""
+    """The member that paused it, or "" for this device's owner."""
 
     # -- windows ---------------------------------------------------------
     def open_at(self, when: datetime | None = None) -> bool:
@@ -166,19 +170,20 @@ class Availability:
         return None
 
     # -- reservations ----------------------------------------------------
-    def reserve(self, holder: str, seconds: float, reason: str = "") -> Reservation:
+    def reserve(self, holder: str, seconds: float, reason: str = "", by: str = "") -> Reservation:
+        """Hold the box for ``holder``. A member (``by``) changes no hold but its own."""
         held = self.held_by()
-        if held and held.holder != holder:
+        if held and (held.holder != holder or (by and held.by != by)):
             raise PermissionError(
                 f"held by {held.holder} for another "
                 f"{held.public()['seconds_left']:.0f}s")
         seconds = max(1.0, min(float(seconds), self.max_hold_s))
-        self.reservation = Reservation(holder, time.time() + seconds, reason)
+        self.reservation = Reservation(holder, time.time() + seconds, reason, by)
         return self.reservation
 
-    def release(self, holder: str) -> bool:
+    def release(self, holder: str, by: str = "") -> bool:
         held = self.held_by()
-        if held is None or held.holder != holder:
+        if held is None or held.holder != holder or (by and held.by != by):
             return False
         self.reservation = None
         return True
@@ -190,15 +195,20 @@ class Availability:
         return None
 
     # -- the manual toggle ----------------------------------------------
-    def pause(self, *, minutes: float | None = None, reason: str = "") -> None:
-        """Stop taking work now. ``minutes=None`` means until someone resumes."""
+    def pause(self, *, minutes: float | None = None, reason: str = "", by: str = "") -> None:
+        """Stop taking work now. ``minutes=None`` means until someone resumes. A member (``by``) changes no pause but its own."""
+        if by and self.paused and self.paused_by != by:
+            return
         self.paused_until = (math.inf if minutes is None
                              else time.time() + max(1.0, minutes) * 60)
-        self.paused_reason = reason
+        self.paused_reason, self.paused_by = reason, by
 
-    def resume(self) -> None:
+    def resume(self, by: str = "") -> None:
+        """Take work again. A member (``by``) lifts only the pause it made."""
+        if by and self.paused and self.paused_by != by:
+            raise PermissionError("only this device's owner lifts a pause the member did not make")
         self.paused_until = None
-        self.paused_reason = ""
+        self.paused_reason = self.paused_by = ""
 
     @property
     def paused(self) -> bool:
@@ -268,6 +278,7 @@ class Availability:
         if held is not None:
             out.paused_until = math.inf if held == "forever" else float(held)
             out.paused_reason = raw.get("paused_reason", "")
+            out.paused_by = raw.get("paused_by", "")
         return out
 
     def save(self, path: Path | str) -> Path:
@@ -280,5 +291,6 @@ class Availability:
             body["paused_until"] = ("forever" if self.paused_until == math.inf
                                     else self.paused_until)
             body["paused_reason"] = self.paused_reason
+            body["paused_by"] = self.paused_by
         p.write_text(json.dumps(body, indent=2))
         return p

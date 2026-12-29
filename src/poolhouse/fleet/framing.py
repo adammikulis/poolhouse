@@ -22,12 +22,14 @@ from typing import Any
 from poolhouse.hangup import hang_up
 from poolhouse.http import MOST_BODY, Server
 
-__all__ = ["HEADER_S", "MOST_BODY", "MOST_CONNECTIONS", "MOST_UPLOAD", "Limited",
+__all__ = ["HEADER_S", "MOST_BODY", "MOST_CONNECTIONS", "MOST_PENDING_EACH", "MOST_UPLOAD", "Limited",
            "LimitedServer", "Malformed", "addressed_to_this_machine", "content_range", "declared_length", "read_body",
            "requested_range"]
 
 MOST_UPLOAD = 24 << 20
 MOST_CONNECTIONS = 64
+MOST_PENDING_EACH = 16
+"""How many connections one address may hold on a members-only server before it has shown a member's certificate."""
 HEADER_S = 15.0
 SOCKET_S = 30.0
 HANDSHAKE_S = 10.0
@@ -153,15 +155,33 @@ class Limited:
 
     def setup(self) -> None:
         """On a TLS server, shake hands with a client that starts with a TLS hello; a client
-        from this machine may speak plain HTTP, any other that does is dropped."""
-        context = getattr(self.server, "context", lambda: None)()
-        if context is not None:
-            sock = self.request  # type: ignore[attr-defined]
-            sock.settimeout(HANDSHAKE_S)
-            if sock.recv(1, socket.MSG_PEEK) == b"\x16":
-                self.request = context.wrap_socket(sock, server_side=True)
-            elif not addressed_to_this_machine("localhost", self.client_address[0]):  # type: ignore[attr-defined]
-                raise ConnectionAbortedError("plain HTTP from another machine")
+        from this machine may speak plain HTTP, any other that does is dropped. A server with
+        ``admits`` takes TLS only, from a certificate that function accepts. Nothing is asked
+        for the context before the client has sent its first byte."""
+        server: Any = self.server  # type: ignore[attr-defined]
+        if getattr(server, "tls", None) is not None:
+            accepted = self.request  # type: ignore[attr-defined]
+            admits = getattr(server, "admits", None)
+            accepted.settimeout(HANDSHAKE_S)
+            if accepted.recv(1, socket.MSG_PEEK) == b"\x16":
+                wrapped = self.request = server.context().wrap_socket(accepted, server_side=True, do_handshake_on_connect=False)
+                shaken = False
+                try:
+                    if admits is None:
+                        wrapped.do_handshake()
+                    else:
+                        server.shaking(accepted, wrapped)
+                        wrapped.do_handshake()
+                        admits(wrapped.getpeercert(binary_form=True))
+                        server.let_in(accepted)
+                    shaken = True
+                except PermissionError as exc:
+                    raise ConnectionAbortedError("not a member of the pool") from exc
+                finally:
+                    if not shaken:
+                        wrapped.close()
+            elif admits is not None or not addressed_to_this_machine("localhost", self.client_address[0]):  # type: ignore[attr-defined]
+                raise ConnectionAbortedError("plain HTTP that is not taken here")
         super().setup()  # type: ignore[misc]
 
     def finish(self) -> None:
@@ -196,18 +216,30 @@ class Limited:
 
 
 class LimitedServer(Server):
-    """A threaded server that answers 503 to a connection past ``most`` open at once."""
+    """A threaded server that answers 503 to a connection past ``most`` open at once.
+
+    With ``admits`` (members only), a connection counts towards ``most`` only once its certificate was accepted. Until then it
+    waits among at most ``most`` others, `MOST_PENDING_EACH` from one address, and the oldest is hung up to take a new one, so
+    connections that never show a certificate keep no member out."""
 
     def __init__(self, address: tuple[str, int], handler: Any, *, most: int = MOST_CONNECTIONS,
-                 tls: ssl.SSLContext | Callable[[], ssl.SSLContext] | None = None) -> None:
+                 tls: ssl.SSLContext | Callable[[], ssl.SSLContext] | None = None,
+                 admits: Callable[[bytes], object] | None = None) -> None:
         if tls is None and not _loopback(address[0]):
             raise ValueError(f"{address[0]} is beyond this machine: it is served over TLS or not at all")
         super().__init__(address, handler)
         self._room = threading.BoundedSemaphore(most)
+        self._most = most
+        self._lock = threading.Lock()
+        self._waiting: dict[socket.socket, tuple[str, socket.socket]] = {}
+        """Accepted socket to its address and the socket that now holds its connection; oldest first."""
+        self._let_in: set[socket.socket] = set()
         self.tls = tls
         """With a context (or a function that makes the current one, which is how a membership
         change reaches the next handshake), a client that speaks TLS is served over it; see
         `Limited.setup`."""
+        self.admits = admits
+        """Raises PermissionError for a client certificate that may not come in; set, the server takes TLS only."""
 
     def context(self) -> ssl.SSLContext | None:
         """The context to shake hands with now."""
@@ -220,8 +252,32 @@ class LimitedServer(Server):
         if not isinstance(sys.exc_info()[1], (ssl.SSLError, ConnectionError, TimeoutError)):
             super().handle_error(request, client_address)
 
+    def _wait(self, accepted: socket.socket, address: str) -> None:
+        with self._lock:
+            mine = [one for one, (held, _) in self._waiting.items() if held == address]
+            oldest = mine[0] if len(mine) >= MOST_PENDING_EACH else next(iter(self._waiting)) if len(self._waiting) >= self._most else None
+            if oldest is not None:
+                hang_up(self._waiting.pop(oldest)[1])
+            self._waiting[accepted] = (address, accepted)
+
+    def shaking(self, accepted: socket.socket, wrapped: socket.socket) -> None:
+        """``wrapped`` now holds the connection of ``accepted``."""
+        with self._lock:
+            if accepted not in self._waiting:
+                raise ConnectionAbortedError("hung up to take a newer connection")
+            self._waiting[accepted] = (self._waiting[accepted][0], wrapped)
+
+    def let_in(self, accepted: socket.socket) -> None:
+        """Count the connection of ``accepted``, whose certificate was accepted, among the ``most``."""
+        with self._lock:
+            if self._waiting.pop(accepted, None) is None or not self._room.acquire(blocking=False):
+                raise ConnectionAbortedError("no room for this connection")
+            self._let_in.add(accepted)
+
     def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._room.acquire(blocking=False):
+        if self.admits is not None:
+            self._wait(request, client_address[0])
+        elif not self._room.acquire(blocking=False):
             with contextlib.suppress(OSError):
                 request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
                 request.settimeout(0.2)
@@ -234,4 +290,11 @@ class LimitedServer(Server):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._room.release()
+            if self.admits is None:
+                self._room.release()
+            else:
+                with self._lock:
+                    self._waiting.pop(request, None)
+                    if request in self._let_in:
+                        self._let_in.remove(request)
+                        self._room.release()
