@@ -3,13 +3,16 @@
     python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
     python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``quiet``, ``home``, ``models``, ``join``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
-``crashes``. With none named: on the emulator install, quiet, home, models, join, boot, swipe, off, crashes; on a phone install,
-home, models, crashes. A step that needs the node's screens turns the node on first, on a phone only by asking its person to.
+Steps: ``install``, ``quiet``, ``home``, ``models``, ``join``, ``devices``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
+``tailscale``, ``crashes``. With none named: on the emulator install, quiet, home, models, join, devices, boot, swipe, off, tailscale, crashes;
+on a phone install, home, models, crashes. A step that needs the node's screens turns the node on first, on a phone only by asking its person to.
 ``quiet`` is the emulator's alone: it puts the app in no pool, opens it and holds that nothing of the node runs or listens
 until Turn on is pressed.
 ``join`` is the emulator's alone: a real node in temporary state founds a pool (`pool_computer.py`), the app scans its join code
 with the camera and joins, and each side must list the other, the computer reaching the phone.
+``devices`` follows ``join``: the computer shares a project with the phone and runs a plumbing-only job on it (no model), which the
+phone's Jobs page reads, steers and stops; a phone that joined is not offered the founder's Tailscale setup. ``tailscale`` founds a pool on
+the phone and opens that setup (nothing is typed or sent). Both are the emulator's alone.
 ``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
 swipe the app away from recents and turn the phone's node off, and hold that the node runs, or does not, as it should; ``boot`` and
 ``off`` found a pool on it first, and ``boot`` also force stops the app and holds that opening it is enough to run the node again. What the emulator cannot show is the table in app/android/README.md, which this
@@ -44,7 +47,7 @@ import subprocess
 import sys
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
@@ -74,15 +77,17 @@ MODELS = "Gemma 4 "
 #: Android's own window that asks for a permission, and its buttons that allow, in the order they are preferred.
 PERMISSIONS = "com.google.android.permissioncontroller"
 ALLOWS = ("While using the app", "Allow")
+#: The Pool page's button for the founder's Tailscale setup.
+AWAY = "Reach devices away from home"
 #: The words of the app's two bars, which stay where they are; anything else may have to be scrolled to between them.
-BARS = ("Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "Models", "What fits")
+BARS = ("Agent runs", "Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "Models", "What fits")
 #: The share of the screen's height between the bars: what lies outside it may be under one of them.
 CLEAR = (0.1, 0.87)
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with its node on.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "This phone as a node"), ("Studio", ""), ("Settings", ""))
-STEPS = ("install", "quiet", "home", "models", "join", "download", "chat", "boot", "swipe", "off", "crashes")
+STEPS = ("install", "quiet", "home", "models", "join", "devices", "download", "chat", "boot", "swipe", "off", "tailscale", "crashes")
 PHONE_STEPS = ("install", "home", "models", "crashes")
-EMULATOR_STEPS = ("install", "quiet", "home", "models", "join", "boot", "swipe", "off", "crashes")
+EMULATOR_STEPS = ("install", "quiet", "home", "models", "join", "devices", "boot", "swipe", "off", "tailscale", "crashes")
 #: Seconds a restarted emulator has to finish starting.
 BOOT_PATIENCE = 420
 #: CPU permits held while the emulator runs: as many as it is given processors.
@@ -585,6 +590,51 @@ class Check:
         self.wait("the computer on the phone's Pool screen", lambda nodes: pick(nodes, computer.own_name()), patience=90)
         self.report("the phone lists the computer in its pool")
         self.picture("17-joined")
+
+    def devices(self) -> None:
+        """The other device's work from the phone's pages: after joining, the computer's run is read, steered and stopped."""
+        if not self.own or not self.computer:
+            raise Failed("This needs the computer made beside the emulator.")
+        computer = self.computer
+        if "join" not in self.passed:
+            self.join()
+        self.tab("Pool")
+        if pick(self.phone.nodes() or [], AWAY):
+            self.picture("18-away-offered")
+            raise Failed(f"A phone that joined a pool is offered the founder's setup: {AWAY}")
+        computer.serve()
+        name = computer.share_a_run()
+        self.report(f"the computer shares a project and runs {name} (plumbing only, no model)")
+        self.tab("Jobs")
+        self.press("Agent runs")
+        self.see(name, patience=120)
+        self.picture("18-jobs-other-device")
+        self.press(name)
+        self.see("NOT A MODEL] plumbing event", patience=90)
+        self.report("the phone reads the other device's run and its events")
+        self.picture("19-job-events")
+        self.press("Message this agent")
+        if not self.phone.type_text("PLUMBING from the phone"):
+            raise Failed("The message could not be typed.")
+        self.mine().hide_keyboard()
+        self.press("Send")
+        self.until("the message in the computer's record", lambda: any("from the phone" in e["text"] for e in computer.steers()), patience=90)
+        self.report("a message sent from the phone is in the computer's record")
+        self.picture("20-steered")
+        self.press("Stop this agent")
+        self.until("the run to stop", lambda: not computer.running(), patience=90)
+        self.report("the run was stopped from the phone")
+        self.see("cannot be steered", patience=60)
+        self.picture("21-stopped")
+
+    def tailscale(self) -> None:
+        """The founder's Tailscale setup opens on a pool the phone founded; nothing is typed or sent."""
+        self.mine().forget_pool()
+        self.pooled()
+        self.press(AWAY)
+        self.see("client secret")
+        self.picture("22-away")
+        self.report("the founder's Tailscale setup opens")
 
     def button_under(self, title: str, labels: tuple[str, ...]) -> Callable[[list[Node]], Node | None]:
         def found(nodes: list[Node]) -> Node | None:

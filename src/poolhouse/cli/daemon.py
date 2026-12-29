@@ -42,7 +42,8 @@ def _in_the_phone_app(words: list[str]) -> int:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     return daemon.run([*words, "--host", "127.0.0.1", "--port", str(port)],
-                      handed=daemon.DaemonOptions(pool_actions=pool, keepers=(pool.keep_tailscale,), signed_only=True))
+                      handed=daemon.DaemonOptions(pool_actions=pool, keepers=(pool.keep_tailscale,), signed_only=True,
+                                                  compute_service=service_binding.Keeper, asks_only=True))
 
 
 if __name__ == "__main__":

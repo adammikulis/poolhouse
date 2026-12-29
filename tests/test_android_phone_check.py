@@ -177,7 +177,7 @@ def test_a_whole_run_on_a_phone_asks_it_only_about_the_app(tmp_path):
              "Chat with Gemma 4 E2B|Message|Send|391"
     canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")
-    emulator_only = ("quiet", "join", "boot", "swipe", "off")
+    emulator_only = ("quiet", "join", "devices", "boot", "swipe", "off", "tailscale")
     assert run.run([step for step in check.STEPS if step not in emulator_only]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     strange = [said for said in canned.asked if not any(re.fullmatch(pattern, said) for pattern in ALLOWED)]
     assert not strange, strange
