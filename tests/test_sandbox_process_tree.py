@@ -14,14 +14,14 @@ from importlib import import_module
 import pytest
 
 from poolhouse.sandbox import process_tree
+from tests.kit.macos_helpers import require_macos
 from tests.sandbox_kit import UnreadFollower, policy, running
 
 
 @pytest.fixture(autouse=True)
 def macos():
     """These tests need the kqueue and libproc of macOS."""
-    if sys.platform != "darwin":
-        pytest.skip("processes are followed with kqueue and libproc")
+    require_macos("processes are followed with kqueue and libproc")
 
 
 @pytest.fixture

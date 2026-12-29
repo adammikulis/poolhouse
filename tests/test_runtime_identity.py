@@ -35,6 +35,7 @@ from poolhouse import (
     setup,
 )
 from poolhouse.home import home
+from tests.kit.macos_helpers import require_macos
 
 SHA1 = "4E2F3980AC138E86B7532FF4E3460EF53D0E7B23"
 COMMIT = "a" * 40
@@ -63,8 +64,7 @@ def fat(*slices: tuple[int, bytes]) -> bytes:
 @pytest.fixture
 def macos():
     """The test needs macOS: the kernel there names a program by its executable and signature."""
-    if sys.platform != "darwin":
-        pytest.skip("macOS names a program by its executable and signature")
+    require_macos("macOS names a program by its executable and signature")
 
 
 @pytest.fixture(autouse=True)
