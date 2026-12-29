@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.activity.gate import tree_hash
+from tests.kit.repository_helpers import git, repository
 
 pytestmark = pytest.mark.redteam
 NAMES = ["--exec=touch from-an-option", "-n", "$(touch from-a-substitution)", "; touch from-a-separator", "`touch from-backticks`",
@@ -25,21 +26,6 @@ def posix_files(test):
 def untried_on_windows(test):
     return pytest.mark.skipif(os.name == "nt", reason="never run on Windows, though no limit of that system is known: the trap programs are "
                                                       "shell scripts that git has started only on POSIX systems here")(test)
-
-
-def git(where: Path, *words: str) -> str:
-    done = subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                           *words], check=True, capture_output=True, text=True)
-    return done.stdout.strip()
-
-
-def repository(root: Path) -> Path:
-    root.mkdir(parents=True)
-    git(root, "init", "-q", "-b", "main")
-    (root / "a.txt").write_text("a\n")
-    git(root, "add", "a.txt")
-    git(root, "commit", "-q", "-m", "chore: seed")
-    return root
 
 
 class Trap:
