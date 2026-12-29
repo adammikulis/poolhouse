@@ -1419,11 +1419,6 @@
   "tests/test_world_questions_split.py": 7.1,
   "tests/test_world_relations.py": 1.2,
   "tests/test_world_simulate.py": 5.1,
-  "tests/test_wsl_autostart.py": 0.1,
-  "tests/test_wsl_backend.py": 2.0,
-  "tests/test_wsl_network.py": 0.9,
-  "tests/test_wsl_network_registration.py": 0.8,
-  "tests/test_wsl_ui.py": 2.3,
   "tests/test_xpc_connection.py": 0.3
  }
 }

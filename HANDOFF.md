@@ -12,7 +12,7 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Windows runs without WSL (required) | Native launch, deleting the WSL path, then the installer. Re-cut from closed #146 `f6c4789b047347d214d0905bdfa613d9b673a5f3` | `fleet/launch.py`, `fleet/wsl*.py` |
+| Windows runs without WSL (required) | The launch is native and the WSL path is gone. Open: the installer (re-cut from closed #146 `f6c4789b047347d214d0905bdfa613d9b673a5f3`, with its model-server job object); live proof that a frozen sidecar and a fresh install start; WSL as a Linux pool device (`device_host.py`, `device_setup.py`, the `wsl-nat` hints) | `app/`, `packaging/`, `src/poolhouse/device_setup.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
@@ -35,7 +35,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
-| Windows app window | The window does not start its daemon: it runs the WSL launcher, whose daemon refuses a launch secret on a Windows mount, and reads its identity secret on the Windows side. Fresh installs fail too; #510 fixes only an installed runtime | #510, `src/poolhouse/fleet/launch_secret.py`, `fleet/wsl.py` |
+| Windows app window | It starts its own daemon natively and reads its secrets on the Windows side. Open: proof of a signed-in window opened by a person from a built app | `app/src-tauri/src/main.rs`, `.github/workflows/release-build.yml` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |

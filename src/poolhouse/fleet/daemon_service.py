@@ -123,14 +123,12 @@ def _disabled(task: str) -> bool:
 
 
 class Replaced(NamedTuple):
-    """The daemon about to be replaced, as far as it can be told: where it runs, how it recorded that it was started (``launch``,
-    `daemon_control.launch_of`; None when no record can be read, as on Windows, where the daemon is in WSL), and ``flags``, what the
-    replacement would be started with (given only where there is no record to read)."""
+    """The daemon about to be replaced, as far as it can be told: where it runs, and how it recorded that it was started (``launch``,
+    `daemon_control.launch_of`; None when no record can be read)."""
 
     port: int
     root: Path
     launch: list[str] | None
-    flags: list[str] | None = None
 
 
 def _program(word: str) -> str:
@@ -141,12 +139,9 @@ def started_by_unit(replaced: Replaced, argv: list[str]) -> bool:
     """Whether the daemon was started by the unit whose recorded ``argv`` (its launcher, then its options: the port, and any `--slots`,
     `--label` or `--report`) is given: its recorded launch is that launcher and exactly those options, which the launcher runs as
     `python -I -c "...from poolhouse.cli.daemon import main..." <options>`, or the launcher itself. A daemon started by hand (a module
-    run, other options) is not: the unit would start it with options it never had. Where there is no record (Windows), the options
-    the replacement is to start with must be the unit's."""
+    run, other options) is not: the unit would start it with options it never had; nor is one that recorded nothing."""
     wanted = argv[1:]
     launch = replaced.launch
-    if launch is None:
-        return replaced.flags is not None and sorted(replaced.flags) == sorted(wanted)
     if not isinstance(launch, list) or not all(isinstance(word, str) for word in launch):
         return False
     if "-c" in launch:
