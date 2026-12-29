@@ -176,6 +176,18 @@ fn a_removed_device_that_was_away_is_told_by_a_later_sync() {
 }
 
 #[test]
+fn a_removed_device_that_moved_is_told_while_a_dial_to_its_old_address_is_still_out() {
+    let (a, _, c) = pool_of_three();
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();   // it takes the connection and never answers
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &silent.local_addr().unwrap().to_string()).unwrap();
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
+    sync(&a);
+    assert!(hears_it_is_out(&c), "the dial still out to where it was keeps the device from being told where it is");
+}
+
+#[test]
 fn a_removed_device_is_not_dialed_for_ever() {
     let (a, _, c) = pool_of_three();
     let a = out_of_reach_of(a, &c, person(ANN, "ann"));

@@ -56,12 +56,14 @@ impl Net {
     pub(super) fn tell(&self, fp: String, addr: Option<String>, kept: Option<Arc<Mutex<PeerClient>>>) {
         let Some(net) = self.this.get().and_then(std::sync::Weak::upgrade) else { return };
         let Ok(admitted) = self.activity.admit_effect(Source::Sync, EffectFlow::Sync) else { return };
-        // a device reached over its own connection is told whether or not a dial to it is out
-        if kept.is_none() && !locked(&self.syncing).is_ok_and(|mut s| s.insert(fp.clone())) {
+        // One dial at a time to each place a device is recorded at: one still out to where it was holds up none to where it is now.
+        // A device reached over its own connection is told whether or not a dial is out.
+        let dialed = kept.is_none();
+        let dial = format!("{fp} {}", addr.as_deref().unwrap_or(""));
+        if dialed && !locked(&self.syncing).is_ok_and(|mut s| s.insert(dial.clone())) {
             return;
         }
-        let dialed = kept.is_none();
-        let out = dialed.then(|| Out { net: net.clone(), fingerprint: fp.clone() });
+        let out = dialed.then(|| Out { net: net.clone(), fingerprint: dial });
         let _ = std::thread::Builder::new().name("peer-removal".into()).spawn(move || {
             let _held = (out, admitted);
             let told = match kept {
