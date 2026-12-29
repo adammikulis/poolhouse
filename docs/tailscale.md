@@ -53,9 +53,10 @@ Once, on the founder (Pool, Reach devices away from home):
    file, with that tag, and paste its client ID and secret into Poolhouse. Creating one needs the Owner, Admin, Network admin or IT admin role, which a person's own tailnet gives them.
 
 Before any key, the founder reads the policy through the API and makes none while a rule lets a tagged device reach more than
-that; the screen says which rule. Then, for every device that joins with a code, nothing: once the founder has accepted the join
+that, or while any part of the policy is one it does not understand; the screen says which. Then, for every device that joins with a code, nothing: once the founder has accepted the join
 it mints a one-off, pre-approved key tagged `tag:poolhouse` (usable for 5 minutes), which the new device collects once over its
-authenticated connection. When a member is removed or leaves, the founder deletes its device from the tailnet; when the founder
+authenticated connection while it is still a member. The key is made while the device is asking, and one that waits more than five
+seconds is dropped and made again after another look at the policy. When a member is removed or leaves, the founder deletes its device from the tailnet; when the founder
 leaves, it deletes the pool's devices and forgets the client. The founder's app does this while it runs.
 
 Without the setup the pool works as before: members reach each other on the networks they share.

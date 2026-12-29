@@ -63,6 +63,62 @@ fn loopback(control: &str) -> bool {
     at.and_then(|at| at.parse::<SocketAddr>().ok()).is_some_and(|at| at.ip().is_loopback())
 }
 
+/// How recently a device must have asked for its key to have one made.
+const ASKING: Duration = Duration::from_secs(10);
+/// How long a key made for a device waits for it. The founder's app checks the tailnet's policy as it makes one, so a key that waited
+/// longer is dropped and made again after a new check.
+const FRESH: Duration = Duration::from_secs(5);
+
+/// A device this one admitted by a join code, until it has collected its key.
+#[derive(Default)]
+struct Waiting {
+    asked: Option<Instant>,
+    /// The key, its control server and when it was made.
+    key: Option<(String, String, Instant)>,
+}
+
+#[derive(Default)]
+struct Keys(BTreeMap<String, Waiting>);
+
+impl Keys {
+    fn admit(&mut self, fp: &str) {
+        self.0.insert(fp.to_string(), Waiting::default());
+    }
+
+    /// The device `fp` asks: None when none is coming (a device that is no longer an `active` member waits for none), else its
+    /// key and control server if a fresh one is there.
+    fn ask(&mut self, fp: &str, active: bool, now: Instant) -> Option<Option<(String, String)>> {
+        if !active {
+            self.0.remove(fp);
+        }
+        let waiting = self.0.get_mut(fp)?;
+        waiting.asked = Some(now);
+        match waiting.key.take() {
+            Some((key, control, made)) if now.duration_since(made) <= FRESH => {
+                self.0.remove(fp);
+                Some(Some((key, control)))
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// The devices asking now that have no fresh key: what the founder's app is to make.
+    fn wanted(&self, now: Instant) -> impl Iterator<Item = &String> {
+        self.0.iter().filter(move |(_, w)| {
+            w.asked.is_some_and(|at| now.duration_since(at) <= ASKING) && w.key.as_ref().is_none_or(|k| now.duration_since(k.2) > FRESH)
+        }).map(|(fp, _)| fp)
+    }
+
+    /// Keep the key made for `fp`; false when it is not one that is wanted.
+    fn give(&mut self, fp: &str, key: &str, control: &str, now: Instant) -> bool {
+        let wanted = self.wanted(now).any(|w| w == fp);
+        if let Some(waiting) = self.0.get_mut(fp).filter(|_| wanted) {
+            waiting.key = Some((key.to_string(), control.to_string(), now));
+        }
+        wanted
+    }
+}
+
 struct Running {
     tail: Arc<Tail>,
     listener: Arc<TailListener>,
@@ -75,10 +131,7 @@ pub(crate) struct Overlay {
     /// Held while the node starts or stops, so there is never more than one.
     changing: Mutex<()>,
     peers: Mutex<BTreeMap<String, IpAddr>>,
-    /// The devices this one admitted by a join code that have no key yet.
-    wanted: Mutex<BTreeSet<String>>,
-    /// The key and control server made for one of them, until it asks again.
-    given: Mutex<BTreeMap<String, (String, String)>>,
+    keys: Mutex<Keys>,
     /// The key and control server this device was given and has not joined with yet (its library may still be on its way).
     pending: Mutex<Option<(String, String)>>,
     interfaces_read: Mutex<Option<SystemTime>>,
@@ -259,10 +312,10 @@ impl Net {
         json!(known)
     }
 
-    /// What the founder's app has to do: the devices waiting for a key, and the tailnet addresses of members no longer in the pool,
+    /// What the founder's app has to do: the devices asking for a key, and the tailnet addresses of members no longer in the pool,
     /// whose devices it deletes from the tailnet.
     pub(crate) fn overlay_status(&self, node: &crate::node::Node) -> Value {
-        let wanted: Vec<String> = self.overlay.wanted.lock().map(|w| w.iter().filter(|f| node.members.is_active(f)).cloned().collect()).unwrap_or_default();
+        let wanted: Vec<String> = self.overlay.keys.lock().map(|k| k.wanted(Instant::now()).filter(|f| node.members.is_active(f)).cloned().collect()).unwrap_or_default();
         let peers = self.overlay.peers.lock().map(|p| p.clone()).unwrap_or_default();
         let held: BTreeSet<IpAddr> = peers.iter().filter(|(f, _)| node.members.is_active(f)).map(|(_, a)| *a).collect();
         let gone: Vec<String> = peers.iter().filter(|(f, a)| !node.members.is_active(f) && !held.contains(a)).map(|(_, a)| a.to_string()).collect();
@@ -276,19 +329,18 @@ impl Net {
         if key.is_empty() {
             return Ok(json!({}));
         }
-        if !node.members.is_active(fp) || !locked(&self.overlay.wanted)?.remove(fp) {
-            return Err(Error::Denied("no device admitted here waits for a key under that fingerprint".into()));
+        if !node.members.is_active(fp) || !locked(&self.overlay.keys)?.give(fp, key, control, Instant::now()) {
+            return Err(Error::Denied("no device admitted here is asking for a key under that fingerprint".into()));
         }
-        locked(&self.overlay.given)?.insert(fp.to_string(), (key.to_string(), control.to_string()));
         Ok(json!({}))
     }
 
-    /// A device has just proved the join code: a founder that is on the tailnet says so in its grant and waits to give it a key.
+    /// A device has just proved the join code: a founder that is on the tailnet says so in its grant and will give it a key.
     pub(crate) fn overlay_admitted(&self, node: &crate::node::Node, fp: &str, grant: &mut Value) {
         let founder = node.members.get(&self.me.fingerprint()).is_some_and(|d| d.by == "found");
         if founder && node.dir.join("tailnet").join("config.json").is_file() {
-            if let Ok(mut wanted) = self.overlay.wanted.lock() {
-                wanted.insert(fp.to_string());
+            if let Ok(mut keys) = self.overlay.keys.lock() {
+                keys.admit(fp);
                 grant["tailnet"] = json!(true);
             }
         }
@@ -296,10 +348,11 @@ impl Net {
 
     /// The answer to a member that asks for its key: the key once, else whether one is still coming.
     pub(crate) fn overlay_key(&self, node: &crate::node::Node, fp: &str) -> Value {
-        if let Some((key, control)) = self.overlay.given.lock().ok().and_then(|mut g| g.remove(fp)) {
-            return json!({"key": key, "control": control, "tails": self.overlay_known(node), "tail": self.overlay_own()});
+        let asked = self.overlay.keys.lock().ok().and_then(|mut k| k.ask(fp, node.members.is_active(fp), Instant::now()));
+        match asked {
+            Some(Some((key, control))) => json!({"key": key, "control": control, "tails": self.overlay_known(node), "tail": self.overlay_own()}),
+            coming => json!({"wait": coming.is_some()}),
         }
-        json!({"wait": self.overlay.wanted.lock().is_ok_and(|w| w.contains(fp))})
     }
 
     /// After a join whose grant says the founder is on the tailnet: ask it for this device's key, without making the join wait.
@@ -393,4 +446,36 @@ fn bridge(stream: TailStream) -> Result<TcpStream> {
         let _ = from_here.shutdown(Shutdown::Both);
     })?;
     Ok(near)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_made_only_for_a_device_that_asks_and_is_handed_over_only_while_fresh() {
+        let (mut keys, start) = (Keys::default(), Instant::now());
+        assert_eq!(keys.ask("b", true, start), None, "a device that was not admitted");
+        keys.admit("b");
+        assert!(!keys.give("b", "k", "", start), "it has not asked");
+        assert_eq!(keys.ask("b", true, start), Some(None));
+        assert_eq!(keys.wanted(start).collect::<Vec<_>>(), ["b"]);
+        assert!(keys.give("b", "k1", "", start));
+        assert!(!keys.give("b", "k2", "", start), "one key waits at a time");
+        let late = start + FRESH + Duration::from_secs(1);
+        assert_eq!(keys.ask("b", true, late), Some(None), "a key that waited is dropped, to be made after a new check");
+        assert!(keys.give("b", "k3", "c", late));
+        assert_eq!(keys.ask("b", true, late), Some(Some(("k3".into(), "c".into()))));
+        assert_eq!(keys.ask("b", true, late), None, "handed over once");
+    }
+
+    #[test]
+    fn a_device_put_out_of_the_pool_collects_no_key() {
+        let (mut keys, now) = (Keys::default(), Instant::now());
+        keys.admit("b");
+        assert_eq!(keys.ask("b", true, now), Some(None));
+        assert!(keys.give("b", "k", "", now));
+        assert_eq!(keys.ask("b", false, now), None);
+        assert_eq!(keys.ask("b", true, now), None);
+    }
 }

@@ -33,7 +33,7 @@ fn a_member_that_cannot_be_dialed_is_reached_over_the_tailnet_until_it_is_remove
     a.share_demo(&b);
     b.share_demo(&a);
     // the joiner's only sign-in is the join: the founder gives its admitted fingerprint one key
-    assert_eq!(a.status()["tailnet_wanted"], json!([b.fp()]));
+    eventually("the joiner to ask for its key", 30, || a.status()["tailnet_wanted"] == json!([b.fp()]));
     a.ok("tail_give", "", &a.token, json!({"fingerprint": b.fp(), "key": key, "control": control}));
     assert_eq!(a.call("tail_give", "", &a.token, json!({"fingerprint": b.fp(), "key": key, "control": control}))["ok"], false);
     // everything b holds, from the start of each log

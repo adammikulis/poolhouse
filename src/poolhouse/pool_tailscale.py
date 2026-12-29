@@ -77,6 +77,30 @@ def remove_devices(addresses: set[str]) -> None:
 
 _USERS = ("autogroup:member", "autogroup:admin", "autogroup:owner", "autogroup:it-admin", "autogroup:network-admin",
           "autogroup:billing-admin", "autogroup:auditor", "autogroup:shared")
+_DEFINITIONS = frozenset({"groups", "hosts", "ipsets", "tagowners", "postures", "defaultsrcposture", "tests", "sshtests",
+                          "disableipv4", "onecgnatroute", "randomizeclientport", "derpmap"})
+"""The sections of a policy file that give nobody access: names for things, assertions and network settings."""
+_GRANTING = frozenset({"grants", "acls", "ssh", "nodeattrs", "autoapprovers"})
+
+
+class _Unread(ValueError):
+    """A part of the policy this cannot judge, which therefore counts as open."""
+
+
+def _keys(value: dict) -> dict:
+    out = {str(key).casefold(): _folded(item) for key, item in value.items()}
+    if len(out) != len(value):
+        raise _Unread("two keys differ only in their case")
+    return out
+
+
+def _folded(value: object) -> object:
+    """``value`` with every key and text in one case: Tailscale reads the policy's words whatever their case."""
+    if isinstance(value, dict):
+        return _keys(value)
+    if isinstance(value, list):
+        return [_folded(item) for item in value]
+    return value.casefold() if isinstance(value, str) else value
 
 
 def _never_a_pool_device(source: str) -> bool:
@@ -85,26 +109,88 @@ def _never_a_pool_device(source: str) -> bool:
     return "@" in source or source.startswith("group:") or source in _USERS or (source.startswith("tag:") and source != TAG)
 
 
-def open_policy(policy: dict, ports: set[int]) -> str:
-    """Why ``policy`` lets a device tagged `tag:poolhouse` reach more than the other such devices on ``ports``; empty when it does
-    not. A policy with neither `grants` nor `acls` is Tailscale's allow-all."""
-    if "grants" not in policy and "acls" not in policy:
-        return "The access policy has no rules of its own, so every device reaches every device."
-    allowed = {str(port) for port in ports}
-    rules = [(rule, rule.get("dst", []), rule.get("ip", [])) for rule in policy.get("grants") or []]
-    for rule in policy.get("acls") or []:
-        split = [str(dst).rsplit(":", 1) for dst in rule.get("dst", rule.get("ports", []))]
-        rules.append((rule, [d[0] for d in split], [p for d in split for p in (d[-1].split(",") if len(d) == 2 else ["*"])]))
-    for rule, destinations, carried in rules:
-        sources = [str(s) for s in rule.get("src", rule.get("users", []))]
-        if all(map(_never_a_pool_device, sources)) or not carried:
+def _words(value: object, what: str) -> list[str]:
+    """A list of at least one text, else the rule is one this cannot judge."""
+    if not isinstance(value, list) or not value or not all(isinstance(item, str) for item in value):
+        raise _Unread(f"{what} is missing or is not a list of names")
+    return value
+
+
+def _rules(policy: dict, section: str, keys: set[str]) -> list[dict]:
+    rules = policy.get(section, [])
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) and set(rule) <= keys for rule in rules):
+        raise _Unread(f"the `{section}` section has a shape that is not known")
+    return rules
+
+
+def _only(rule: dict, one: str, other: str) -> list[str]:
+    """The list under ``one`` or its older name ``other``; exactly one of the two."""
+    if (one in rule) == (other in rule):
+        raise _Unread(f"a rule needs one of `{one}` and `{other}`")
+    return _words(rule.get(one, rule.get(other)), f"a rule's `{one}`")
+
+
+def _reach(policy: dict, allowed: set[str]) -> str:
+    """Why a rule of ``policy`` (folded) gives a pool device more than the pool; empty when none does."""
+    carried = [(_words(r.get("src"), "a grant's `src`"), _words(r.get("dst"), "a grant's `dst`"), r)
+               for r in _rules(policy, "grants", {"src", "dst", "ip", "app", "via", "srcposture"})]
+    for sources, destinations, rule in carried:
+        if "ip" not in rule and "app" not in rule:
+            raise _Unread("a grant gives neither `ip` nor `app`")
+        if all(map(_never_a_pool_device, sources)):
             continue
-        if any(d != TAG for d in destinations) or any(str(c).removeprefix("tcp:") not in allowed for c in carried):
-            return (f"A rule with the source {', '.join(sources)} lets the pool's devices reach {', '.join(map(str, destinations))}. "
-                    "Change its source to autogroup:member.")
-    if any(not all(map(_never_a_pool_device, map(str, rule.get("src", [])))) for rule in policy.get("ssh") or []):
-        return "An SSH rule lets the pool's devices sign in to others. Change its source to autogroup:member."
+        if "app" in rule or "via" in rule:
+            return f"A grant with the source {', '.join(sources)} gives more than a port. Change its source to autogroup:member."
+        ports = _words(rule["ip"], "a grant's `ip`")
+        if any(d != TAG for d in destinations) or any(p.removeprefix("tcp:") not in allowed for p in ports):
+            return _further(sources, destinations)
+    for rule in _rules(policy, "acls", {"action", "src", "users", "dst", "ports", "proto", "srcposture"}):
+        if rule.get("action") != "accept":
+            raise _Unread("an `acls` rule has an action that is not known")
+        sources, targets = _only(rule, "src", "users"), _only(rule, "dst", "ports")
+        if all(map(_never_a_pool_device, sources)):
+            continue
+        split = [target.rpartition(":") for target in targets]
+        if any(host != TAG or not set(ports.split(",")) <= allowed for host, _, ports in split):
+            return _further(sources, targets)
     return ""
+
+
+def _further(sources: list[str], destinations: list[str]) -> str:
+    return (f"A rule with the source {', '.join(sources)} lets the pool's devices reach {', '.join(destinations)}. "
+            "Change its source to autogroup:member.")
+
+
+def _extras(policy: dict) -> str:
+    """The same for what is not a connection rule: SSH, node attributes and approvals a pool device could be given."""
+    for rule in _rules(policy, "ssh", {"action", "src", "dst", "users", "checkperiod", "acceptenv", "srcposture", "recorder",
+                                       "enforcerecorder"}):
+        if not all(map(_never_a_pool_device, _words(rule.get("src"), "an SSH rule's `src`"))):
+            return "An SSH rule lets the pool's devices sign in to others. Change its source to autogroup:member."
+    for rule in _rules(policy, "nodeattrs", {"target", "attr", "app", "ippool"}):
+        if not all(map(_never_a_pool_device, _words(rule.get("target"), "a node attribute's `target`"))):
+            return "A node attribute applies to the pool's devices. Change its target to autogroup:member."
+    approvers = policy.get("autoapprovers", {})
+    if not isinstance(approvers, dict) or not set(approvers) <= {"routes", "exitnode"} or not isinstance(approvers.get("routes", {}), dict):
+        raise _Unread("the `autoApprovers` section has a shape that is not known")
+    named = [*approvers.get("routes", {}).values(), *([approvers["exitnode"]] if "exitnode" in approvers else [])]
+    if not all(_never_a_pool_device(who) for one in named for who in _words(one, "an approver list")):
+        return "`autoApprovers` lets the pool's devices offer routes without approval. Name users there."
+    return ""
+
+
+def open_policy(policy: dict, ports: set[int]) -> str:
+    """Why ``policy`` may let a device tagged `tag:poolhouse` have more than reaching the other such devices on ``ports``; empty
+    only when every part of it is understood and none does. A policy with neither `grants` nor `acls` is Tailscale's allow-all."""
+    try:
+        folded = _keys(policy)
+        if unknown := sorted(set(folded) - _DEFINITIONS - _GRANTING):
+            raise _Unread(f"the section `{unknown[0]}` is not known")
+        if "grants" not in folded and "acls" not in folded:
+            return "The access policy has no rules of its own, so every device reaches every device."
+        return _reach(folded, {str(port) for port in ports}) or _extras(folded)
+    except _Unread as unread:
+        return f"The access policy could not be checked: {unread}."
 
 
 def _ask(url: str, data: bytes | None, headers: dict[str, str], *, method: str = "") -> dict:

@@ -103,13 +103,31 @@ def test_no_key_is_made_while_the_policy_lets_a_tagged_device_reach_more(api):
     {"grants": [*CLOSED["grants"], {"src": ["tag:poolhouse"], "dst": ["tag:poolhouse"], "ip": ["*"]}]},
     {"grants": [{"src": ["autogroup:tagged"], "dst": ["tag:server"], "ip": ["tcp:22"]}]},
     {"grants": [{"src": ["100.64.0.0/10"], "dst": ["*"], "ip": ["*"]}]},
-    {"grants": CLOSED["grants"], "ssh": [{"action": "accept", "src": ["*"], "dst": ["tag:server"]}]}])
+    {"grants": CLOSED["grants"], "ssh": [{"action": "accept", "src": ["*"], "dst": ["tag:server"]}]},
+    # Tailscale reads keys and names whatever their case
+    {"Grants": [{"Src": ["*"], "Dst": ["*"], "IP": ["*"]}]},
+    {"grants": CLOSED["grants"], "ACLs": [{"Action": "accept", "Src": ["*"], "Dst": ["*:*"]}]},
+    {"grants": [{"src": ["TAG:PoolHouse"], "dst": ["*"], "ip": ["*"]}]},
+    {"grants": CLOSED["grants"], "Grants": []},
+    # what is not understood is refused
+    {"grants": [{"dst": ["*"], "ip": ["*"]}]},
+    {"grants": [{"src": [], "dst": ["*"], "ip": ["*"]}]},
+    {"grants": [{"src": ["autogroup:member"], "dst": ["*"]}]},
+    {"grants": [{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"], "sources": ["*"]}]},
+    {"grants": [{"src": ["tag:poolhouse"], "dst": ["tag:poolhouse"], "app": {"example.com/cap/x": [{}]}}]},
+    {"grants": None}, {"acls": [{"action": "allow", "src": ["a@b.example"], "dst": ["*:*"]}]},
+    {"grants": CLOSED["grants"], "services": {}},
+    {"grants": CLOSED["grants"], "nodeAttrs": [{"target": ["*"], "attr": ["funnel"]}]},
+    {"grants": CLOSED["grants"], "autoApprovers": {"exitNode": ["tag:poolhouse"]}}])
 def test_a_policy_that_reaches_further_is_named_as_open(policy):
     assert pool_tailscale.open_policy(policy, {7447})
 
 
 @pytest.mark.parametrize("policy", [
     CLOSED, {"grants": []},
+    {"Grants": [{"Src": ["Autogroup:Member"], "Dst": ["*"], "IP": ["*"]}], "tagOwners": {"tag:poolhouse": ["autogroup:admin"]},
+     "ssh": [{"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot"]}],
+     "nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}]},
     {"acls": [{"action": "accept", "src": ["autogroup:member", "group:dev"], "dst": ["*:*"]},
               {"action": "accept", "src": ["tag:poolhouse"], "dst": ["tag:poolhouse:7447"]}]}])
 def test_a_policy_closed_to_tagged_devices_is_accepted(policy):
