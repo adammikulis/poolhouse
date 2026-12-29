@@ -4,7 +4,7 @@
 mod kit;
 
 use kit::gov::person;
-use kit::govnode::{found, sync, ANN};
+use kit::govnode::{found, out_of_reach_of, sync, ANN};
 use kit::netkit::*;
 use poolhouse_node::cert::{self, Identity};
 use poolhouse_node::error::Error;
@@ -158,6 +158,7 @@ fn rows_of_a_removed_device_relayed_by_an_unaware_member_are_refused_by_a_device
     b.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
     b.net.sync_once(true).unwrap();
     assert!(b.is_member(&c.fp()), "the relay lists the device it will take the entry from");
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
     remove(&a, &c);
     let (wa, wb, wc) = (writer(&a, "a"), writer(&b, "b"), writer(&c, "c"));
     wc.say("written by the removed device");

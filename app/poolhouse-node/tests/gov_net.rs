@@ -136,11 +136,6 @@ fn hears_it_is_out(dev: &Dev) -> bool {
     false
 }
 
-/// ``of`` is recorded at an address where nothing listens, on ``by``.
-fn lose_the_address(by: &Dev, of: &Dev) {
-    by.node.lock().unwrap().facts.set_addr(&of.fp(), "127.0.0.1:1").unwrap();
-}
-
 #[test]
 fn a_removed_device_is_told_of_its_removal_by_the_device_that_holds_it() {
     let (a, _, c) = pool_of_three();
@@ -160,13 +155,6 @@ fn a_removed_device_that_could_not_be_dialed_is_told_over_the_connection_it_keep
     lose_the_address(&a, &c);
     a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
     assert!(hears_it_is_out(&c), "a device behind NAT is reached over its own connection or not at all");
-}
-
-/// The device whose state is ``dir``, running again on a new port, with the person's session it had.
-fn run_again(dir: tempfile::TempDir, token: String) -> Dev {
-    let node = std::sync::Arc::new(std::sync::Mutex::new(kit::node(dir.path())));
-    let net = Net::start(node.clone(), config(None)).unwrap();
-    Dev { dir, node, net, token }
 }
 
 #[test]

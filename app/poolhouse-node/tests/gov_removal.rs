@@ -42,6 +42,7 @@ fn c_removed_by_a() -> ((Dev, Dev, Dev), [String; 3], String, usize) {
     let origin = origin_of(&c);
     let at_removal = held(&a, &origin);
     assert!(at_removal > 0 && held(&b, &origin) == at_removal, "a and b hold what c wrote");
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
     a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
     ((a, b, c), tokens, origin, at_removal)
 }
@@ -221,6 +222,7 @@ fn entries_up_to_the_cut_still_arrive_through_a_relay_that_has_not_heard_of_the_
     meet(&b, &c);
     let origin = origin_of(&c);
     let at_removal = held(&a, &origin);
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
     a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
     c.say("demo", &tokens[2], "after the removal");
     meet(&b, &c);
