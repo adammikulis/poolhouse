@@ -176,6 +176,21 @@ fn a_removed_device_that_was_away_is_told_by_a_later_sync() {
 }
 
 #[test]
+fn a_removed_device_is_not_dialed_for_ever() {
+    let (a, _, c) = pool_of_three();
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
+    let long_ago = wall_ms() - 31 * 24 * 3_600_000;
+    let mut act = a.node.lock().unwrap().members.gov().unwrap().new_act("remove", json!({"fingerprint": c.fp()}), long_ago).unwrap();
+    sign(&mut act, ANN);
+    a.node.lock().unwrap().gov_ingest_many(vec![act], false).unwrap();
+    assert_eq!(a.member(&c.fp()).unwrap()["status"], "revoked");
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
+    sync(&a);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(c.member(&c.fp()).unwrap()["status"], "active", "a removal a month old is no longer carried to the device");
+}
+
+#[test]
 fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     let (a, b, _) = pool_of_three();
     let victim = identity(9);

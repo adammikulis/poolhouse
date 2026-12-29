@@ -701,10 +701,12 @@ impl GovPool {
     }
 
     /// What a device this pool removed (``fingerprint``) is handed, of what ``have`` does not name: the acts that remove it and the
-    /// admin-set acts they are checked by, one page at most; with the tokens of the acts that remove it.
+    /// admin-set acts of the epochs before the first of them, which they are checked by, one page at most; with the tokens of the acts
+    /// that remove it. No admin-set act signed after its removal goes to it, whatever it says it holds.
     pub fn removal_of(&self, fingerprint: &str, have: &BTreeSet<String>) -> (Vec<Act>, Vec<String>) {
         let removes = |a: &Act| a.kind == "remove" && a.body["fingerprint"] == fingerprint;
-        let mut lacked: Vec<(&String, &Act)> = self.acts.iter().filter(|(id, a)| (a.is_chain() || removes(a)) && !have.contains(&GovPool::token(id, a))).collect();
+        let removed_in = self.acts.values().filter(|a| removes(a)).map(|a| a.epoch).min().unwrap_or(0);
+        let mut lacked: Vec<(&String, &Act)> = self.acts.iter().filter(|(id, a)| ((a.is_chain() && a.epoch < removed_in) || removes(a)) && !have.contains(&GovPool::token(id, a))).collect();
         lacked.sort_by_key(|(id, a)| (a.epoch, !a.is_chain(), a.at_ms, (*id).clone()));
         let removals = self.acts.iter().filter(|(_, a)| removes(a)).map(|(id, a)| GovPool::token(id, a)).collect();
         (lacked.into_iter().take(PAGE_ACTS).map(|(_, a)| a.clone()).collect(), removals)

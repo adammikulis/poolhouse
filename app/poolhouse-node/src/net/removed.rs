@@ -9,9 +9,13 @@ use crate::node::update_activity::{EffectFlow, Source};
 use crate::peer::PeerClient;
 use crate::poolops::wall_ms;
 
+/// How long after its removal a device is still looked for to be told.
+const TELL_FOR_MS: u64 = 30 * 24 * 3_600_000;
+
 impl Net {
     /// Hand each removed device that has not had it its removal, each on a thread of its own, and none for a device one is still out
-    /// for. A device that could not be reached is tried again after its backoff, unless ``force``.
+    /// for. A device that could not be reached is tried again after its backoff, unless ``force``, until `TELL_FOR_MS` after its removal.
+    /// Who has been told is not kept across a restart: such a device is asked once more, and has nothing to take.
     pub(super) fn tell_removed(&self, force: bool) {
         for (fp, addr) in self.untold(force) {
             self.tell(fp, addr, None);
@@ -34,6 +38,9 @@ impl Net {
                 if facts.is_some_and(|f| f.told_removed) {
                     n.facts.peer(&fp).told_removed = false;
                 }
+                continue;
+            }
+            if now.saturating_sub(device.at) > TELL_FOR_MS {
                 continue;
             }
             let Some(facts) = facts.filter(|f| !f.told_removed && (force || f.retry_at_ms <= now)) else { continue };
