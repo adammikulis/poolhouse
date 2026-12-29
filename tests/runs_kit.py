@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from agent_job_kit import agent_names, started
 
-from poolhouse import agent_job_record
+from poolhouse import agent_job_record, runtime_git
 
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 WRITTEN = ["made.py", "unnamed.py"]
@@ -23,10 +23,11 @@ def git(folder, *words):
 
 
 @pytest.fixture
-def leading(lead_node, detached):
-    """A lead whose checkout holds a commit, an uncommitted draft and a commit hook that would leave a mark."""
-    node, lead, project = lead_node
-    project = project.resolve()
+def leading(lead_node, detached, monkeypatch):
+    """A lead whose primary checkout holds a commit, an uncommitted draft and a commit hook that would leave a mark."""
+    node, lead, worktree = lead_node
+    project = runtime_git.main_worktree(worktree.resolve())
+    monkeypatch.chdir(project)
     git(project, "add", "-A")
     git(project, "commit", "--allow-empty", "-m", "start")
     hook = project / ".git" / "hooks" / "pre-commit"

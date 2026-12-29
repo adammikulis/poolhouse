@@ -402,10 +402,12 @@ taken, and a running job gives its slot up to an agent that waits.
 
 ### The agent's own worktree and branch
 
-`start --edit` on the root of a git project with a commit needs nothing else from the lead (`poolhouse.agent_job_tree`): the launcher adds a worktree
-beside the project (`PROJECT-NAME`) on a new branch `agent/NAME` at the project's commit, and the agent works there. The lead's checkout and
-git configuration are not written, and its uncommitted files are not in the worktree (`start` says how many). `--in-place` changes the project
-folder itself instead; a project with no commit is also changed in place.
+`start --edit` in a git project with a commit needs nothing else from the lead (`poolhouse.agent_job_tree`): the launcher adds a worktree
+beside the project (`PROJECT-NAME`) on a new branch `agent/NAME` at the project's commit, and the agent works there; a folder inside the
+checkout means that checkout. The lead's checkout and git configuration are not written, and its uncommitted files are not in the worktree
+(`start` says how many). No run falls back to editing a checkout: where git cannot read it, the start fails with git's reason. Where another
+account owns it and this account's `safe.directory` settings trust it, so do Poolhouse's own git calls for the job. `--in-place` changes a
+linked worktree itself, never a primary checkout; a folder that is no git project, or one with no commit, is changed in place.
 
 **A run never loses work.** However it ends (done, partial, rejected, failed, stopped or killed), what differs in the worktree is committed to its
 branch, each file by name, as the agent (`NAME@poolhouse.invalid`), on top of anything the agent committed itself, with no repository hook
