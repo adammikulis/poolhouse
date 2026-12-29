@@ -880,8 +880,8 @@ with no network capability (`sandbox.windows_container`), which holds G1, G4 and
 | Files | it reads and writes only what an entry grants its SID. It ignores mandatory labels and deny entries where such an entry grants it, so a frozen path inside its copy has inheritance cut and grants it reading only |
 | Network | no capability: the internet, the LAN, DNS and every loopback but its own are refused, and nothing outside it reaches a port it listens on |
 | The model | a relay in the box (`sandbox.windows_relay`) listens on its loopback and carries each connection over a named pipe only it is granted to the model bridge; Codex, which cannot start a stdio MCP server there, reaches `lead` through the same program over HTTP |
-| Programs | what the box cannot read (the interpreter, the harness, git) is copied into Poolhouse's state, two versions kept; no entry is added to a folder of the person's |
-| Paths | the working copy and the home are drive letters of the logon session (no administrator), since it reads no folder above the ones granted |
+| Programs | what the box cannot read is copied into Poolhouse's state, two versions kept, with no entry added to a folder of the person's: the harness's one file (Codex: its release), the interpreter's own folders, a recognised Git for Windows install. Never a folder that holds the home or many programs' files, and no link leading out of what is copied: else the launch is refused |
+| Paths | the working copy and the home are drive letters of the logon session (no administrator), since it reads no folder above the ones granted; those of a killed launcher go at the next closed launch |
 
 Not held by it: G3, G9, G11, G13, and a named pipe another program grants to every AppContainer. Known defects: `git init` fails in it; Claude
 Code reports every PowerShell command as failed with exit code 5, though the command ran and its output is returned.

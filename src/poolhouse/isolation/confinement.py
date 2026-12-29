@@ -583,12 +583,12 @@ def prepare(plan: Plan) -> Confinement:
     session = Session.begin(Launch(plan.project, str(state_home.state("isolation")), plan.agent, plan.notice, plan.conversation))
     parts = Parts()
     closed = bool(plan.driven_by) and sys.platform == "win32"   # a launch nobody here drives: its box reads and reaches only what it is given
-    parts.admission.box = box = _new_box(closed)
-    stack, scratch = parts.stack, parts.scratch
+    box, stack, scratch = "", parts.stack, parts.scratch
     staged = time.monotonic()
     proved: Proof | None = None
     lacks = ""
     try:
+        parts.admission.box = box = _new_box(closed)
         agent_home = _agent_home(scratch)
         for name in ("bin", "tmp", HARNESS_DIRECTORIES[plan.harness]):
             _private(agent_home / name, 0o700)

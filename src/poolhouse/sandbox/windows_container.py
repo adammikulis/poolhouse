@@ -17,6 +17,7 @@ import secrets
 import shutil
 import tempfile
 import time
+from collections.abc import Collection, Iterator
 from ctypes import wintypes
 from pathlib import Path
 
@@ -172,23 +173,46 @@ def readable(path: str) -> bool:
     return any(root and where.startswith(os.path.normcase(root).rstrip("\\") + os.sep) for root in roots)
 
 
-def _stamp(source: Path) -> str:
+def _within(root: Path, folders: Collection[str] | None = None) -> Iterator[Path]:
+    """What of the tree ``root`` a copy of it holds: its folders and files, without caches and without a link or junction that leads out of it or
+    back to a folder around itself. With ``folders``, of the folders at the top only these, and no file there whose name starts with a dot."""
+    inside = os.path.normcase(os.path.realpath(root)) + os.sep
+
+    def walk(folder: Path) -> Iterator[Path]:
+        here = os.path.normcase(os.path.realpath(folder)) + os.sep
+        for path in sorted(folder.iterdir()):
+            if path.is_symlink() or os.path.isjunction(path):
+                target = os.path.normcase(os.path.realpath(path)) + os.sep
+                if not target.startswith(inside) or here.startswith(target):
+                    continue
+            top = folders is not None and folder == root
+            if path.is_dir():
+                if path.name != "__pycache__" and not (top and path.name not in folders):
+                    yield path
+                    yield from walk(path)
+            elif path.suffix != ".pyc" and not (top and path.name.startswith(".")):
+                yield path
+
+    return walk(root)
+
+
+def _stamp(source: Path, held: list[Path]) -> str:
     """What names a program's version: each file's place, size and change time."""
     digest = hashlib.sha256(str(source).encode())
-    files = [source] if source.is_file() else sorted(each for each in source.rglob("*") if each.is_file() and each.suffix != ".pyc")
-    for each in files:
+    for each in [source] if source.is_file() else [each for each in held if each.is_file()]:
         info = each.stat()
         digest.update(f"{each.relative_to(source) if each != source else ''}:{info.st_size}:{info.st_mtime_ns}".encode())
     return digest.hexdigest()[:24]
 
 
-def mirror(source: str, root: str, label: object = None) -> str:
+def mirror(source: str, root: str, label: object = None, folders: Collection[str] | None = None) -> str:
     """``source``, a program's file or tree, as a path every box reads: itself where Windows already grants it, else a copy under ``root``, a folder
-    of Poolhouse's state, made once for each version. ``label`` is called on the new folder before anything is put in it."""
+    of Poolhouse's state, made once for each version. ``label`` is called on the new folder before anything is put in it; ``folders`` as `_within`."""
     real = Path(os.path.realpath(source))
     if readable(str(real)):
         return str(real)
-    made = Path(root) / _stamp(real)
+    held = [] if real.is_file() else list(_within(real, folders))
+    made = Path(root) / _stamp(real, held)
     place = made / real.name
     if place.exists():
         return str(place)
@@ -201,7 +225,13 @@ def mirror(source: str, root: str, label: object = None) -> str:
         if real.is_file():
             shutil.copyfile(real, building / real.name)
         else:
-            shutil.copytree(real, building / real.name, ignore=shutil.ignore_patterns("__pycache__"))
+            (building / real.name).mkdir()
+            for each in held:   # a folder comes before what is in it
+                there = building / real.name / each.relative_to(real)
+                if each.is_dir():
+                    there.mkdir()
+                else:
+                    shutil.copyfile(each, there)
         _put(building, made)
     finally:
         if building.exists():

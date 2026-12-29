@@ -224,3 +224,133 @@ def test_the_model_relay_reaches_the_server_for_the_box_alone_and_copies_a_hosti
         relay.stop()
         server.close()
         windows_container.delete(box)
+
+
+def fake_home(tmp_path: Path, monkeypatch, *files: str) -> Path:
+    """A home of nobody's holding ``files``, each with its own path as its content; `home.user_home` answers it."""
+    person = tmp_path / "fake-home"
+    for name in files:
+        (person / name).parent.mkdir(parents=True, exist_ok=True)
+        (person / name).write_text(name)
+    monkeypatch.setattr(home, "user_home", lambda: person)
+    return person
+
+
+def copied() -> set[str]:
+    """The names of every file in a copy made for a closed box."""
+    return {each.name for each in home.state("boxtools").rglob("*") if each.is_file()}
+
+
+def viewed(tmp_path: Path, binary: Path):
+    """The closed box's `View` of a launch of ``binary``, made as `prepare` makes it and stopped again."""
+    from poolhouse.isolation import closed_box, confinement
+    from poolhouse.sandbox import windows_container
+
+    for folder in ("stage", "agent"):
+        (tmp_path / folder).mkdir(exist_ok=True)
+    parts = confinement.Parts()
+    parts.admission.box = windows_container.create()
+    try:
+        return closed_box.view(True, parts, (str(binary), confinement.install_tree(str(binary))), 9,
+                               (str(tmp_path / "stage"), tmp_path / "agent"))
+    finally:
+        for service in parts.stack:
+            service.stop()
+        windows_container.delete(parts.admission.box)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+@pytest.mark.parametrize("program", [".local/bin/claude.exe", ".cargo/bin/codex.exe"])
+def test_a_harness_in_a_bin_folder_of_the_home_is_copied_alone(rig, tmp_path, monkeypatch, program):  # noqa: F811
+    person = fake_home(tmp_path, monkeypatch, program, ".local/share/tool/token", ".cargo/credentials.toml")
+    view = viewed(tmp_path, person / program)
+    assert Path(view.install).read_text() == program and view.program(str(person / program)) == view.install
+    assert not {"token", "credentials.toml"} & copied()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_a_release_is_copied_without_what_its_links_lead_to_outside_it(rig, tmp_path, monkeypatch):  # noqa: F811
+    import _winapi
+
+    release = ".codex/packages/standalone/releases/1.0"
+    person = fake_home(tmp_path, monkeypatch, f"{release}/bin/codex.exe", f"{release}/codex-package.json", f"{release}/codex-path/rg.exe",
+                       ".codex/auth.json", "secrets/canary")
+    _winapi.CreateJunction(str(person / "secrets"), str(person / release / "out"))
+    _winapi.CreateJunction(str(person / release), str(person / release / "codex-path" / "round"))   # a cycle is not followed
+    view = viewed(tmp_path, person / release / "bin" / "codex.exe")
+    assert {"codex.exe", "rg.exe", "codex-package.json"} <= copied() and not {"canary", "auth.json"} & copied()
+    assert Path(view.program(str(person / release / "codex-path" / "rg.exe"))).read_text() == f"{release}/codex-path/rg.exe"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_git_of_one_account_is_copied_only_as_a_git_install_and_else_refused(rig, tmp_path, monkeypatch):  # noqa: F811
+    from poolhouse.isolation import closed_box
+    from poolhouse.isolation.refusals import IsolationRefused
+
+    install = "scoop/apps/git/current"
+    person = fake_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "bin/git.exe", "canary", "scoop/persist/token",
+                       f"{install}/cmd/git.exe", f"{install}/mingw64/libexec/git-core/git-core.exe")
+    monkeypatch.setattr(closed_box, "git_directory", lambda: (str(person / "bin"),))
+    with pytest.raises(IsolationRefused, match="git"):
+        viewed(tmp_path, person / ".local/bin/claude.exe")
+    assert "canary" not in copied()
+    monkeypatch.setattr(closed_box, "git_directory", lambda: (str(person / install / "cmd"),))
+    view = viewed(tmp_path, person / ".local/bin/claude.exe")
+    assert (Path(view.git) / "git.exe").read_text() == f"{install}/cmd/git.exe"
+    assert "git-core.exe" in copied() and not {"canary", "token"} & copied()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_an_interpreter_is_copied_without_what_else_its_folder_holds(rig, tmp_path, monkeypatch):  # noqa: F811
+    person = fake_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "conda/python.exe", "conda/Lib/os.py", "conda/.condarc",
+                       "conda/envs/other/secret")
+    monkeypatch.setattr(sys, "base_prefix", str(person / "conda"))
+    monkeypatch.setattr("poolhouse.isolation.closed_box.base_python", lambda: str(person / "conda" / "python.exe"))
+    view = viewed(tmp_path, person / ".local/bin/claude.exe")
+    assert Path(view.python).read_text() == "conda/python.exe" and {"os.py"} <= copied()
+    assert not {".condarc", "secret"} & copied()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_a_launch_whose_box_cannot_be_made_leaves_no_stage(rig, tmp_path, monkeypatch):  # noqa: F811
+    from poolhouse.isolation import confinement
+
+    begun = []
+    begin = confinement.Session.begin
+    monkeypatch.setattr(confinement.Session, "begin", lambda launch: begun.append(begin(launch)) or begun[-1])
+
+    def refused(closed: bool) -> str:
+        raise OSError("no profile")
+
+    monkeypatch.setattr(confinement, "_new_box", refused)
+    with pytest.raises(OSError, match="no profile"):
+        isolation.prepare(unattended(rig, tmp_path, 9))
+    assert begun and not Path(begun[0].stage.physical).exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_the_drive_letters_of_a_killed_launcher_go_at_the_next_launch(rig, tmp_path):  # noqa: F811
+    import ctypes
+    import os
+    import subprocess
+
+    from poolhouse.isolation import closed_box
+    from poolhouse.sandbox import windows_container
+
+    folder = tmp_path / "left"
+    folder.mkdir()
+    code = "import os, sys; from poolhouse.isolation import closed_box; print(closed_box.Drives(sys.argv[1]).letters[0], flush=True); os._exit(9)"
+    environment = {**os.environ, "PYTHONPATH": str(Path(closed_box.__file__).parents[2])}
+    letter = subprocess.run([sys.executable, "-c", code, str(folder)], env=environment, capture_output=True, text=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+
+    def target() -> str:
+        buffer = ctypes.create_unicode_buffer(1024)
+        return buffer.value if ctypes.windll.kernel32.QueryDosDeviceW(letter, buffer, 1024) else ""
+
+    try:
+        assert target().endswith(str(folder)), letter
+        closed_box.Drives().stop()
+        assert target() == ""
+    finally:
+        windows_container.unmapped(letter, str(folder))

@@ -8,24 +8,30 @@ Poolhouse's state (`windows_container.mirror`), so no entry is put on a folder o
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import socket
 import stat
+import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home
+from poolhouse import files, home
 from poolhouse.isolation.pipe_serving import PipeConnection, PipeServer
 from poolhouse.isolation.profile import base_python, git_directory
+from poolhouse.isolation.refusals import IsolationRefused
 from poolhouse.sandbox import windows, windows_container, windows_python, windows_relay
 
 __all__ = ["Drives", "Programs", "Relay", "View", "programs", "view"]
 
+PYTHON = ("DLLs", "Lib", "Library", "tcl")
+"""The folders of an interpreter's install that are it: a box is given these and the files beside them, not its other environments or settings."""
 WAIT_SECONDS = 3600.0
 """How long one direction of a relayed connection may say nothing: a model thinking about a long prompt says nothing for minutes."""
 
@@ -36,44 +42,96 @@ class Programs:
 
     python: str
     binary: str
+    source: str
+    """The harness's own files where they are (`_harness_files`), and ``install`` where the box reads them."""
     install: str
     git: str
 
-    def of(self, program: str, was: str, install: str) -> str:
-        """Where the box reads ``program``, which was ``was`` (the harness's binary, in its ``install`` tree) or a program of its own."""
+    def of(self, program: str, was: str) -> str:
+        """Where the box reads ``program``, which was ``was`` (the harness's binary) or a program of its own."""
         real = os.path.realpath(program)
         if real == os.path.realpath(was):
             return self.binary
-        if os.path.normcase(real).startswith(os.path.normcase(install).rstrip("\\") + os.sep):
-            return str(Path(self.install) / os.path.relpath(real, install))
+        if os.path.normcase(real).startswith(os.path.normcase(self.source).rstrip("\\") + os.sep):
+            return str(Path(self.install) / os.path.relpath(real, self.source))
         return _mirrored(real)
 
 
-def _mirrored(source: str) -> str:
-    return windows_container.mirror(source, str(home.state("boxtools")), windows.open_to_boxes)
+def _mirrored(source: str, folders: tuple[str, ...] | None = None) -> str:
+    return windows_container.mirror(source, str(home.state("boxtools")), windows.open_to_boxes, folders)
 
 
-def programs(binary: str, install: str, python: str, git: str) -> Programs:
-    """``binary`` of the harness in its ``install`` tree, the interpreter ``python`` and the folder ``git`` of a git, copied where a box cannot read them."""
+def _shared(folder: str) -> bool:
+    """Whether ``folder`` is or holds the home, or is a tree many programs of one account keep their files in: no box is given a copy of one."""
+    person, real = home.user_home(), os.path.normcase(os.path.realpath(folder)).rstrip("\\")
+    local = Path(os.environ.get("LOCALAPPDATA") or person / "AppData" / "Local")
+    held = (person, local, Path(os.environ.get("APPDATA") or person / "AppData" / "Roaming"))
+    many = [person / name for name in (".local", ".local/bin", ".local/share", ".cargo", ".codex", ".claude", ".config", "bin", "scoop",
+                                       "scoop/apps", "scoop/shims", "AppData/LocalLow")]
+    return (any(f"{os.path.normcase(os.path.realpath(each))}\\".startswith(real + "\\") for each in held)
+            or real in {os.path.normcase(os.path.realpath(each)) for each in (*many, local / "Programs", tempfile.gettempdir())})
+
+
+def _harness_files(binary: str) -> str:
+    """What of the harness ``binary`` a closed box is given: its release folder when that is a layout it is known to need whole (Codex's, with
+    its package record beside ``bin``), else the one file."""
+    real = Path(os.path.realpath(binary))
+    release = real.parent.parent
+    return str(release) if real.parent.name == "bin" and (release / "codex-package.json").is_file() and not _shared(str(release)) else str(real)
+
+
+def _git_root(folder: str) -> str:
+    """The Git for Windows install ``folder``, the one a git is in, belongs to: the folder itself names it, or for a shim git does. Refused when
+    neither is such an install, since what lies around a lone ``git.exe`` is the person's."""
+    def install(root: Path) -> bool:
+        return ((root / "cmd" / "git.exe").is_file() and any((root / each / "libexec" / "git-core").is_dir() for each in ("mingw64", "clangarm64"))
+                and not _shared(str(root)))
+
+    real = Path(os.path.realpath(folder))
+    for root in (real.parent, real.parent.parent):
+        if install(root):
+            return str(root)
+    with contextlib.suppress(OSError, subprocess.SubprocessError, IndexError):
+        said = subprocess.run([str(real / "git.exe"), "--exec-path"], capture_output=True, text=True, timeout=30, check=True,
+                              creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+        if said and install(root := Path(os.path.realpath(said)).parents[2]):
+            return str(root)
+    raise IsolationRefused(f"The git in {real} is not part of a Git for Windows installation, so no copy of it can be made for the sandbox "
+                           "without copying your files around it; put a Git for Windows installation first on PATH.")
+
+
+def programs(binary: str, python: str, git: str) -> Programs:
+    """The files of the harness ``binary``, the interpreter ``python`` and the folder ``git`` of a git, copied where a box cannot read them."""
     real = os.path.realpath(binary)
+    install = _harness_files(real)
     tree = _mirrored(install)
-    copied = tree if os.path.realpath(install) == real else str(Path(tree) / os.path.relpath(real, install))
+    copied = tree if install == real else str(Path(tree) / os.path.relpath(real, install))
     prefix = os.path.realpath(sys.base_prefix)
-    interpreter = str(Path(_mirrored(prefix)) / os.path.relpath(os.path.realpath(python), prefix))
-    if git and not windows_container.readable(git):   # a git of one account: its whole install, which its own folder lies in
-        git = str(Path(_mirrored(str(Path(git).parent))) / Path(git).name)
-    return Programs(interpreter, copied, tree, git)
+    if _shared(prefix) and not windows_container.readable(prefix):
+        raise IsolationRefused(f"Python is installed in {prefix}, which also holds your own files, so no copy of it can be made for the sandbox.")
+    interpreter = str(Path(_mirrored(prefix, PYTHON)) / os.path.relpath(os.path.realpath(python), prefix))
+    if git and not windows_container.readable(git):
+        root = _git_root(git)
+        within = os.path.relpath(os.path.realpath(git), root)
+        git = str(Path(_mirrored(root)) / ("cmd" if within.startswith("..") else within))   # a shim's folder is not in the install
+    return Programs(interpreter, copied, install, tree, git)
 
 
 class Drives:
     """The drive letters a launch's box sees its working copy and its home at (`windows_container.mapped`), until `stop`."""
 
     def __init__(self, *folders: str) -> None:
+        _sweep_drives()
         self.folders = folders
         self.letters: list[str] = []
+        records = home.state("boxdrives")
+        records.mkdir(parents=True, exist_ok=True)
+        self.record = records / f"{os.getpid()}.{secrets.token_hex(8)}.json"
         try:
             for folder in folders:
                 self.letters.append(windows_container.mapped(folder))
+                # written after each: a launcher killed from outside runs nothing more, and the next launch removes what is listed
+                files.write_json(self.record, list(zip(self.letters, folders, strict=False)))
         except OSError:
             self.stop()
             raise
@@ -95,6 +153,19 @@ class Drives:
         for letter, folder in zip(self.letters, self.folders, strict=False):
             windows_container.unmapped(letter, folder)
         self.letters = []
+        self.record.unlink(missing_ok=True)
+
+
+def _sweep_drives() -> None:
+    """Remove the drive letters of launches whose launcher no longer runs."""
+    import psutil
+
+    for record in home.state("boxdrives").glob("*.json"):
+        owner = record.name.partition(".")[0]
+        if owner.isdigit() and not psutil.pid_exists(int(owner)):
+            for letter, folder in files.read_json(record, []):
+                windows_container.unmapped(letter, folder)
+            record.unlink(missing_ok=True)
 
 
 class Relay:
@@ -178,7 +249,7 @@ def view(closed: bool, parts: Any, harness: tuple[str, str], port: int, folders:
     python = base_python() if parts.admission.box else os.path.realpath(sys.executable)
     if not closed:
         return View(port, python, install, agent_home, os.path.realpath)
-    made = programs(binary, install, python, next(iter(git_directory()), ""))
+    made = programs(binary, python, next(iter(git_directory()), ""))
     relay = Relay(port, parts.admission.box, parts.admission)
     relay.start()
     parts.stack.append(relay)
@@ -190,5 +261,5 @@ def view(closed: bool, parts: Any, harness: tuple[str, str], port: int, folders:
         path.write_text(text, encoding="utf-8")
         path.chmod(stat.S_IRUSR)
     # the harness is run by the copy the box reads
-    return View(relay.local, made.python, made.install, Path(drives.seen(str(agent_home))), lambda program: made.of(program, binary, install), drives.seen,
+    return View(relay.local, made.python, made.install, Path(drives.seen(str(agent_home))), lambda program: made.of(program, binary), drives.seen,
                 (drives.seen(str(agent_home / "lib")),), made.python, made.git, relay.helper(made.python, drives.seen(str(script))))
