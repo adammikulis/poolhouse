@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from tests.kit.env_helpers import _env
 from tests.kit.load_helpers import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,11 +31,6 @@ with m.lease(want, min(2, want), label=label, say=lambda s: None) as g:
     with open(log, "w") as f:
         f.write(json.dumps({"label": label, "workers": g.workers, "start": t0, "end": time.time()}) + "\n")
 '''
-
-
-def _env(tmp_path, budget):
-    inherited = {name: value for name, value in os.environ.items() if name not in {"DEV_TEST_REMOTE_LEASE", "DEV_TEST_LEASE"}}
-    return {**inherited, "DEV_TEST_SLOTS_DIR": str(tmp_path / "slots"), "DEV_TEST_BUDGET": str(budget), "DEV_TEST_WAIT_S": "60"}
 
 
 def _spawn(tmp_path, budget, want, hold, label):
