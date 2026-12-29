@@ -73,6 +73,19 @@ pub fn serve(node: &mut Node, req: &Value) -> Result<Value> {
     Ok(json!({"pool": gov.id, "acts": out, "more": more, "have": gov.have(), "accepted": accepted, "refused": refused, "unread": unread}))
 }
 
+/// Hand ``c``, a device this pool removed, the acts that say so. Nothing it sends is taken. Whether it now holds its removal.
+pub fn send_removal(node: &Mutex<Node>, c: &mut PeerClient) -> Result<bool> {
+    let Some(pool) = locked(node)?.members.gov().map(|g| g.id.clone()) else { return Ok(false) };
+    let theirs = have_of(&c.call(&json!({"op": "acts", "pool": pool, "have": [], "page": 0}))?)?;
+    let removal = |have: &BTreeSet<String>| -> Result<(Vec<Act>, Vec<String>)> { Ok(locked(node)?.members.gov().map(|g| g.removal_of(&c.fingerprint, have)).unwrap_or_default()) };
+    let (out, removals) = removal(&theirs)?;
+    if out.is_empty() {
+        return Ok(removals.iter().all(|t| theirs.contains(t)));
+    }
+    let held = have_of(&c.call(&json!({"op": "acts", "pool": pool, "push": out}))?)?;
+    Ok(removals.iter().all(|t| held.contains(t)))
+}
+
 /// Swap acts with the member ``c``: read every page of what it holds that this device lacks, then push what it lacks. How many acts
 /// this device took.
 pub fn sync_acts(node: &Mutex<Node>, c: &mut PeerClient) -> Result<usize> {

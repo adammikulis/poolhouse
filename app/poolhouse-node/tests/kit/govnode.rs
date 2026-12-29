@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::gov::person;
 use super::grants::{Call, Person, Spec, HOUR};
-use super::netkit::{device, Dev};
+use super::netkit::{config, device, Dev};
 
 pub const ANN: u8 = 1;
 pub const BEN: u8 = 2;
@@ -221,4 +221,26 @@ pub fn approve_process(state: &std::path::Path, board: &str, token: &str, only: 
     };
     let actions: Vec<&str> = ACTIONS.iter().copied().filter(|a| *a != "service_bind" && (only.is_empty() || only.contains(a))).collect();
     approved(&mut call, board, token, &actions, &|made| super::grants::person().decision(made));
+}
+
+/// The device whose state is ``dir``, running again on a new port, with the person's session it had.
+pub fn run_again(dir: tempfile::TempDir, token: String) -> Dev {
+    let node = std::sync::Arc::new(std::sync::Mutex::new(super::node(dir.path())));
+    let net = poolhouse_node::net::Net::start(node.clone(), config(None)).unwrap();
+    Dev { dir, node, net, token }
+}
+
+/// ``of`` is recorded on ``by`` at an address where nothing listens.
+pub fn lose_the_address(by: &Dev, of: &Dev) {
+    by.node.lock().unwrap().facts.set_addr(&of.fp(), "127.0.0.1:1").unwrap();
+}
+
+/// ``by``, run again, with no connection left that ``gone`` keeps to it and no address it can be dialed at: what ``by`` then removes
+/// does not hear of it, as a device that is away, or that takes no notice.
+pub fn out_of_reach_of(by: Dev, gone: &Dev, signer: Arc<RigSigner>) -> Dev {
+    let token = by.token.clone();
+    let by = run_again(by.stop(), token);
+    by.node.lock().unwrap().set_signer(signer);
+    lose_the_address(&by, gone);
+    by
 }
