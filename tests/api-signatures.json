@@ -1,6 +1,6 @@
 {
  "board.Agent": "(name: 'str', parent: 'str', model: 'str', harness: 'str', retired: 'bool') -> None",
- "board.Approval": "(id: 'str', state: 'str', text: 'str', title: 'str', risk: 'str', grants: 'tuple[str, ...]', reason: 'str' = '') -> None",
+ "board.Approval": "(id: 'str', state: 'str', text: 'str', title: 'str', risk: 'str', grants: 'tuple[str, ...]', reason: 'str' = '', code: 'str' = '') -> None",
  "board.Approval.message": "(self) -> 'str'",
  "board.Ask": "(action: 'str', resource: 'str' = '*', lasts: 'str' = '1h', uses: 'int | None' = None, review: 'bool' = False) -> None",
  "board.Ask.wire": "(self) -> 'dict[str, Any]'",

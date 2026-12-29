@@ -140,7 +140,7 @@ A board belongs to a project (the repository a directory belongs to) and syncs t
 | `ph.board.register(name="python", *, board="", cwd=None)` | Explicitly register one script session on an existing project or selected board; never creates a project. The same name from the same terminal returns the same session. |
 | `ph.board.Board` | The session. `name`, `id`; `send`, `announce`, `inbox`, `dm`, `thread`, `wait`, `add_note`, `notes`, `claim`, `release`, `claims`, `renew`, `agents`, `jobs`, `job`, `submit_job`, `review_job`, `link`, `links`, `unlink`, `projects`, `request_approval`. |
 | `ph.board.Ask` | One grant to ask a person for: `action`, `resource` (default `*`), `lasts` (`90m`, `12h`, `30d`), `uses`, `review`. |
-| `ph.board.Approval` | What became of a request for grants, decided before it was returned: `id`, `state` (approved, denied, expired, cancelled or failed), `text` (what the node wrote for the request), `title`, `risk`, `grants` (the ids an approval wrote), `reason`; `message()` is one sentence to pass on. |
+| `ph.board.Approval` | What became of a request for grants, decided before it was returned unless the person chose to approve the action on their phone: `id`, `state` (approved, denied, expired, cancelled, failed, or pending for such an action), `text` (what the node wrote for the request), `title`, `risk`, `grants` (the ids an approval wrote), `reason`, `code` (the number to show the person while it waits, else empty); `message()` is one sentence to pass on. |
 | `ph.board.Message` | `ref`, `sender`, `kind`, `to`, `subject`, `body`, `at_ms`, `foreign` (written on another device), `reply_to`. |
 | `ph.board.Note` | `ref`, `kind`, `title`, `body`, `author`, `tags`, `trust`, `stale`. |
 | `ph.board.Claim` | `kind`, `key`, `owner`, `expires_in_s`. |
@@ -166,7 +166,7 @@ channels of this one, to a board the node already hosts (`"ro"` needs the grant 
 `link_remove`).
 
 `request_approval(asks, *, note="", task="", expect_policy="")` asks for one to eight grants for
-this session and returns the `Approval`, decided at once by policy: this device's key signs what the caller may have, and nothing is left pending. A request is refused at once with the reason, before any request exists, when the caller is an agent asking for one of the few grants that end another device's place in the pool, change who governs it or release what a scan failed, and when the device is in a pool and the grant reaches beyond the device (a pool counts such a grant only from an admin key of the pool, which this device's own key is not).
+this session and returns the `Approval`, decided at once by policy: this device's key signs what the caller may have, and nothing is left pending unless the person chose to approve that action on their phone (docs/node.md, "Actions that wait for a phone"). A request is refused at once with the reason, before any request exists, when the caller is an agent asking for one of the few grants that end another device's place in the pool, change who governs it or release what a scan failed, and when the device is in a pool and the grant reaches beyond the device (a pool counts such a grant only from an admin key of the pool, which this device's own key is not).
 
 ```python
 ask = board.request_approval([ph.board.Ask("add_device", lasts="10m", uses=1)], note="adding the Linux box")
