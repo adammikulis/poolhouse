@@ -194,8 +194,8 @@ parent, _, leaf = name.rpartition(".")
 package = importlib.import_module(parent)
 module = types.ModuleType(name)
 module.__file__, module.__package__ = original, parent
-exec(compile(open(source_file, encoding="utf-8").read(), original, "exec"), module.__dict__)
 sys.modules[name] = module
+exec(compile(open(source_file, encoding="utf-8").read(), original, "exec"), module.__dict__)
 setattr(package, leaf, module)
 import pytest
 raise SystemExit(pytest.main([test_file, "-x", "-q", "-p", "no:cacheprovider", "--timeout=20"]))
