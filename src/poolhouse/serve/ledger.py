@@ -26,7 +26,7 @@ from poolhouse.serve import admission
 from poolhouse.serve.backend import ServerInfo, ServerSpec
 from poolhouse.serve.leases import merge_state
 
-__all__ = ["STATE_LOCK_S", "entry", "fits", "forget", "lock_file", "never_fits", "recorded", "reserving", "save", "taken"]
+__all__ = ["STATE_LOCK_S", "entry", "fits", "forget", "lock_file", "never_fits", "recorded", "relaunch_lock", "reserving", "save", "taken"]
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,11 @@ STATE_LOCK_S = 30.0
 def lock_file(state: Path) -> Path:
     """The lock under which the records are looked at and a reservation is written in one step."""
     return state.with_name("servers.start.lock")
+
+
+def relaunch_lock(state: Path, port: int) -> Path:
+    """The lock held while the server on ``port`` is stopped and started again, when its record names a stopped process or none."""
+    return state.with_name(f"servers.relaunch.{port}.lock")
 
 
 def taken(records: Mapping[int, Mapping[str, Any]], *, besides: int | None = None) -> int:
