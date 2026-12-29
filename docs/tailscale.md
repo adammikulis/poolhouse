@@ -8,18 +8,17 @@ a local network.
 
 | Part | State |
 |---|---|
-| The library `app/poolhouse-tail` (`tsnet` with a C interface): macOS, Windows, Android, Linux | built by `tail_build.py` |
-| Joining with an auth key, so a device needs no sign-in of its own | built |
-| The Rust side, `poolhouse_node::tail` | built; used by the two-node test only |
-| Two processes with their own state reaching each other | tested (`tests/test_tail_nodes.py`) against a control server on loopback |
-| The pool node's member connections and listener running over it | not built |
-| The join handing over an auth key; minting keys; sign-in screens | not built |
-| The Android app carrying the library and handing it the network interfaces | not built |
-| Shipping it in the Mac and Windows apps, and its Go licence notices | not built |
+| The library `app/poolhouse-tail` (`tsnet` with a C interface): macOS, Windows, Android, Linux | built by `tail_build.py`, and by the node's setup the first time it is wanted |
+| The founder's one-time setup, a screen on the Pool tab ("Reach devices away from home") | built (`poolhouse.pool_tailscale`); not tried with a real account |
+| The join handing over a one-off auth key | built: minted when the founder opens a join window, sealed in the join-code grant |
+| Members reached over the tailnet when a direct dial fails, both ways, with the node's pinned TLS inside | built (`app/poolhouse-node/src/net/overlay.rs`); tested with two nodes and a control server on loopback |
+| A removed member loses the path; a device that leaves its pool deletes its node and, on the founder, the client secret | built and tested |
+| The Android app carrying the library and handing it the network interfaces | built into the APK build; see Not covered |
+| Go licence notices | `tail_build.py` writes `NOTICES.txt` beside each library; it ships with the library and in the APK's assets |
 | A real account, two real networks, a real phone | not tried |
 
-Until the rows above are built, a device crosses networks only through an installed Tailscale app
-([onboarding.md](onboarding.md)).
+A device reached over the tailnet was added on the same network or by an address it could already reach: joining from away is not
+built (below).
 
 ## The choice
 
@@ -42,23 +41,21 @@ library is about 20 MB (8 MB compressed).
 Joining the pool is the sign-in. Tailscale allows that in one way: an **auth key** given to a new node signs it in with no
 person involved. Somebody has to be able to make auth keys, and that takes the founder's account once.
 
-Once, on the founder:
+Once, on the founder (Pool, Reach devices away from home):
 
 1. Sign in to Tailscale (a free account; any of its identity providers).
-2. In the admin console, define the tag `tag:poolhouse` in the access policy.
-3. In the admin console, create an OAuth client with write access to auth keys for that tag, and paste its secret into
-   Poolhouse. Creating one needs the Owner, Admin, Network admin or IT admin role, which a person's own tailnet gives them.
+2. In the admin console's Access controls, add `"tagOwners": {"tag:poolhouse": ["autogroup:admin"]}` to the policy.
+3. Under Trust credentials (OAuth clients), create an OAuth client with write access to auth keys for that tag, and paste its
+   client ID and secret into Poolhouse. Creating one needs the Owner, Admin, Network admin or IT admin role, which a person's own tailnet gives them.
 
-Then, for every device that joins, nothing: the founder mints a one-off, pre-approved key tagged `tag:poolhouse` (valid one
-day) and hands it over inside the join, on the connection the join code already protects. The device starts its node with it.
+Then, for every device that joins, nothing: the founder mints a one-off, pre-approved key tagged `tag:poolhouse` (valid 15
+minutes) and hands it over inside the join, on the connection the join code already protects. The device starts its node with it.
 Tagged devices have key expiry off by default, so a phone is not asked to sign in again after 180 days.
 
-Without step 2 and 3 each device instead shows a "Sign in to Tailscale" link and QR, once, and asks again when its key
-expires (180 days by default). The link adds the device to the account of whoever opens it, so it is shown and never logged.
-The founder can open a joining device's link on the founder's own screen; that is one tap per device.
+Without the setup the pool works as before: members reach each other on the networks they share.
 
-A device that joins from away has no tailnet yet, so its key has to travel in the join QR itself. The QR then holds a
-one-off key for a day; whoever photographs it can add one machine to the tailnet (not to the pool).
+A device that joins from away has no tailnet yet, so its key would have to travel in the join QR itself. That is not built: add
+the device on the founder's network first.
 
 Sources: <https://tailscale.com/kb/1215/oauth-clients> (OAuth clients mint auth keys only with tags),
 <https://tailscale.com/kb/1085/auth-keys> (one-off, pre-approved, tagged, 1 to 90 days; tagged devices have expiry off).
@@ -70,7 +67,7 @@ A new tailnet lets all its devices reach each other; a tailnet with its own acce
 | What | Where |
 |---|---|
 | Each device's Tailscale node key and state | a folder of its own under Poolhouse's state, made with mode 0700; on Android, the app's private files |
-| The OAuth client secret | the founder only, a private file under Poolhouse's state (mode 0600); never sent to another device, never logged |
+| The OAuth client ID and secret | the founder only, `tailnet/oauth.json` of the node's state (mode 0600); sent only to Tailscale's API, never logged |
 | An auth key | not stored: passed in memory through the join into the node |
 
 The library blanks `TS_` and `TSNET_` environment variables, so an installed Tailscale or an inherited key cannot redirect it,
@@ -90,10 +87,14 @@ may admit a caller for its tailnet address.
 * Tailscale's coordination server sees account emails, machine names, operating systems, addresses, public keys and access
   times; its relays carry encrypted packets when no direct path exists. Neither sees pool content.
 * Whoever controls the tailnet can add machines to it. They reach that port and meet the node's TLS.
-* A member other than the founder holds no OAuth secret, so it cannot mint a key; it asks the founder, or shows the link.
+* A member other than the founder holds no OAuth secret, so a device that joins through its window gets no key.
+* A device joining under an `open` pool without a code gets no key.
+* A member learns another's tailnet address from the members it syncs with.
+* Inside the process each tailnet connection is carried through a loopback socket pair, of which only the node's own end is
+  accepted; TLS runs end to end inside it.
 * Guests and phones that are not pool members are not addressed here.
 * A stolen OAuth secret mints keys for `tag:poolhouse` until revoked in the admin console.
-* The Windows library has not been loaded on Windows, and the Android library has not run in the app.
+* The Windows library has not been loaded on Windows, and the Android library has not run in the app on an emulator or phone.
 * Which Tailscale plans include OAuth clients was not confirmed from their documentation.
 
 ## What the library does on Android

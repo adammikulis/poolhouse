@@ -1,7 +1,7 @@
 {
- "surfaces": 895,
+ "surfaces": 899,
  "by_status": {
-  "covered": 588,
+  "covered": 592,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 85,
+   "covered": 86,
    "partial": 33,
    "uncovered": 0,
    "n/a": 2,
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 62,
+   "covered": 64,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 91,
+   "covered": 92,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -2691,6 +2691,19 @@
    "note": ""
   },
   {
+   "id": "egress:pool_tailscale.py:_post",
+   "kind": "egress",
+   "source": "pool_tailscale.py:_post",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_pool_tailscale.py::test_a_wrong_secret_is_refused_without_repeating_it_and_is_not_kept",
+    "tests/test_pool_tailscale.py::test_the_client_is_kept_private_and_makes_one_off_tagged_keys"
+   ],
+   "note": "The destination is Tailscale's fixed API with redirects off; a refusal whose reply repeats the secret is not passed on."
+  },
+  {
    "id": "egress:scrape/browserguard.py:Guard.__init__",
    "kind": "egress",
    "source": "scrape/browserguard.py:Guard.__init__",
@@ -3818,6 +3831,36 @@
    "id": "human:agent_jobs.py:start",
    "kind": "human",
    "source": "agent_jobs.py:start",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:api/pool.py:add_device",
+   "kind": "human",
+   "source": "api/pool.py:add_device",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:api/pool.py:set_up_tailscale",
+   "kind": "human",
+   "source": "api/pool.py:set_up_tailscale",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -12026,6 +12069,18 @@
     "tests/test_darwin_group.py"
    ],
    "note": "worker configuration remains one JSON argument; actual HTTPS transport uses only child credentials and a verified CA; transport cleanup retains the owned leader until complete group verification and kills TERM-resistant helpers"
+  },
+  {
+   "id": "spawn:pool_tailscale.py:ensure_library",
+   "kind": "spawn",
+   "source": "pool_tailscale.py:ensure_library",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "The argument list is this interpreter, the source tree's own build script and a target chosen from a fixed table by the operating system; no text from outside reaches it."
   },
   {
    "id": "spawn:provision.py:_install",

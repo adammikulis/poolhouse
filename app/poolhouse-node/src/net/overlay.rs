@@ -1,0 +1,327 @@
+//! Reaching members over the node's own Tailscale node (`crate::tail`) when they cannot be reached directly. It only carries bytes:
+//! every connection runs the node's pinned TLS inside it and pool membership decides, whatever address or account the caller has.
+//!
+//! State in `<state>/tailnet/`: `config.json` (the control server), `node/` (the Tailscale node's own state), `peers.json` (the
+//! tailnet address each member said it has) and the library. A device in no pool keeps none of it.
+
+use std::collections::BTreeMap;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde_json::{json, Value};
+
+use super::{locked, tracked_node, Net};
+use crate::error::{Error, Result};
+use crate::fsutil::write_atomic;
+use crate::node::update_activity::Source;
+use crate::peer::{self, PeerClient};
+use crate::tail::{Tail, TailListener, TailStream};
+
+/// How long a new node has to join the tailnet and get its address.
+const JOIN_FOR: Duration = Duration::from_secs(45);
+/// How long a dial over the tailnet may take.
+const DIAL_FOR: Duration = Duration::from_secs(20);
+
+#[cfg(target_os = "macos")]
+const LIBRARY: &str = "libpoolhousetail.dylib";
+#[cfg(target_os = "windows")]
+const LIBRARY: &str = "poolhousetail.dll";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const LIBRARY: &str = "libpoolhousetail.so";
+
+/// The library: the one in the node's `tailnet` folder, else the one beside the program; on Android the app's own package has it.
+fn library(dir: &Path) -> Result<PathBuf> {
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|p| p.join(LIBRARY)));
+    if let Some(found) = [Some(dir.join(LIBRARY)), beside].into_iter().flatten().find(|p| p.is_file()) {
+        return Ok(found);
+    }
+    if cfg!(target_os = "android") {
+        return Ok(PathBuf::from(LIBRARY));
+    }
+    Err(Error::Invalid(format!("the Tailscale library is not installed at {}", dir.join(LIBRARY).display())))
+}
+
+/// Whether `ip` is an address Tailscale gives: nothing else is recorded or dialed over it.
+fn on_tailnet(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => u32::from(v4) & 0xffc0_0000 == u32::from(Ipv4Addr::new(100, 64, 0, 0)),
+        IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
+
+struct Running {
+    tail: Arc<Tail>,
+    listener: Arc<TailListener>,
+    address: IpAddr,
+}
+
+#[derive(Default)]
+pub(crate) struct Overlay {
+    running: Mutex<Option<Running>>,
+    /// Held while the node starts or stops, so there is never more than one.
+    changing: Mutex<()>,
+    peers: Mutex<BTreeMap<String, IpAddr>>,
+    /// What a device joining through the open join-code window is given.
+    offer: Mutex<Option<(String, String)>>,
+    /// The key and control server this device was given and has not joined with yet (its library may still be on its way).
+    pending: Mutex<Option<(String, String)>>,
+    interfaces_read: Mutex<Option<SystemTime>>,
+}
+
+impl Net {
+    fn overlay_dir(&self) -> Result<PathBuf> {
+        Ok(tracked_node(&self.node, Source::Network)?.dir.join("tailnet"))
+    }
+
+    /// Put this device on the tailnet with `key` (empty when it already is), at `control` (empty for Tailscale's own server).
+    pub(crate) fn overlay_join(self: &Arc<Net>, key: &str, control: &str) -> Result<Value> {
+        if !key.is_empty() {
+            *locked(&self.overlay.pending)? = Some((key.to_string(), control.to_string()));
+        }
+        let started = self.overlay_start(key, control);
+        if started.is_ok() {
+            locked(&self.overlay.pending)?.take();
+        }
+        let mut node = tracked_node(&self.node, Source::Network)?;
+        node.facts.tailnet_error = started.as_ref().err().map(ToString::to_string).unwrap_or_default();
+        drop(node);
+        started
+    }
+
+    fn overlay_start(self: &Arc<Net>, key: &str, control: &str) -> Result<Value> {
+        let _changing = locked(&self.overlay.changing)?;
+        if let Some(running) = locked(&self.overlay.running)?.as_ref() {
+            return Ok(json!({"address": running.address.to_string()}));
+        }
+        let (dir, name) = {
+            let n = tracked_node(&self.node, Source::Network)?;
+            if !n.members.is_active(&self.me.fingerprint()) || n.members.gov().is_none() {
+                return Err(Error::Denied("this device is not in a pool yet".into()));
+            }
+            (n.dir.join("tailnet"), n.own_name())
+        };
+        std::fs::create_dir_all(&dir)?;
+        self.overlay_interfaces(&dir);
+        let tail = Tail::start(&library(&dir)?, &dir.join("node"), &name, control, key)?;
+        let began = Instant::now();
+        let address: IpAddr = loop {
+            let status = tail.status()?;
+            if let Some(address) = status["addresses"][0].as_str().filter(|_| status["state"] == "Running").and_then(|a| a.parse().ok()) {
+                break address;
+            }
+            if began.elapsed() > JOIN_FOR || self.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Error::Invalid(format!("Tailscale did not sign this device in (it stayed {})", status["state"])));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let listener = Arc::new(tail.listen(self.port)?);
+        let tail = Arc::new(tail);
+        write_atomic(&dir.join("config.json"), &serde_json::to_vec(&json!({"control": control}))?)?;
+        if let Ok(bytes) = std::fs::read(dir.join("peers.json")) {
+            locked(&self.overlay.peers)?.extend(serde_json::from_slice::<BTreeMap<String, IpAddr>>(&bytes).unwrap_or_default());
+        }
+        let (net, accepting, who) = (Arc::downgrade(self), listener.clone(), tail.clone());
+        std::thread::Builder::new().name("tail-listener".into()).spawn(move || accept(&net, &who, &accepting))?;
+        *locked(&self.overlay.running)? = Some(Running { tail, listener, address });
+        tracked_node(&self.node, Source::Network)?.facts.tailnet = Some(address.to_string());
+        Ok(json!({"address": address.to_string()}))
+    }
+
+    /// Stop the tailnet node; the connections it carries end.
+    pub(crate) fn overlay_stop(&self) {
+        // taken first: a hello holds the node's lock while it reads `running`, so `running` is let go before the node is locked
+        let stopped = self.overlay.running.lock().ok().and_then(|mut r| r.take());
+        if let Some(running) = stopped {
+            running.listener.close();
+        }
+        if let Ok(mut node) = tracked_node(&self.node, Source::Network) {
+            node.facts.tailnet = None;
+        }
+    }
+
+    /// Keep the tailnet node as the pool says: a device in no pool leaves the tailnet and forgets its node, one that has joined
+    /// before starts it again, and Android's list of network interfaces is handed on when it changes.
+    pub(crate) fn overlay_tick(self: &Arc<Net>) {
+        let Ok(dir) = self.overlay_dir() else { return };
+        let pending = self.overlay.pending.lock().ok().and_then(|p| p.clone());
+        let config = std::fs::read(dir.join("config.json")).ok();
+        if config.is_none() && pending.is_none() {
+            return;
+        }
+        let me = self.me.fingerprint();
+        if tracked_node(&self.node, Source::Network).is_ok_and(|n| n.members.gov().is_none() || !n.members.is_active(&me)) {
+            self.overlay_stop();
+            if let Ok(mut peers) = self.overlay.peers.lock() {
+                peers.clear();
+            }
+            for file in ["config.json", "peers.json", "oauth.json"] {
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+            let _ = std::fs::remove_dir_all(dir.join("node"));
+            if let Ok(mut pending) = self.overlay.pending.lock() {
+                pending.take();
+            }
+            return;
+        }
+        self.overlay_interfaces(&dir);
+        if self.overlay.running.lock().is_ok_and(|r| r.is_none()) {
+            let stored = || config.and_then(|c| serde_json::from_slice::<Value>(&c).ok()?["control"].as_str().map(str::to_string));
+            let (key, control) = pending.unwrap_or_else(|| (String::new(), stored().unwrap_or_default()));
+            let net = self.clone();
+            let _ = std::thread::Builder::new().name("tail-start".into()).spawn(move || net.overlay_join(&key, &control));
+        }
+    }
+
+    fn overlay_interfaces(&self, dir: &Path) {
+        let file = dir.join("interfaces.json");
+        let Ok(changed) = std::fs::metadata(&file).and_then(|m| m.modified()) else { return };
+        let Ok(mut read) = self.overlay.interfaces_read.lock() else { return };
+        if *read == Some(changed) {
+            return;
+        }
+        let set = library(dir).and_then(|at| crate::tail::set_interfaces(&at, &std::fs::read_to_string(&file)?));
+        if set.is_ok() {
+            *read = Some(changed);
+        }
+    }
+
+    /// The tailnet address `fp` said it has.
+    pub(crate) fn overlay_address(&self, fp: &str) -> Option<IpAddr> {
+        self.overlay.peers.lock().ok()?.get(fp).copied()
+    }
+
+    /// What a member's hello says about tailnet addresses: its own (`tail`), and those of others it knows (`tails`), which are
+    /// only taken for a member this device has none for. A wrong one reaches a device whose certificate does not match.
+    pub(crate) fn overlay_learn(&self, node: &crate::node::Node, from: &str, hello: &Value) {
+        let dir = node.dir.join("tailnet");
+        let read = |v: &Value| v.as_str().and_then(|a| a.parse::<IpAddr>().ok()).filter(|a| on_tailnet(*a));
+        let own = read(&hello["tail"]).map(|a| (from.to_string(), a));
+        let others: Vec<(String, IpAddr)> = hello["tails"].as_object().into_iter().flatten().filter_map(|(f, a)| Some((f.clone(), read(a)?))).collect();
+        let mine = self.me.fingerprint();
+        let others: Vec<_> = others.into_iter().filter(|(f, _)| *f != mine && node.members.is_active(f)).collect();
+        let Ok(mut peers) = self.overlay.peers.lock() else { return };
+        let before = peers.clone();
+        for (fp, address) in others {
+            if fp == from {
+                peers.insert(fp, address);
+            } else {
+                peers.entry(fp).or_insert(address);
+            }
+        }
+        if let Some((fp, address)) = own {
+            peers.insert(fp, address);
+        }
+        if *peers != before && std::fs::create_dir_all(&dir).is_ok() {
+            let _ = serde_json::to_vec(&*peers).map(|bytes| write_atomic(&dir.join("peers.json"), &bytes));
+        }
+    }
+
+    /// This device's tailnet address, to say in a hello.
+    pub(crate) fn overlay_own(&self) -> Option<String> {
+        self.overlay.running.lock().ok()?.as_ref().map(|r| r.address.to_string())
+    }
+
+    /// The tailnet addresses a member is told: this device's and those it has learned of active members.
+    pub(crate) fn overlay_known(&self, node: &crate::node::Node) -> Value {
+        let mut known: BTreeMap<String, String> = self.overlay.peers.lock().map(|p| p.iter().filter(|(f, _)| node.members.is_active(f)).map(|(f, a)| (f.clone(), a.to_string())).collect()).unwrap_or_default();
+        if let Some(own) = self.overlay_own() {
+            known.insert(self.me.fingerprint(), own);
+        }
+        json!(known)
+    }
+
+    pub(crate) fn overlay_offer(&self, key: &str, control: &str) {
+        if let Ok(mut offer) = self.overlay.offer.lock() {
+            *offer = (!key.is_empty()).then(|| (key.to_string(), control.to_string()));
+        }
+    }
+
+    /// Put into the grant of a device that proved the code what it joins the tailnet with; the key is handed over once.
+    pub(crate) fn overlay_grant(&self, node: &crate::node::Node, grant: &mut Value) {
+        if let Some((key, control)) = self.overlay.offer.lock().ok().and_then(|mut o| o.take()) {
+            grant["tailnet"] = json!({"key": key, "control": control});
+            grant["tails"] = self.overlay_known(node);
+        }
+    }
+
+    /// Join the tailnet with what a grant carries, without making the join wait for it.
+    pub(crate) fn overlay_take(&self, from: &str, grant: &Value) {
+        let given = &grant["tailnet"];
+        let (Some(key), Some(net)) = (given["key"].as_str(), self.this.get().and_then(Weak::upgrade)) else { return };
+        if let Ok(node) = tracked_node(&self.node, Source::Network) {
+            self.overlay_learn(&node, from, grant);
+        }
+        let (key, control) = (key.to_string(), given["control"].as_str().unwrap_or("").to_string());
+        let _ = std::thread::Builder::new().name("tail-start".into()).spawn(move || net.overlay_join(&key, &control));
+    }
+
+    /// A connection to the member `fp` with its certificate pinned: directly at `addr`, else over the tailnet. The address it was
+    /// reached at is returned with it.
+    pub(crate) fn reach(&self, fp: &str, addr: Option<SocketAddr>, long: bool) -> Result<(PeerClient, IpAddr)> {
+        let direct = addr.map(|at| PeerClient::connect_as(&self.me, at, Some(fp), long).map(|c| (c, at.ip())));
+        let failed = match direct {
+            Some(Ok(reached)) => return Ok(reached),
+            Some(Err(failed)) => Some(failed),
+            None => None,
+        };
+        let over = self.overlay.running.lock().ok().and_then(|r| r.as_ref().map(|r| r.tail.clone())).zip(self.overlay_address(fp));
+        let Some((tail, ip)) = over else {
+            return Err(failed.unwrap_or_else(|| Error::Invalid("this device has no address for it".into())));
+        };
+        let port = addr.map_or(self.port, |a| a.port());
+        let carried = tail.dial(&SocketAddr::new(ip, port).to_string(), DIAL_FOR)
+            .and_then(|stream| PeerClient::over_tcp(&self.me, bridge(stream)?, Some(fp), long));
+        match carried {
+            Ok(client) => Ok((client, ip)),
+            Err(over) => Err(failed.unwrap_or(over)),
+        }
+    }
+}
+
+/// Serve the connections that arrive over the tailnet as the listener serves the others, with the caller's tailnet address.
+fn accept(net: &Weak<Net>, tail: &Tail, listener: &TailListener) {
+    while let Ok(stream) = listener.accept() {
+        let Some(net) = net.upgrade() else { return };
+        let Some(ip) = tail.caller(&stream).ok().and_then(|c| c["address"].as_str().and_then(|a| a.parse::<SocketAddr>().ok())).map(|a| a.ip()) else { continue };
+        let Ok(tcp) = bridge(stream) else { continue };
+        let tcp = Arc::new(tcp);
+        let Some(place) = net.places.enter_yielding(ip, &tcp) else { continue };
+        let _ = std::thread::Builder::new().name("peer".into()).spawn(move || {
+            let _ = peer::serve(&net, tcp, place, ip);
+        });
+    }
+}
+
+/// A socket of this process that carries `stream`, so that TLS, deadlines and hang-ups work on it as on any other connection. The
+/// pair is made over loopback and only our own end is accepted.
+fn bridge(stream: TailStream) -> Result<TcpStream> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let near = TcpStream::connect(listener.local_addr()?)?;
+    let far = loop {
+        let (far, from) = listener.accept()?;
+        if from == near.local_addr()? {
+            break far;
+        }
+    };
+    let stream = Arc::new(stream);
+    let (mut out, inbound) = (far.try_clone()?, stream.clone());
+    std::thread::Builder::new().name("tail-in".into()).spawn(move || {
+        let _ = io::copy(&mut &*inbound, &mut out);
+        let _ = out.shutdown(Shutdown::Write);
+    })?;
+    let mut from_here = far;
+    std::thread::Builder::new().name("tail-out".into()).spawn(move || {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(n @ 1..) = from_here.read(&mut buffer) {
+            if (&mut &*stream).write_all(&buffer[..n]).is_err() {
+                break;
+            }
+        }
+        stream.close();
+        let _ = from_here.shutdown(Shutdown::Both);
+    })?;
+    Ok(near)
+}

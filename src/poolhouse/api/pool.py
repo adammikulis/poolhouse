@@ -17,7 +17,16 @@ from urllib.parse import urlsplit
 
 import psutil
 
-from poolhouse import caller, errors, hub, node_health, node_join, node_launch, node_pool
+from poolhouse import (
+    caller,
+    errors,
+    hub,
+    node_health,
+    node_join,
+    node_launch,
+    node_pool,
+    pool_tailscale,
+)
 from poolhouse.api import _node
 from poolhouse.board import computer_key, founding, person_key
 from poolhouse.board.client import Client, NodeError
@@ -122,6 +131,12 @@ class Pool:
     """The pools heard on the network while this device is in none; joining one is `join` with its fingerprint."""
     owner_claim: str = ""
     """``anchored`` or ``unanchored`` while the pool an agent founded awaits its person's claim (`claim_owner`); empty when nothing is awaited."""
+    tailnet: str = ""
+    """This device's Tailscale address while it is on the pool's tailnet."""
+    tailnet_error: str = ""
+    """Why it is not, when joining the tailnet failed."""
+    tailnet_setup: bool = False
+    """True where the founder's Tailscale client is stored (`set_up_tailscale`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +194,8 @@ def status() -> Pool:
                 str(raw.get("listen") or ""), bool(raw.get("join_code_open")),
                 tuple(_member(m) for m in raw.get("members", [])), "governed" if gov.get("mode") == "governed" else "unfounded",
                 str(gov.get("name") or ""), _missing(gov), _words(str(raw["fingerprint"])),
-                tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""))
+                tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""), str(raw.get("tailnet") or ""), str(raw.get("tailnet_error") or ""),
+                pool_tailscale.configured(node_health.default_state()))
 
 
 def _words(fingerprint: str) -> str:
@@ -226,6 +242,13 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
     except founding.Refusal as refused:
         if refused.needs != "none":
             raise  # without a ticket the node decides on the call itself
+    tailnet_error = ""
+    state = node_health.default_state()
+    if pool_tailscale.configured(state):
+        try:  # the key the new device signs in to Tailscale with travels inside its join
+            params["tail_key"], params["tail_control"] = pool_tailscale.mint(state)
+        except errors.Error as err:
+            tailnet_error = str(err)
     try:
         made = dict(_node.call("add_device", params, token=session.token))
     except errors.NotRunning:
@@ -233,7 +256,7 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
     except errors.Error as err:
         raise founding.Refusal(str(err).removeprefix("denied: "), needs="none", then="ask-owner") from None
     here = status()
-    return {**made, "addresses": _shown_addresses(here.listening), "policy": here.policy}
+    return {**made, "addresses": _shown_addresses(here.listening), "policy": here.policy, "tailnet_error": tailnet_error}
 
 
 def _shown_addresses(listening: str) -> list[str]:
@@ -311,9 +334,26 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
         if refused.needs != "none":
             raise
     try:
-        return dict(session.client.call("join_pool", "", session.token, **params))
+        joined = dict(session.client.call("join_pool", "", session.token, **params))
     except NodeError as err:
         raise founding.Refusal(str(err), needs="none", then="ask-owner") from None
+    if joined.get("tailnet"):
+        try:  # the node takes the key up as soon as the library is there
+            pool_tailscale.ensure_library(node_health.default_state())
+        except errors.Error as err:
+            joined["tailnet_error"] = str(err)
+    return joined
+
+
+def set_up_tailscale(client_id: str, secret: str) -> dict[str, object]:
+    """The founder's one-time Tailscale setup: keep the OAuth client and put this device on the tailnet. Returns its tailnet ``address``."""
+    if status().governance != "governed":
+        raise errors.Error("Make a pool on this device first.")
+    state = node_health.default_state()
+    pool_tailscale.ensure_library(state)
+    pool_tailscale.save(state, client_id, secret)
+    key, control = pool_tailscale.mint(state)
+    return dict(_node.call("tail_join", {"key": key, "control": control}, token=_node.session().token))
 
 
 def found(name: str | None = None, policy: str = "secure", *, admin: founding.Admin | None = None) -> Founding:

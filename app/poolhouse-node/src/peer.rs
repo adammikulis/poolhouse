@@ -214,7 +214,13 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
     match (op, standing) {
         ("hello", _) => {
             node.observe_build(&fp, req);
-            Ok(hello(node, &fp, standing))
+            let mut out = hello(node, &fp, standing);
+            if standing == Standing::Active {
+                net.overlay_learn(node, &fp, req);
+                out["tails"] = net.overlay_known(node);
+                out["tail"] = json!(net.overlay_own());
+            }
+            Ok(out)
         }
         ("join_open", _) => join_open(net, node, der, req, ip, standing, place),
         // a device whose admit was signed before it dialed (`add_device` with `presigned`) is a member already, and proves it holds the
@@ -265,9 +271,8 @@ pub enum Ended {
 /// `attach` hands the connection over to `Net::register_reverse`, which uses it to send that member requests. A member's address
 /// is vouched for, its connection keeps its place and each of its reads may take `IO_TIMEOUT`; the whole connection of any other
 /// device has `STRANGER_FOR`, and keeps its place only from when its device is about to be admitted on it (`hold`).
-pub fn serve(net: &Net, tcp: Arc<TcpStream>, place: Permit) -> Result<()> {
+pub fn serve(net: &Net, tcp: Arc<TcpStream>, place: Permit, ip: IpAddr) -> Result<()> {
     let handshake=net.activity.maintenance(crate::node::update_activity::Source::Peer).map_err(crate::net::activity_error)?;
-    let ip = tcp.peer_addr()?.ip();
     let mut s = match tls::accept(net.server_config.clone(), tcp) {
         Ok(s) => s,
         Err(unfinished) => {
@@ -371,10 +376,26 @@ impl PeerClient {
     /// certificate (its fingerprint), without it any certificate is taken and the caller must
     /// authenticate it (a join code).
     pub fn connect(me: &Identity, addr: SocketAddr, expect: Option<&str>) -> Result<PeerClient> {
+        PeerClient::connect_as(me, addr, expect, false)
+    }
+
+    /// `connect`, or `connect_long` when `long`.
+    pub(crate) fn connect_as(me: &Identity, addr: SocketAddr, expect: Option<&str>, long: bool) -> Result<PeerClient> {
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
         tcp.set_nodelay(true)?;
+        PeerClient::over_tcp(me, tcp, expect, long)
+    }
+
+    /// The client of a connected socket; a `long` one stays open for hours.
+    pub(crate) fn over_tcp(me: &Identity, tcp: TcpStream, expect: Option<&str>, long: bool) -> Result<PeerClient> {
+        if !long {
+            let secured = tls::connect(tls::client_config(me, expect)?, tcp)?;
+            return PeerClient::over(secured, Some(IO_TIMEOUT), None, None);
+        }
+        socket2::SockRef::from(&tcp).set_tcp_keepalive(&socket2::TcpKeepalive::new().with_time(Duration::from_secs(30)).with_interval(Duration::from_secs(10)))?;
+        let closer = tcp.try_clone().ok();
         let secured = tls::connect(tls::client_config(me, expect)?, tcp)?;
-        PeerClient::over(secured, Some(IO_TIMEOUT), None, None)
+        PeerClient::over(secured, None, closer, None)
     }
 
     /// A client of the finished handshake ``secured``, whose reads may take ``idle_read`` between requests.
@@ -393,12 +414,7 @@ impl PeerClient {
     /// Like `connect`, for a connection that stays open for hours: no read timeout (the other end speaks when it has something) and TCP
     /// keepalives, so a path that died is noticed.
     pub fn connect_long(me: &Identity, addr: SocketAddr, expect: Option<&str>) -> Result<PeerClient> {
-        let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
-        tcp.set_nodelay(true)?;
-        socket2::SockRef::from(&tcp).set_tcp_keepalive(&socket2::TcpKeepalive::new().with_time(Duration::from_secs(30)).with_interval(Duration::from_secs(10)))?;
-        let closer = tcp.try_clone().ok();
-        let secured = tls::connect(tls::client_config(me, expect)?, tcp)?;
-        PeerClient::over(secured, None, closer, None)
+        PeerClient::connect_as(me, addr, expect, true)
     }
 
     /// A second handle on the socket of a connection made with `connect_long`: `sys::hang_up` on it from another thread ends the
