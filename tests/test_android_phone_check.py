@@ -177,7 +177,7 @@ def test_a_whole_run_on_a_phone_asks_it_only_about_the_app(tmp_path):
              "Chat with Gemma 4 E2B|Message|Send|391"
     canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")
-    emulator_only = ("quiet", "scan", "link", "boot", "swipe", "off")
+    emulator_only = ("quiet", "scan", "link", "join", "boot", "swipe", "off")
     assert run.run([step for step in check.STEPS if step not in emulator_only]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     strange = [said for said in canned.asked if not any(re.fullmatch(pattern, said) for pattern in ALLOWED)]
     assert not strange, strange
@@ -229,6 +229,44 @@ def test_on_its_own_emulator_it_allows_the_camera_and_links_with_what_the_app_sc
     report = (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     assert "Android asked about the camera" in report and "read the join code from its camera" in report
     assert (tmp_path / "out" / "07-camera-question.png").is_file()
+
+
+class CannedComputer:
+    """A canned stand-in for `pool_computer.PoolComputer`: it starts no node; its members are what the test gives it."""
+
+    def __init__(self, picture: Path, reach: str):
+        picture.write_bytes(b"canned picture of a join code")
+        self.picture, self.reach = picture, reach
+
+    def invite(self) -> str:
+        return "192.0.2.5:4000"
+
+    def members(self) -> list[dict]:
+        return [{"name": "canned phone", "connected": self.reach != "none", "reach": self.reach}]
+
+    def own_name(self) -> str:
+        return "canned computer"
+
+
+@pytest.mark.parametrize("reach, holds", [("channel", True), ("none", False)])
+def test_joining_holds_only_when_the_computer_reaches_the_phone_that_joined(tmp_path, reach, holds):
+    screen = "Pool|Join another pool|Scan a code|192.0.2.5:4000|Join that pool|canned computer|Jobs"
+    canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
+    camera = tmp_path / "camera.png"
+    run = checking(own(canned), tmp_path / "out", computer=CannedComputer(tmp_path / "join.png", reach), camera=camera)
+    assert run.run(["join"]) is holds, (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert camera.read_bytes() == b"canned picture of a join code", "the camera was not shown the computer's join code"
+    report = (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert "the computer lists the phone as a member" in report
+    assert ("the phone lists the computer" in report) is holds
+
+
+def test_no_pool_is_joined_on_a_persons_phone(tmp_path):
+    canned = CannedPhone(screen=("Pool|Join another pool",), raw=raw(4, 100))
+    run = checking(phone(canned), tmp_path / "out", computer=CannedComputer(tmp_path / "join.png", "direct"))
+    assert not run.run(["join"])
+    assert "join your computer's by hand" in (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert not canned.asked, canned.asked
 
 
 class Reloading(CannedPhone):

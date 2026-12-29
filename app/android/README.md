@@ -56,7 +56,7 @@ come with the phone API. Until that lands, a phone links only to the sample comp
 The computer's pages may ask the phone for nothing but their own requests; the phone's own page may link, unlink, run the model
 on the phone and ask the phone's daemon. Tauri counts both pages as local (`app/src-tauri/capabilities/phone.json`), so the plugin answers each command only
 from the page it belongs to (`PhonePlugin.allowed`). The webview stays on those two origins. On Android 17 the app asks for the
-local network permission the first time it links or reaches the computer.
+local network permission as soon as the phone's node is on (joining a pool and reaching its members need it), and again when it links a computer.
 
 ## Linking
 
@@ -122,8 +122,8 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `quiet`, `home`, `models`, `scan`, `link`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named:
-on the emulator `install`, `quiet`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
+Steps: `install`, `quiet`, `home`, `models`, `scan`, `link`, `join`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `scan`, `link`, `join`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
 `models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
 (the emulator alone) puts the app in no pool, opens it by a `poolhouse://link` address and holds that nothing of the node runs or
 listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
@@ -131,7 +131,9 @@ then force stops the app and holds that opening it runs the node again; `swipe` 
 the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
 runs, and turns it on again. The three never run on a person's phone. `scan` shows the emulator's camera a
 QR code of a sample computer (`core`'s `SampleDay.kt`, canned data marked as such) and links with what the app reads; `link` links by
-the same link opened from outside. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
+the same link opened from outside. `join` is the real thing, a pool: a
+real node in temporary state of its own founds one on this computer (`pool_computer.py`), its join code is shown to the camera, the app scans it and joins, and both sides must list each
+other, the computer reaching the phone. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
 gets `report.txt`, numbered pictures of each place and step, the sample computer's log and the app's own log. The emulator's
 pictures are the whole screen; a phone's are cut below the status bar, which also cuts into the app's top row.
 
@@ -151,6 +153,7 @@ the end of an emulator run. Change it here and the check follows.
 | Speed, memory and heat of the model on the phone | none | The emulator runs on this computer's processor and memory, so tokens a second, memory use and throttling say nothing about a phone. | `python app/android/llm/measure.py` on the phone. |
 | Real camera optics | none | The emulator's camera is shown a picture file: focus, distance, glare and reading a code off a real screen are not exercised. | Scan the join code on the computer's screen with the phone. |
 | The real network | none | The emulator reaches this computer at 10.0.2.2: no Wi-Fi, discovery, Tailscale, mobile data or the computer's firewall. | Link the phone to the computer over the home network and over Tailscale. |
+| Android 17's local network permission | none | The emulator's image grants it unasked and does not enforce it, so a join that nobody asked permission for passes here. | Turn the node on, allow Android's question about nearby devices, and join over Wi-Fi. |
 | Hardware-backed keys | none | The emulator keeps Keystore keys in software; a phone uses its secure hardware (StrongBox where there is one). | Linking on the phone uses it; nothing else checks it. |
 | Exact screen drawing | none | The emulator draws the screen in software and can leave parts of the app unpainted in its screenshots (seen over the bottom bar). | Look at the screens on the phone. |
 | A maker's Android | none | The emulator runs Google's own Android 17: a maker changes battery rules, permissions, the WebView and gesture areas. | `phone_check.py --serial` on the phone. |
