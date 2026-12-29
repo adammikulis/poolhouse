@@ -122,6 +122,18 @@ def logs() -> None:
         print(f"\n---- {found}\n{found.read_text(encoding='utf-8', errors='replace')[-6000:]}", flush=True)
 
 
+def uninstall(folder: Path) -> None:
+    """Uninstalling takes the app and its command away and leaves the user's state."""
+    step("uninstall")
+    run([str(folder / "uninstall.exe"), "/S"])
+    installed = [folder / name for name in ("poolhouse-headless.exe", "poolhouse.cmd")]
+    deadline = time.monotonic() + 120
+    while any(one.exists() for one in installed) and time.monotonic() < deadline:
+        time.sleep(1)
+    if any(one.exists() for one in installed) or not STATE.is_dir():
+        raise SystemExit("uninstalling left the app, or removed the user's state")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("bundle", type=Path)
@@ -164,14 +176,7 @@ def main() -> int:
             page.screenshot(path=str(shots / "windows-installed-over.png"))
             close(window, browser)
 
-        step("uninstall")
-        run([str(folder / "uninstall.exe"), "/S"])
-        deadline = time.monotonic() + 120
-        installed = [folder / name for name in ("poolhouse-headless.exe", "poolhouse.cmd")]
-        while any(one.exists() for one in installed) and time.monotonic() < deadline:
-            time.sleep(1)
-        if any(one.exists() for one in installed) or not STATE.is_dir():
-            raise SystemExit("uninstalling left the app, or removed the user's state")
+        uninstall(folder)
         print("\nthe Windows app installed, ran signed in, founded a pool, was installed over and uninstalled")
         return 0
     except BaseException:
