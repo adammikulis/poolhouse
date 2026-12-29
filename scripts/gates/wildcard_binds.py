@@ -25,7 +25,6 @@ LAN = {
     "app/poolhouse-node/src/beacon.rs": "the beacon sockets, joined only under --lan, and the node's --lan listen address",
     "app/poolhouse-node/src/probe.rs": "the Local Network permission probe the person asks for",
     "app/poolhouse-node/src/netif.rs": "the route lookup, run on Linux only",
-    "app/poolhouse-node/src/presence/mod.rs": "the phone address a status line shows",
 }
 """Every file that may name a wildcard listener, with why. A development or test file is not here."""
 
