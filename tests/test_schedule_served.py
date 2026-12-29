@@ -32,7 +32,7 @@ from poolhouse.serve.manager import serve
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import Canned, canned_server
 
-pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
+pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit", "node_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases", "unboxed"), pytest.mark.slow]
 SLOT = 64_000
 """Tokens a slot of the server up: what a slot holds of four on a 256,000 context, under a coding session's minimum. The canned server
@@ -65,7 +65,7 @@ def words(monkeypatch, agent_job_command) -> list:
     return said
 
 
-def test_the_round_trip_takes_the_served_model_as_it_stands_and_leaves_the_server_alone(tmp_path, up, words):
+def test_the_round_trip_takes_the_served_model_as_it_stands_and_leaves_the_server_alone(workspace_node, tmp_path, up, words):
     model, port = up
     before = recorded_servers(lease_file())
     run, step = an_agent_job_step(tmp_path, lambda: "")
@@ -102,7 +102,7 @@ def test_letting_go_of_a_borrowed_lease_stops_nothing_even_when_nobody_else_hold
     assert serve_cli.main(["down", str(info.port)]) == 0
 
 
-def test_the_round_trip_waits_its_turn_behind_work_on_the_device_and_says_when_it_could_not_have_it(tmp_path, up, words):
+def test_the_round_trip_waits_its_turn_behind_work_on_the_device_and_says_when_it_could_not_have_it(workspace_node, tmp_path, up, words):
     run, step = an_agent_job_step(tmp_path, lambda: "")
     held = ["the device is claimed: a bench (pid 1)"]
     turns = iter([held, held, []])

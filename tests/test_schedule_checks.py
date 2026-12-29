@@ -43,7 +43,7 @@ from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
 from poolhouse.serve import broker_holds
 from poolhouse.serve.broker import Ask
 
-pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
+pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit", "node_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases", "unboxed"), pytest.mark.slow]
 SELECTED, OLDER = "a" * 40, "b" * 40
 
@@ -257,8 +257,8 @@ def test_the_round_trip_is_skipped_with_its_reason_when_no_model_is_installed_or
     assert state == "skipped" and "no turn" in why and "a bench" in why
 
 
-def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_job_is_done(tmp_path, agent_job_command,
-                                                                                                monkeypatch):
+def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_job_is_done(workspace_node, tmp_path,
+                                                                                                agent_job_command, monkeypatch):
     """PLUMBING: the stand-in for `poolhouse job` starts nothing and asks no model (schedule_kit); the choice of model and the
     reading of the agent job's end are the real code."""
     monkeypatch.setattr(agent_job_record, "state_of", lambda _name: ("done", ""))
