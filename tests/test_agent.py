@@ -33,6 +33,7 @@ from poolhouse.agent import (
 )
 from poolhouse.client import Client
 from poolhouse.testing.canned import CANNED_MARKER, CannedServer, Turn, unmarked
+from tests.kit.served_helpers import collect_events
 from tests.sandbox_kit import no_sandbox_here
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -71,10 +72,7 @@ def served():
 
 
 def collect(agent: Agent, task: str = "go") -> list:
-    async def go() -> list:
-        return [event async for event in agent.run(task)]
-
-    return asyncio.run(go())
+    return collect_events(agent, task)
 
 
 def spoken(events: list) -> list:

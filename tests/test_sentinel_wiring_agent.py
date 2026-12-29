@@ -7,7 +7,6 @@ the canned marker."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from poolhouse.agent.watched import Watch
 from poolhouse.client import Client
 from poolhouse.sentinel import State, permit
 from poolhouse.testing.canned import CannedServer, Turn
+from tests.kit.served_helpers import collect_events
 
 FETCH = {"name": "web_fetch", "description": "Read a page.", "inputSchema": {
     "type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
@@ -66,10 +66,7 @@ def call(name: str, **arguments: str) -> Turn:
 
 
 def run(agent: Agent, task: str = "look into it") -> list:
-    async def go() -> list:
-        return [e async for e in agent.run(task)]
-
-    return asyncio.run(go())
+    return collect_events(agent, task)
 
 
 def agent_for(fake: CannedServer, page: str = "an ordinary page", **kwargs) -> Agent:
