@@ -254,7 +254,7 @@ def test_a_request_written_to_localhost_is_sent_with_the_key_to_the_address_the_
 
 
 @pytest.mark.redteam
-@pytest.mark.parametrize("written", ["http://[::1", "http://127.0.0.1:abc", "http://127.0.0.1:99999", "http://127.0.0.1:8080/a b", "nothing"])
+@pytest.mark.parametrize("written", ["http://[::1", "http://127.0.0.1:abc", "http://127.0.0.1:99999", "http://127.0.0.1:8080/a b", "nothing:8080"])
 def test_an_address_that_cannot_be_asked_is_one_sentence_and_no_traceback(written):
     status, said, ran = launched(written)
     assert status == 2 and ran == [] and "--on" in said and "is not an http address" in said, said

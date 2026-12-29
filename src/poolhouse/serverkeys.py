@@ -113,9 +113,10 @@ def write_key_file(port: int, key: str) -> Path:
         return held if _read(held) == key else _write(port, key)
 
 
-def issue(port: int) -> str:
-    """A new key for the server about to start on ``port``, kept for `for_url`."""
-    key = secrets.token_hex(32)
+def issue(port: int, key: str = "") -> str:
+    """A new key for the server about to start on ``port``, kept for `for_url`; ``key`` for a listener that had to hold its own before it
+    listened."""
+    key = key or secrets.token_hex(32)
     with _locked():
         found = _entries()
         entries = {p: e for p, e in found.items() if _live(e)}

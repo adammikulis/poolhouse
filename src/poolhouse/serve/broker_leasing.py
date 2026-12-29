@@ -36,13 +36,16 @@ class Leasing:
              say: Callable[[str], None] | None = None, reason: str = "", **how: Any) -> ServerInfo:
         """A healthy server for ``spec``, held until `drop`: one already up that fits, else a new one when the machine has the memory
         for it (`AdmissionRefused` when none comes free). ``reason`` is why, in one line; ``how`` is `Starting`'s. ``on_event`` and
-        ``say`` are called by a broker running in this process and not by the machine's."""
+        ``say`` are called by a broker running in this process and not by the machine's. A hold taken with ``yields`` is a guest's:
+        it keeps the server from being reaped, and never from anyone who needs the device, who stops it (`broker_holds.keeping`)."""
         spec, _fit = fitted(reusing_installed(spec))
+        guest = how.pop("yields", False)
         asked = Starting(**how)
         iq = quant_guard.mode(asked.iq or self.manager.iq)
         if iq == "block":
             quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers, asked=iq)
-        info = self.start(spec, Caller(on_event=on_event, say=say or self.manager.say, claim=provenance.asked(reason)),
+        claim = {**provenance.asked(reason), **({"yields": True} if guest else {})}
+        info = self.start(spec, Caller(on_event=on_event, say=say or self.manager.say, claim=claim),
                           timeout=timeout, options=asdict(replace(asked, iq=iq)))
         if info.lease:
             self.taken[info.lease] = info

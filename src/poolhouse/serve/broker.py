@@ -231,8 +231,17 @@ class Held:
         return any(model_matches(name, wanted, loaded_file=self.loaded_file)
                    for name in names for wanted in models)
 
+    def guests(self) -> set[str]:
+        """The leases that never keep this server from anyone (``yields``): another device's use of it."""
+        return {lease for lease in self.holders if self.records.get(lease, {}).get("yields")}
+
+    def kept(self) -> bool:
+        """Whether anyone but a guest holds it."""
+        return len(self.holders) > len(self.guests())
+
     def held_by_others(self, pid: int) -> list[tuple[int, str]]:
-        return [who for who in self.holders.values() if who[0] != pid]
+        guests = self.guests()
+        return [who for lease, who in self.holders.items() if who[0] != pid and lease not in guests]
 
     def said(self) -> dict[str, Any]:
         return {"port": self.port, "model": self.model, "purpose": self.purpose,
@@ -506,6 +515,10 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
                 if not self._all_unused(placeholder, evicted, ask.pid):
                     continue   # one is in use: nothing is loaded in its place, and the ask waits and plans again
                 for held in evicted:
+                    with self._cond:   # a guest's hold does not survive the server it was on
+                        for lease in list(held.holders):
+                            self._end(held, lease)
+                    self._flush_ended()
                     said = f"to make room for {ask.models[0]} ({ask.purpose})"
                     self.say(f"stopping port {held.port} ({held.model}) {said}")
                     self._stop(held, f"nothing else uses it; stopped {said}", asker=caller)
@@ -632,7 +645,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         freed = sum(given_back(h) for h in evict)
         spare = [] if ask.spec.get("private") else sorted(   # a private server (a guest's) never has another one stopped for it
             (h for h in self.servers.values() if h.ours and not h.loading
-             and not h.holders and not h.spared_why() and h not in evict), key=lambda h: h.idle_since)
+             and not h.kept() and not h.spared_why() and h not in evict), key=lambda h: h.idle_since)
         while need > room + freed and spare:
             evict.append(spare.pop(0))
             freed += given_back(evict[-1])
@@ -655,7 +668,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
     def _share(self, waiting: Waiting, held: Held) -> Grant:
         ask = waiting.ask
         held.purpose = held.purpose or ask.purpose
-        lease = next((lease for lease, (pid, _) in held.holders.items() if pid == ask.pid),
+        guests = held.guests()
+        lease = next((lease for lease, (pid, _) in held.holders.items() if pid == ask.pid and lease not in guests),
                      waiting.lease)
         held.holders[lease] = (ask.pid, ask.label)
         held.records[lease] = dict(ask.record)

@@ -44,6 +44,7 @@ from poolhouse.errors import Error
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission, broker_wire
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.broker_holds import keeping
 from poolhouse.serve.manager import measurement_on_the_card
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.reclaim import busy_now
@@ -425,7 +426,7 @@ def _others(status: dict[str, Any], mine: set[int], port: int | None = None) -> 
     for server in status.get("servers") or []:
         if server.get("loading"):
             return "a model is loading"
-        for holder in server.get("holders") or []:
+        for holder in keeping(server):
             pid = holder.get("pid")
             if pid not in mine and pid != server.get("pid") and not str(holder.get("label") or "").startswith(UNUSING):
                 return f"port {server.get('port')} is in use by {holder.get('label') or pid}"

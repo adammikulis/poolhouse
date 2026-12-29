@@ -40,6 +40,7 @@ from poolhouse.serve.suggest import largest_fit
 from poolhouse.units import human_bytes
 
 from . import model_components
+from .member_leases import MemberLeases
 from .models import draft_beside
 
 __all__ = [
@@ -359,6 +360,8 @@ class Hosting:
         self.leases: dict[int, list[tuple[Any, Any]]] = {}  # port -> [(lease, manager), ...]
         self.specs: dict[int, ServerSpec] = {}
         self._lock = threading.RLock()
+        self.member_leases = MemberLeases(self)
+        """The leases held on these servers, and any other this device runs, for the members that use them."""
 
     def already(self, name: str) -> Served | None:
         """The live server holding ``name``, or None."""
@@ -474,6 +477,7 @@ class Hosting:
 
     def close(self) -> None:
         """Let go of every server held here, as this process ends: each stops unless someone else holds it."""
+        self.member_leases.close()
         with self._lock:
             for held in self.leases.values():
                 for lease, manager in held:

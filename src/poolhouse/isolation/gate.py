@@ -26,6 +26,7 @@ from poolhouse.isolation.grants import Decision, Grant, Request, Rule, decide, f
 from poolhouse.isolation.refusals import IsolationRefused, sentence
 from poolhouse.sandbox.confinement import confined
 from poolhouse.sandbox.run import HOOKS
+from poolhouse.serve.named import names_a_device
 
 __all__ = ["GATE", "Arguments", "Launch", "check_on", "decide_launch", "registered_by_the_node", "remove_project", "require_widening"]
 
@@ -148,8 +149,9 @@ def require_widening(action: str, env: Mapping[str, str] | None = None, project:
 
 
 def _controls(arguments: Arguments) -> None:
-    """The checks of the launcher controls, which sit here and not in each launcher: the server (for every caller) and the protected paths."""
-    if arguments.on:
+    """The checks of the launcher controls, which sit here and not in each launcher: the server (for every caller) and the protected paths. A
+    device of the pool named by ``--on`` is reached through a loopback listener of the launcher's own (`member_model`)."""
+    if arguments.on and not names_a_device(arguments.on):
         check_on(arguments.on)
     for value in arguments.protect:
         if "://" in value and urlparse(value).hostname not in ("127.0.0.1", "::1"):
