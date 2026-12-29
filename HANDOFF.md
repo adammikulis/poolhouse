@@ -12,9 +12,9 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Phone: approve or deny (needed for 0.3.0) | Over pool membership only, no link | `app/android` |
+| Phone: approve or deny (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
 | Phone: notifications (needed for 0.3.0) | Same | `app/android` |
-| Phone: see and direct other devices' work (needed for 0.3.0) | Same | `app/android` |
+| Phone: see and direct other devices' work (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
 | Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
 | Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: a person's fresh install and signed-in window; WSL as a pool device (`device_setup.py`) | `app/`, `packaging/` |
