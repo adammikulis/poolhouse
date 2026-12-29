@@ -394,7 +394,7 @@ changes no project's record; a command whose parent has already ended is not rec
 (docs/design-isolated-launcher.md, 8.3).
 
 ```
-poolhouse job start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--model ID] [--as AGENT]
+poolhouse job start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--model ID] [--served] [--as AGENT]
                          [--kind WORD] [--review-rounds N | --no-review] [--resumes N] [--in-place] [--continue AGENT] [--wait]
 poolhouse job warm [--model ID] [--edit]
 poolhouse job wait NAME

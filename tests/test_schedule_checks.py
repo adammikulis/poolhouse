@@ -249,11 +249,12 @@ def test_the_card_check_passes_when_down_leaves_only_this_jobs_reservation_and_f
 
 def test_the_round_trip_is_skipped_with_its_reason_when_no_model_is_installed_or_the_card_is_busy(tmp_path):
     run, step = an_agent_job_step(tmp_path, lambda: "")
-    state, why = checks.agent_round_trip(run, step, models=lambda: [], blockers=lambda: [])
+    state, why = checks.agent_round_trip(run, step, models=lambda: [], turn=checks.Turn(claimed=lambda: []))
     assert state == "skipped" and "no model is installed" in why
     model = type("Installed", (), {"path": Path("/models/small.gguf"), "format": "gguf", "size_bytes": 1})()
-    state, why = checks.agent_round_trip(run, step, models=lambda: [model], blockers=lambda: ["the device is claimed: a bench"])
-    assert state == "skipped" and "the card is not free" in why and "a bench" in why
+    state, why = checks.agent_round_trip(run, step, models=lambda: [model],
+                                         turn=checks.Turn(claimed=lambda: ["the device is claimed: a bench"], wait_s=0.0))
+    assert state == "skipped" and "no turn" in why and "a bench" in why
 
 
 def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_job_is_done(tmp_path, agent_job_command,
@@ -267,7 +268,7 @@ def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_ag
     monkeypatch.setattr(execute, "_one_agent_job", lambda _run, _asked, model, label: asked.append(model) or ran(_run, _asked, model, label))
     small = type("Installed", (), {"path": Path("/models/small.gguf"), "format": "gguf", "size_bytes": 1})()
     large = type("Installed", (), {"path": Path("/models/large.gguf"), "format": "gguf", "size_bytes": 9})()
-    state, why = checks.agent_round_trip(run, step, models=lambda: [large, small], blockers=lambda: [])
+    state, why = checks.agent_round_trip(run, step, models=lambda: [large, small], turn=checks.Turn(claimed=lambda: []))
     assert state == "ok", why
     assert asked == ["/models/small.gguf"]
 
@@ -542,8 +543,11 @@ def test_a_job_of_checks_that_need_no_device_runs_while_the_device_is_in_use(tmp
         made = cli.add_job(job_file(tmp_path, text), cli.Asked(clock.now - 1, clock.now + 600, name=daily_checks.job_name(held)),
                            identity=ME, cwd=tmp_path, begin=lambda _job: None)
         ended_as[held] = (drive(made, broker, clock), record.load(made.id).why.startswith(record.MISSED))
-    assert ended_as == {"core": ("done", False), "compute": ("done", False), "card": ("failed", True)}, \
-        "only the card's checks wait for the device"
+    assert ended_as == {"core": ("done", False), "compute": ("done", False), "card": ("done", False)}, \
+        "no job of checks is missed while the device is in use"
+    card = next(one for one in record.jobs() if one.name == "daily-card-checks")
+    free, trip = record.results(card.current)
+    assert free["state"] == "skipped" and "a training run" in free["why"] and trip["state"] == "ok", (free, trip)
     assert broker_holds.JOB_CLAIM not in broker.claims
 
 

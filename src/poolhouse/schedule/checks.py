@@ -9,6 +9,7 @@ says what each name is, which job holds it and whether it needs the device to it
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -21,20 +22,22 @@ from typing import Any
 
 import psutil
 
-from poolhouse import daily_checks, home, procscan, runtime_store
+from poolhouse import daily_checks, harnessing, home, procscan, runtime_store
 from poolhouse.fleet import autostart, autostart_prepare, launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
 from poolhouse.schedule import device, execute, local_compute, stale_processes
-from poolhouse.serve import broker_holds, broker_wire
+from poolhouse.serve import broker_holds, broker_wire, reclaim
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.manager import measurement_on_the_card, measurement_said
+from poolhouse.serve.ports import DEFAULT_HOST
 
 __all__ = [
     "CHECKS",
     "DAILY",
     "SENTINEL",
     "Check",
+    "Turn",
     "agent_round_trip",
     "app_answers",
     "free_card",
@@ -85,7 +88,8 @@ class Check:
     job: str
     """The file of `DAILY` (without its suffix) whose job holds it."""
     alone: bool
-    """Whether it needs the device to itself: the job then waits for the broker to grant it (`poolhouse.schedule.device`)."""
+    """Whether it needs the card empty: its step then reserves the device, stopping nothing, and is skipped with why when it cannot
+    (`poolhouse.schedule.runner`)."""
     run: Callable[[Any, dict[str, Any]], Result]
 
 
@@ -253,19 +257,65 @@ def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None,
 
 # -- a local agent job round trip --------------------------------------------------------------------------------------------
 
-def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], list[Any]] | None = None,
-                     blockers: Callable[[], list[str]] | None = None) -> Result:
-    """When a model is installed and nothing holds the card, a local agent job answers a one-line task on the smallest installed
-    model, through the broker's lease like any other; otherwise the check is skipped, and says why."""
-    installed = [one for one in (models or discover.discover)() if str(one.format) == "gguf"]
-    if not installed:
+@dataclass(frozen=True)
+class Turn:
+    """How a check learns whether it is its turn on the card, and how long it waits for it."""
+
+    claimed: Callable[[], list[str]] = device.claimed
+    """The measurements, claims and loads that make a lease wait, each named."""
+    served: Callable[[], list[str]] = device.served
+    """Every server up, named with who holds it."""
+    full: Callable[[str], bool] = reclaim.all_busy
+    """Whether every slot of the server at an address is working."""
+    wait_s: float = device.STEP_WAIT_S
+    look_s: float = 15.0
+
+
+def _waited(run: Any, turn: Turn, serving: Callable[[], tuple[int, str] | None]) -> tuple[tuple[int, str] | None, str]:
+    """Wait for a turn, at most ``turn.wait_s``: behind a measurement, a claim or a load, and while every slot of the served model is
+    working. ``(the server to take, why the check had no turn)``: the why is "" once it has its turn."""
+    began, said = time.monotonic(), ""
+    while True:
+        up = serving()
+        why = "; ".join(turn.claimed())
+        if not why and up and turn.full(f"http://{DEFAULT_HOST}:{up[0]}"):
+            why = f"every slot of the model on port {up[0]} is working for others"
+        if not why:
+            return up, ""
+        if stopped := run.stop():
+            return up, f"the check was ended while it waited its turn: {stopped}"
+        if time.monotonic() - began >= turn.wait_s:
+            return up, f"the check had no turn in {turn.wait_s / 60:g} minutes: {why}"
+        if why != said:
+            run.say(f"waiting its turn: {why}")
+            said = why
+        time.sleep(turn.look_s)
+
+
+def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], list[Any]] | None = None, turn: Turn | None = None) -> Result:
+    """A local agent job answers a one-line task through the broker's lease. With a server up it takes that one as it stands, and
+    starts, stops and reloads none; with none up it takes the smallest installed model, which the lease loads. Either way it waits
+    its turn first (`_waited`)."""
+    turn = turn or Turn()
+    widest = functools.partial(harnessing.widest_up, harnessing.PROMPT_WINDOW)
+
+    def installed() -> list[Any]:
+        return [one for one in (models or discover.discover)() if str(one.format) == "gguf"]
+
+    if not widest() and not installed():
         return "skipped", "no model is installed, so no local agent job can be asked"
-    if busy := (blockers or device.blockers)():
-        return "skipped", "the card is not free: " + "; ".join(busy)
-    model = min(installed, key=lambda one: one.size_bytes)
-    asked = {"models": [str(model.path)], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
-             "name": "daily-check", "no_review": True, "hours": TASK_HOURS}
-    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job.id[-4:]}-{step['n']}")
+    up, why = _waited(run, turn, widest)
+    if why:
+        return "skipped", why
+    if not up and (others := turn.served()):
+        return "skipped", (f"no server up can carry an agent job ({harnessing.PROMPT_WINDOW:,} tokens a slot of a shared model), and "
+                           f"the check starts no second one: {'; '.join(others)}")
+    if not up and not (held := installed()):
+        return "skipped", "no model is installed, so no local agent job can be asked"
+    model = up[1] if up else str(min(held, key=lambda one: one.size_bytes).path)
+    asked = {"models": [model], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
+             "name": "daily-check", "no_review": True, "hours": TASK_HOURS, "served": bool(up)}
+    return execute._one_agent_job(run, asked, model, f"daily-check-{run.job.id[-4:]}-{step['n']}")
 
 
 # -- the definitions and what the device does with them ----------------------------------------------------------------------

@@ -127,6 +127,7 @@ CALLERS: dict[str, tuple[Callable[[str, int], Any], Any, tuple[type, ...]]] = {
     "holding.busy": (lambda u, p: holding.busy(u), -1, (int,)),
     "holding.slot_count": (lambda u, p: holding.slot_count(u), -1, (int,)),
     "reclaim.busy_now": (lambda u, p: reclaim.busy_now(u, timeout=WAIT_S), None, (bool, type(None))),
+    "reclaim.all_busy": (lambda u, p: reclaim.all_busy(u, timeout=WAIT_S), False, (bool,)),
     "launch._health": (lambda u, p: launch._health(p, timeout=WAIT_S), None, (dict, type(None))),
     "router._reachable": (lambda u, p: bool(router._reachable(u, "")), True, (bool,)),
     "serving.answers": (lambda u, p: serving.answers(p, timeout=WAIT_S), False, (bool,)),

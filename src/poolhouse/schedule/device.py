@@ -16,7 +16,11 @@ from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.broker_holds import GPU_CLAIM, JOB_CLAIM, MODEL_START, keeping
 from poolhouse.serve.manager import measurement_on_the_card, measurement_said
 
-__all__ = ["Device", "blockers"]
+__all__ = ["STEP_WAIT_S", "Device", "blockers", "claimed", "served"]
+
+STEP_WAIT_S = 6 * 3600.0
+"""How long a started job waits for the device before a step: again before a bench step, should its reservation have been lost, and
+a check for its turn behind other work."""
 
 
 def _in_use(server: dict[str, Any]) -> str:
@@ -30,9 +34,8 @@ def _in_use(server: dict[str, Any]) -> str:
     return ""
 
 
-def blockers(*, wire: Any = broker_wire, measuring: Callable[[], Any] = measurement_on_the_card) -> list[str]:
-    """What would keep a job from the device were it due now, each named; nothing is taken, started or stopped. A server
-    nothing holds is not one: the job stops it."""
+def _seen(wire: Any, measuring: Callable[[], Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """``(work, servers)``: each measurement or claim that holds the card, named, and every server the broker lists."""
     found = []
     try:
         if (held := measuring()) is not None:
@@ -40,13 +43,32 @@ def blockers(*, wire: Any = broker_wire, measuring: Callable[[], Any] = measurem
         status = wire.status()
     except (BrokerError, OSError, RuntimeError, ValueError) as why:
         if str(why).startswith("no broker is running"):
-            return found
-        return [*found, f"the model broker could not be asked: {why}"]
+            return found, []
+        return [*found, f"the model broker could not be asked: {why}"], []
     for name, claim in (status.get("claims") or {}).items():
         if name in (GPU_CLAIM, JOB_CLAIM) or name.startswith(MODEL_START):
             purpose = (claim.get("info") or {}).get("purpose") or "a model start"
             found.append(f"the device is claimed: {purpose} (pid {claim.get('pid') or '?'})")
-    return found + [why for server in status.get("servers") or [] if (why := _in_use(server))]
+    return found, list(status.get("servers") or [])
+
+
+def blockers(*, wire: Any = broker_wire, measuring: Callable[[], Any] = measurement_on_the_card) -> list[str]:
+    """What would keep a job from the device were it due now, each named; nothing is taken, started or stopped. A server
+    nothing holds is not one: the job stops it."""
+    found, servers = _seen(wire, measuring)
+    return found + [why for server in servers if (why := _in_use(server))]
+
+
+def claimed(*, wire: Any = broker_wire, measuring: Callable[[], Any] = measurement_on_the_card) -> list[str]:
+    """The work that holds the card and so makes a lease wait, each named: a measurement, a claim, a model that is loading. A server
+    that is up and serving is not one: a lease shares it."""
+    found, servers = _seen(wire, measuring)
+    return found + [f"port {one['port']} is loading {one['model']}" for one in servers if one.get("loading")]
+
+
+def served(*, wire: Any = broker_wire) -> list[str]:
+    """Every server up, named with who holds it."""
+    return [_in_use(one) or f"port {one['port']} serves {one['model']}, which nothing holds" for one in _seen(wire, lambda: None)[1]]
 
 
 class Device:
@@ -57,8 +79,9 @@ class Device:
         self.job, self.wire, self.measuring, self.say = job, wire, measuring, say
         self._asked = False
 
-    def take(self, *, alone: bool) -> str:
-        """Reserve the device, "" once it is this job's; else why it is not free. ``alone`` also needs no model resident.
+    def take(self, *, alone: bool, stop: bool = True) -> str:
+        """Reserve the device, "" once it is this job's; else why it is not free. ``alone`` also needs no model resident: with
+        ``stop`` a server nothing holds is stopped for it, without it every server is why the device is not free.
         Asking again while it is held keeps it, and takes it again from a broker that restarted."""
         try:
             if (held := self.measuring()) is not None:
@@ -71,20 +94,22 @@ class Device:
                 self.give_back()
                 self.wire.replace_stale()
                 return "the running model broker is older than jobs with a schedule and has been asked to hand over"
-            if alone and (why := self._clear()):
+            if alone and (why := self._clear(stop)):
                 self.give_back()
                 return why
         except (BrokerError, OSError, RuntimeError, ValueError) as why:
             return f"the model broker could not be asked: {why}"
         return ""
 
-    def _clear(self) -> str:
-        """Stop each server nobody holds; why the device is still not this job's alone, "" when no server is left."""
+    def _clear(self, stop: bool) -> str:
+        """Stop each server nobody holds, when ``stop``; why the device is still not this job's alone, "" when no server is left."""
         left = []
         for server in self.wire.status()["servers"]:
             port, model = server["port"], server["model"]
             if held := _in_use(server):
                 left.append(held)
+            elif not stop:
+                left.append(f"port {port} serves {model}, which nothing holds")
             elif (done := self.wire.stop(port)).get("stopped"):
                 self.say(f"stopped the server on port {port} ({model}): nothing held it, and this job measures the device alone")
             else:

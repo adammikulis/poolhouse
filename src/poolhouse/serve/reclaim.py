@@ -76,6 +76,12 @@ def state_path() -> Path:
     return home.moved("idle.json")
 
 
+def all_busy(base_url: str, *, timeout: float = 2.0) -> bool:
+    """Whether every slot on this server is processing, so a request now would wait for one; False when the server does not say."""
+    states = _slot_states(base_url, timeout)
+    return bool(states) and all(states)
+
+
 def busy_now(base_url: str, *, timeout: float = 2.0) -> bool | None:
     """Whether any slot on this server is processing. None when it does not say.
 
@@ -83,24 +89,21 @@ def busy_now(base_url: str, *, timeout: float = 2.0) -> bool | None:
     A build served with ``--no-slots``, or anything else on the port, says nothing -- and
     nothing is not idle.
     """
+    states = _slot_states(base_url, timeout)
+    return any(states) if states else None
+
+
+def _slot_states(base_url: str, timeout: float) -> list[bool]:
+    """``is_processing`` of each slot ``/slots`` lists with one; empty when the server does not say."""
     from poolhouse.http import Options, ServerError, request_json
 
     try:
         slots = request_json(f"{base_url.rstrip('/')}/slots", options=Options(timeout=timeout))
     except ServerError:
-        return None
+        return []
     if not isinstance(slots, list):
-        return None
-    seen = False
-    for slot in slots:
-        if not isinstance(slot, Mapping):
-            continue
-        state = slot.get("is_processing")
-        if isinstance(state, bool):
-            seen = True
-            if state:
-                return True
-    return False if seen else None
+        return []
+    return [slot["is_processing"] for slot in slots if isinstance(slot, Mapping) and isinstance(slot.get("is_processing"), bool)]
 
 
 class Idleness:

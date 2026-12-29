@@ -27,7 +27,7 @@ DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("local-compute-used", "The owner's local compute works on the repository's code", "compute", False),
 )
 """Each check: its name, the flow it proves in the words the app shows, the job file that holds it (`daily/NAME.job`) and whether it
-needs the device to itself."""
+needs the card empty."""
 
 
 def job_name(job: str) -> str:
