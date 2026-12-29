@@ -21,14 +21,10 @@ from onboard_support import FileKeyring, Recorder
 from poolhouse.fleet.onboard import manifest as mf, ssh
 from poolhouse.fleet.onboard.signing import SigningKeys
 from poolhouse.safenames import Unsafe
+from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
 
 WHEEL = b"PK-not-really-a-wheel" * 400
 FINGERPRINT = "SHA256:" + "A" * 43
-
-
-@pytest.fixture(autouse=True)
-def needs_cryptography():
-    pytest.importorskip("cryptography")
 
 
 @pytest.fixture
