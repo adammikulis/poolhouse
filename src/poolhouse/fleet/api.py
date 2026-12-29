@@ -21,6 +21,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,9 @@ from .ui import routes as ui_routes
 from .weights import ModelError
 
 AGENT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+AGENT_RUNS = "poolhouse.agent_devices"
+"""What answers ``/agent-runs``: it speaks to the workspace board, a layer above this one, so it is loaded by name when asked."""
 
 
 def submitter(handler: Any) -> str:
@@ -513,6 +517,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if body is None:
                 return
             if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_box) or studio_library.answer(self, ui, self.path.split("?")[0], body):
+                return
+            if self.path == "/agent-runs" and import_module(AGENT_RUNS).answer(self, body):
                 return
             try:
                 self._route_post(body or b"{}")

@@ -16,6 +16,7 @@ from agent_job_kit import began
 from browser_expect import expect
 
 from poolhouse import (
+    agent_devices,
     agent_job_record,
     harnesshook,
     jobs,
@@ -87,7 +88,11 @@ def test_the_agent_job_routes_answer_this_computer_with_the_runs_and_one_runs_ev
     assert status == 200 and [each["kind"] for each in body["events"]] == ["step"], body
     for path, expected in (("/ui/agent-jobs/nobody", 404), ("/ui/agent-jobs/..", 404)):
         assert serving.call(path)[0] == expected, path
-    assert serving.call("/ui/agent-jobs", method="POST", body={})[0] == 405
+    assert serving.call("/ui/agent-jobs", method="POST", body={})[0] == 401, "starting one is for a signed-in page"
+    assert serving.call("/ui/agent-devices")[0] == 401, "and so is anything of another device"
+    cookie = signed_in(serving)
+    assert serving.call("/ui/agent-jobs", method="POST", body={}, cookie=cookie)[0] == 400
+    assert serving.call("/ui/agent-devices", cookie=cookie)[:2] == (200, {"devices": []})
     for empty in ({}, {"text": "  "}, {"text": 7}, {"text": "x" * 5000}):
         assert say(serving, name, empty)[0] == 400, empty
     for refused in (say(serving, name, {"text": "t"}, ui_header=False), say(serving, name, {"text": "t"}, host="192.0.2.9")):
@@ -311,3 +316,43 @@ def test_a_run_that_ended_long_ago_is_in_history_and_not_in_the_list(serving, pl
         expect(page.locator("#agent-name")).to_have_text(NAME)
         expect(history.locator(".agent-run")).to_contain_text("Plumbing-Q4")
 
+
+
+@pytest.mark.slow
+def test_the_page_draws_another_devices_run_and_steers_stops_and_starts_it_there(serving, monkeypatch, playwright):
+    """The page's half: what the pool's other device answers is a canned stand-in here (`test_agent_devices` proves the two nodes)."""
+    far, asked = "d" * 64, []
+    run = {"name": "claude-fa5a00", "state": "working", "live": True, "model": "Plumbing-Q4.gguf", "task": f"{CANNED} far task",
+           "doing": "thinking", "tests_said": "", "detail": "", "started": time.time(), "seconds": 3.0}
+
+    class Far:
+        def __init__(self, *_):
+            pass
+
+        def everywhere(self):
+            return [{"device": far, "name": "plumbing-desk", "runs": [run], "projects": [{"board": "demo-1", "name": "demo"}]}]
+
+        def ask(self, device, question):
+            asked.append((device, question))
+            event = {"kind": "text", "at": time.time(), "text": f"{CANNED} from the desk"}
+            return {"run": run, "events": [event] if question.get("after") == 0 else [], "next": 1, "more": False}
+
+    monkeypatch.setattr(agent_devices, "Asking", Far)
+    with playwright.chromium.launch(headless=True) as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        name_, value = signed_in(serving).split("=", 1)
+        page.context.add_cookies([{"name": name_, "value": value, "url": f"http://127.0.0.1:{serving.port}"}])
+        page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")
+        view = page.locator("agent-jobs-view")
+        expect(view.locator(".agent-run")).to_contain_text("on plumbing-desk", timeout=15000)
+        expect(view.locator(".agent-timeline")).to_contain_text("from the desk", timeout=10000)
+        view.locator("#agent-message").fill("PLUMBING steer")
+        view.locator("#agent-send").click()
+        view.locator("#agent-stop").click()
+        view.locator("#agent-start summary").click()
+        view.locator("#agent-brief").fill("PLUMBING new")
+        view.locator("#agent-begin").click()
+        expect(view.locator("#agent-start-status")).to_contain_text("Started.", timeout=10000)
+    done = [question for device, question in asked if device == far and question["op"] != "read"]
+    assert done == [{"op": "steer", "name": run["name"], "text": "PLUMBING steer"}, {"op": "stop", "name": run["name"], "stop": True},
+                    {"op": "start", "project": "demo-1", "task": "PLUMBING new", "edit": False}], done

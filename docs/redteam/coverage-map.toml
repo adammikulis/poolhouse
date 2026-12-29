@@ -565,6 +565,13 @@ tests = ["tests/test_redteam_board_client.py::test_a_notes_command_is_never_run_
 note = "a note's command runs as an argument vector the owner allow-listed, with no shell; shell syntax and off-list commands do not run, and the recorded command is the note's own"
 
 [[group]]
+match = ["route:fleet/api.py:/agent-runs", "spawn:agent_devices.py:start"]
+status = "covered"
+count = 2
+tests = ["tests/test_agent_devices.py"]
+note = "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
+
+[[group]]
 match = ["route:fleet/api.py:/jobs/*"]
 status = "covered"
 count = 1
