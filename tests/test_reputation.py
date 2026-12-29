@@ -7,11 +7,12 @@ import json
 
 import pytest
 
-from poolhouse import authority, caller, home
+from poolhouse import authority, home
 from poolhouse.reputation import cli, model
 from poolhouse.reputation.store import MAX_EVENTS, MAX_SOURCES, Ledger
 from poolhouse.sentinel import observers
 from tests import memory_keys
+from tests.kit.audit_helpers import audit_from_caller
 
 ring = memory_keys.ring
 DAY = 86400.0
@@ -204,10 +205,6 @@ COMMANDS = [["list"], ["show", "host:a.example"], ["forget", "host:a.example"],
             ["forget", "--all"], ["export"], ["stats"]]
 
 
-def audit(event: str) -> list[dict]:
-    return [r for r in caller.audit_rows() if r["event"] == event]
-
-
 @pytest.mark.parametrize("marker", ["CLAUDECODE", "POOLHOUSE_AGENT"])
 @pytest.mark.parametrize("argv", COMMANDS)
 def test_an_agents_process_is_refused_at_once_while_the_gate_is_held_back_and_nothing_changes(
@@ -222,7 +219,7 @@ def test_an_agents_process_is_refused_at_once_while_the_gate_is_held_back_and_no
     check = Ledger()
     assert check.standing("host", "a.example") is not None
     check.close()
-    refused = audit("refused")
+    refused = audit_from_caller("refused")
     assert len(refused) == 1 and refused[0]["who"].startswith(f"agent {marker}")
 
 
@@ -246,7 +243,7 @@ def test_a_process_no_agent_started_lists_shows_exports_forgets_and_deletes_all_
         assert not cleared.sealed.prev.exists()
     finally:
         cleared.close()
-    ran = audit("ran")
+    ran = audit_from_caller("ran")
     assert [r["action"] for r in ran] == ["poolhouse reputation " + c for c in
                                           ("list", "show", "export", "stats", "forget", "show", "forget")]
     assert all(r["who"].startswith("user ") for r in ran)
@@ -260,7 +257,7 @@ def test_an_agent_passes_while_the_gate_is_delegated_and_the_audit_names_it(pers
     held.close()
     monkeypatch.setenv("CLAUDECODE", "1")
     assert cli.main(["list"]) == 0 and "host:a.example" in capsys.readouterr().out
-    used = audit("authority.use")
+    used = audit_from_caller("authority.use")
     assert len(used) == 1 and used[0]["gate"] == "reputation.admin" and used[0]["who"].startswith("agent CLAUDECODE")
 
 
