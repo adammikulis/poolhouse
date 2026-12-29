@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -65,6 +66,12 @@ def overrides(base_url: str, alias: str, window: int, key_env: str, more: Sequen
     top, provider = _model(base_url, alias, window, key_env)
     given = [*top, *((f"model_providers.{PROVIDER}.{key}", value) for key, value in provider), ("features.code_mode.enabled", "false"), *more]
     return [word for key, value in given for word in ("-c", f"{key}={value}")]
+
+
+def _lead_by_shell(context: isolation.Context) -> str:
+    """What a closed Windows box's run is told in place of the `lead` tools: Codex starts no MCP server there."""
+    command = subprocess.list2cmdline(context.client_argv("workspace", "note", "--text", "your words"))
+    return f"\n\nThe `lead` tools are not available in this sandbox. Send your lead a note with `& {command}`, or `ask` in place of `note`.\n"
 
 
 def config_toml(base_url: str, alias: str, window: int, hooks: tuple[str, str, float], mcp: Sequence[str] = ()) -> str:
@@ -143,8 +150,8 @@ def _run(args: argparse.Namespace, command: Sequence[str], served: tuple[str, st
         run = opened[0]
         managed = run.session.managed_inbox
         config = config_toml(context.base_url, alias, window, (context.hook("pre"), context.hook("post"), harnessing.WAIT_S),
-                             () if managed else context.client_argv("mcp"))
-        files = {".codex-home/config.toml": config, ".codex-home/AGENTS.md": run.brief}
+                             () if managed or context.closed else context.client_argv("mcp"))
+        files = {".codex-home/config.toml": config, ".codex-home/AGENTS.md": run.brief + (_lead_by_shell(context) if context.closed and not managed else "")}
         return isolation.Rendering((binary, *FLAGS, "--cd", context.stage, *extra), files)
 
     try:

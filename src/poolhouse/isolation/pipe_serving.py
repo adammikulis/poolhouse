@@ -30,6 +30,14 @@ class PipeConnection:
     def settimeout(self, seconds: float) -> None:
         self.idle = seconds
 
+    def close(self) -> None:
+        """End the connection, a read or write another thread waits in among it."""
+        import ctypes
+        from ctypes import wintypes
+
+        ctypes.WinDLL("kernel32").CancelIoEx(wintypes.HANDLE(int(self.handle)), None)
+        self.handle.Close()
+
     def _finish(self, overlapped: object, hr: int) -> int:
         """Wait for the operation of ``overlapped``; its byte count, or `OSError` when it is not done within the bound or the server stops."""
         import win32event

@@ -627,8 +627,9 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   environment is a closed list; nothing of the person's home, keystore, other repositories, network or other processes is reachable. After each
   turn the parent applies the changes the stage holds and refuses at once only `.git`, coding tools' settings, credentials and links that
   lead out (above): it keeps the refusal as a patch, tells the launching session in the parent's own words, and the stage keeps the file as the agent made
-  it. A computer that cannot confine refuses a sandboxed launch with one sentence and starts nothing. On Windows the box does not confine the network,
-  reads, the ending of processes or one box from another, so it starts no agent for a job worker or on a guest connection, and the harness's commands are PowerShell's ([design](design-isolated-launcher.md), 5.4), and a sandboxed run is print mode only: `-- --print TEXT` for Claude Code, `-- exec TEXT` for Codex. The hook is a gate on top of the
+  it. A computer that cannot confine refuses a sandboxed launch with one sentence and starts nothing. On Windows the box of a person's own
+  launch does not confine the network, reads, the ending of processes or one box from another; a job worker's or a guest connection's is closed (an
+  AppContainer with no network but the model). On Windows the harness's commands are PowerShell's ([design](design-isolated-launcher.md), 5.4), and a sandboxed run is print mode only: `-- --print TEXT` for Claude Code, `-- exec TEXT` for Codex. The hook is a gate on top of the
   boundary, not the boundary: it denies at once what the profile's role does not run, and a command
   built to hide what it touches (an `eval` of a computed string) is `unsure` and is denied at once rather than being read.
 - A hook that cannot start (a missing interpreter) is a non-blocking error in both harnesses. The
