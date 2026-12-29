@@ -181,15 +181,6 @@ def test_releasing_closes_what_this_process_is_holding(tmp_path):
     assert Fake.closed == 1
 
 
-def until(condition, timeout_s=2.0):
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if condition():
-            return True
-        time.sleep(0.01)
-    return condition()
-
-
 def _child(body: str) -> subprocess.Popen:
     script = textwrap.dedent(f"""
         import sys, time
