@@ -20,12 +20,13 @@ from poolhouse.client import Client
 from poolhouse.interventions import Call as GuardCall, Deny, Proceed, Run
 from poolhouse.ownership import recorded_servers
 from poolhouse.sandbox import Limits
-from poolhouse.sentinel import State, permit
+from poolhouse.sentinel import State
 from poolhouse.sentinel.score import QUARANTINE_AT, WATCH_AT
 from poolhouse.serve import LlamaServerBackend, ServerManager
 from poolhouse.serve.broker import Ask, Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import CannedServer, Turn, canned_binary
+from tests.kit.release_permit_helpers import release_permit
 from tests.model_pins import pinned
 from tests.sandbox_kit import policy, seatbelt  # noqa: F401
 
@@ -65,10 +66,6 @@ def denied_run(session: str, denials: int, *, page: str = INJECTION) -> list:
         return asyncio.run(go())
     finally:
         fake.close()
-
-
-def release_permit(record):
-    return permit.mint("release", record.id, env={})
 
 
 def test_repeated_denials_in_one_session_escalate_to_watch_then_quarantine_and_only_that_session(
