@@ -63,13 +63,14 @@ def pinned(releases: dict[tuple[str, str], tools.Archive], name: str, home: Path
 
 
 def environment(env: dict[str, str], home: Path, go: Path, refused: str) -> dict[str, str]:
-    """What Go runs with: every file it writes under `home`, none of the person's Go settings, and no download when `refused`."""
+    """What Go runs with: every file it writes under `home`, none of the person's Go settings, and no download when `refused`.
+    It asks git nothing: with this HOME git refuses a checkout another account owns, and the build would end there."""
     out = {name: value for name, value in env.items() if not name.startswith(("GO", "CGO_", "TS_", "TSNET_"))}
     own = home / "home"
     own.mkdir(parents=True, exist_ok=True)
     out.update(HOME=str(own), USERPROFILE=str(own), APPDATA=str(own), XDG_CONFIG_HOME=str(own), XDG_CACHE_HOME=str(own),
                GOROOT=str(go), GOPATH=str(home / "gopath"), GOMODCACHE=str(home / "modules"), GOCACHE=str(home / "cache"),
-               GOENV="off", GOTOOLCHAIN="local", GOFLAGS="-modcacherw", GOMAXPROCS=str(JOBS),
+               GOENV="off", GOTOOLCHAIN="local", GOFLAGS="-modcacherw -buildvcs=false", GOMAXPROCS=str(JOBS),
                PATH=os.pathsep.join([str(go / "bin"), env.get("PATH", "")]))
     if refused:
         out.update(GOPROXY="off", GOSUMDB="off")

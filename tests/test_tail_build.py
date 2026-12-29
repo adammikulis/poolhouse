@@ -24,6 +24,13 @@ def test_go_runs_apart_from_the_persons_settings(tmp_path):
     assert "GOPROXY" not in got
 
 
+def test_go_asks_git_nothing_about_the_checkout_it_builds(tmp_path):
+    """Go runs with a HOME of its own, so git refuses a checkout another account owns and the build ends at "error obtaining VCS
+    status"."""
+    got = tail_build.environment({}, tmp_path, tmp_path / "go", "")
+    assert "-buildvcs=false" in got["GOFLAGS"].split()
+
+
 def test_no_module_is_fetched_when_downloads_are_off(tmp_path):
     got = tail_build.environment({}, tmp_path, tmp_path / "go", "this device's download source is LAN only")
     assert got["GOPROXY"] == got["GOSUMDB"] == "off"
