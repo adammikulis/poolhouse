@@ -191,7 +191,8 @@ def search_path(spec: Spec, grants: Sequence[Grant] = ()) -> tuple[str, ...]:
     if sys.platform == "win32":
         system = SYSTEM_ROOT
         programs = (Path(rf"{Path(system).drive}\Program Files") / each for each in WINDOWS_PROGRAMS)
-        return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *_windows_git(spec), rf"{system}\System32", system,
+        return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *_windows_git(spec), *((spec.node,) if spec.node else ()),
+                                    rf"{system}\System32", system,
                                     rf"{system}\System32\WindowsPowerShell\v1.0", str(Path(spec.python or base_python()).parent),
                                     *(str(each) for each in programs if each.is_dir()),
                                     *(str(Path(grant.subject) / "bin") for grant in grants if grant.kind == "toolchain"))))

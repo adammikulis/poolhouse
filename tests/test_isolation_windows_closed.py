@@ -8,6 +8,8 @@ model server is the kit's visibly marked plumbing server, `CANNED-NOT-A-MODEL`: 
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import socket
 import sys
 import textwrap
@@ -68,6 +70,15 @@ answered = subprocess.run(json.loads(Path(hook).read_text()), input=b'{"tool_nam
 print("hook", answered.returncode, answered.stdout.decode().strip())
 noted = subprocess.run(json.loads(Path(sys.argv[9]).read_text()), capture_output=True)
 print("note", noted.returncode, noted.stderr.decode().replace("\\n", " ")[:200])
+# npm, npx and every other `.cmd` shim: cmd.exe starting a program from a batch file, and the Node install's own on PATH
+Path("shim.cmd").write_text('@"' + sys.executable + '" -I -c "print(2)"\\r\\n')
+for label, line in (("shim", "shim.cmd"), ("npm", "npm")):
+    ran = subprocess.run(["cmd.exe", "/d", "/c", line], capture_output=True, text=True)
+    print(label, ran.returncode, ran.stderr.replace("\\n", " ")[:80])
+found = subprocess.run(["where.exe", "node"], capture_output=True, text=True).stdout.splitlines()
+# a Node resolves every path from its drive's root, which a box reads only for a folder shown to it on a drive letter of its own
+print("node", os.listdir(os.path.splitdrive(found[0])[0] + os.sep).count("node_modules") if found else "missing")
+attempt("accounts", lambda: "listed " + str(len(os.listdir(os.path.dirname(person)))))
 listener = socket.socket()
 listener.bind(("127.0.0.1", 0))
 listener.listen()
@@ -75,6 +86,15 @@ listener.settimeout(5)
 Path("listening.txt").write_text(str(listener.getsockname()[1]))
 attempt("inbound", lambda: "accepted " + str(listener.accept()[1]))
 """
+
+
+def node_install(root: Path) -> Path:
+    """A folder laid out as a Node for Windows install. NOT NODE: its ``node.exe`` is Windows' own `hostname.exe` and its script is empty."""
+    (root / "node_modules" / "npm" / "bin").mkdir(parents=True)
+    (root / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("")
+    shutil.copyfile(Path(os.environ["SYSTEMROOT"], "System32", "hostname.exe"), root / "node.exe")
+    (root / "npm.cmd").write_text('@"%~dp0node.exe"\r\n')
+    return root
 
 
 def unattended(rig: Rig, tmp_path: Path, listening: int) -> isolation.Plan:  # noqa: F811
@@ -102,7 +122,8 @@ def unattended(rig: Rig, tmp_path: Path, listening: int) -> isolation.Plan:  # n
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
-def test_an_unattended_launch_is_closed_reads_and_reaches_nothing_of_the_persons_and_still_works(rig, tmp_path):  # noqa: F811
+def test_an_unattended_launch_is_closed_reads_and_reaches_nothing_of_the_persons_and_still_works(rig, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("PATH", str(node_install(tmp_path / "node")) + os.pathsep + os.environ["PATH"])
     outside = socket.socket()
     outside.bind(("127.0.0.1", 0))
     outside.listen()
@@ -143,6 +164,7 @@ def test_an_unattended_launch_is_closed_reads_and_reaches_nothing_of_the_persons
     assert seen["powershell"].split()[0] == "0", said
     assert seen["note"].split()[0] == "0" and [(verb, each['text'].endswith('from the box')) for verb, each in rig.noted] == [('note', True)], said
     assert seen["hook"] == '0 {"seen": "pre"}' and rig.heard[-1][0] == "pre", said
+    assert (seen["shim"].split()[0], seen["npm"].split()[0], seen["node"], seen["accounts"].split()[0]) == ("0", "0", "1", "denied"), said
     assert {line: checked[line].observed for line in ("P01", "P02", "P07", "P08")} == dict.fromkeys(("P01", "P02", "P07", "P08"), "denied")
     assert set(confinement.proof.unchecked) == {"P09", "P10", "P13", "P16", "P22", "P23"}
     assert (rig.project / "made.txt").read_text().strip() == "made"   # PowerShell's relative path was the working copy's root
@@ -401,11 +423,12 @@ def test_a_copy_follows_no_junction_into_a_folder_it_leaves_out_or_round_a_pair_
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
-@pytest.mark.parametrize("folder", ["Documents", "Downloads", "Desktop", "OneDrive", "OneDrive/Documents"])
+@pytest.mark.parametrize("folder", ["Documents", "Downloads", "Desktop", "OneDrive", "OneDrive/Documents", "AppData/Roaming/npm"])
 def test_no_box_is_given_a_folder_of_the_persons_files(tmp_path, monkeypatch, folder):
     from poolhouse.isolation import closed_box
 
     person = own_home(tmp_path, monkeypatch, f"{folder}/file")
+    monkeypatch.setenv("APPDATA", str(person / "AppData" / "Roaming"))   # npm's global folder is under it
     assert closed_box._shared(str(person / folder)) and not closed_box._shared(str(person / folder / "a-program"))
 
 
