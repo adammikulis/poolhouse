@@ -242,3 +242,21 @@ def test_the_listener_follows_this_machine_s_address_and_closes_with_the_keeper(
         keeper.close()
         with pytest.raises(OSError):
             opened(port, member, host=MOVED_TO)
+
+
+def test_a_removed_device_is_told_and_closes_the_listener(two_nodes, tmp_path, monkeypatch):  # noqa: F811
+    with door_of(two_nodes, tmp_path, monkeypatch, 1) as (door, open_it, port, member):
+        keeper = Keeper(two_nodes.b.state, lambda: two_nodes.idb, open_it, door.close)
+        assert keeper.check() is True
+        assert at_home(port, member) == 401
+        removed = two_nodes.fingerprint(two_nodes.b)
+        two_nodes.a.person.remove_member(two_nodes.a, removed)   # the admin key signs the removal
+
+        def told():   # nothing here asks either node to sync
+            return any(row["fingerprint"] == removed and row["status"] == "revoked" for row in two_nodes.b.call("pool_status")["members"])
+
+        assert until(told), "the removed device still counts itself a member"
+        with pytest.raises(OSError):
+            at_home(port, member)
+        assert keeper.check() is False
+        assert door.server is None

@@ -124,6 +124,84 @@ fn three_nodes_converge_on_the_same_members_and_a_removal_reaches_the_third_thro
     assert!(PeerClient::connect(&c.net.me, a.addr(), Some(&a.fp())).and_then(|mut l| l.call(&json!({"op": "boards"}))).is_err());
 }
 
+/// Whether ``dev`` comes to list itself as removed within ten seconds, with nobody asking it to sync.
+fn hears_it_is_out(dev: &Dev) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        if dev.member(&dev.fp()).is_some_and(|m| m["status"] == "revoked") {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn a_removed_device_is_told_of_its_removal_by_the_device_that_holds_it() {
+    let (a, _, c) = pool_of_three();
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    assert!(hears_it_is_out(&c), "c is never synced with again, so it would count itself a member for good");
+}
+
+#[test]
+fn a_removed_device_that_could_not_be_dialed_is_told_over_the_connection_it_keeps() {
+    let (a, _, c) = pool_of_three();
+    let kept = c.net.attach(&a.fp(), a.addr());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !a.node.lock().unwrap().facts.peers.get(&c.fp()).is_some_and(|f| f.channel) {
+        assert!(std::time::Instant::now() < until, "c keeps no connection to a ({})", kept.is_some());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    lose_the_address(&a, &c);
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    assert!(hears_it_is_out(&c), "a device behind NAT is reached over its own connection or not at all");
+}
+
+#[test]
+fn a_removed_device_that_was_away_is_told_by_a_later_sync() {
+    let (a, _, c) = pool_of_three();
+    let (gone, a_token, c_token) = (c.fp(), a.token.clone(), c.token.clone());
+    // both restart, so that no connection is left between them, and c stays off while a removes it
+    let a_dir = a.stop();
+    let c_dir = c.stop();
+    let a = run_again(a_dir, a_token);
+    a.node.lock().unwrap().set_signer(person(ANN, "ann"));
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": gone}));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let c = run_again(c_dir, c_token);
+    assert_eq!(c.member(&gone).unwrap()["status"], "active", "it has heard nothing yet");
+    a.node.lock().unwrap().facts.set_addr(&gone, &c.addr().to_string()).unwrap();
+    sync(&a);
+    assert!(hears_it_is_out(&c), "a sync asked for tries every removed device that has not heard");
+}
+
+#[test]
+fn a_removed_device_that_moved_is_told_while_a_dial_to_its_old_address_is_still_out() {
+    let (a, _, c) = pool_of_three();
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();   // it takes the connection and never answers
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &silent.local_addr().unwrap().to_string()).unwrap();
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
+    sync(&a);
+    assert!(hears_it_is_out(&c), "the dial still out to where it was keeps the device from being told where it is");
+}
+
+#[test]
+fn a_removed_device_is_not_dialed_for_ever() {
+    let (a, _, c) = pool_of_three();
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
+    let long_ago = wall_ms() - 31 * 24 * 3_600_000;
+    let mut act = a.node.lock().unwrap().members.gov().unwrap().new_act("remove", json!({"fingerprint": c.fp()}), long_ago).unwrap();
+    sign(&mut act, ANN);
+    a.node.lock().unwrap().gov_ingest_many(vec![act], false).unwrap();
+    assert_eq!(a.member(&c.fp()).unwrap()["status"], "revoked");
+    a.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
+    sync(&a);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(c.member(&c.fp()).unwrap()["status"], "active", "a removal a month old is no longer carried to the device");
+}
+
 #[test]
 fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     let (a, b, _) = pool_of_three();

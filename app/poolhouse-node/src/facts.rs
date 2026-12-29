@@ -27,6 +27,8 @@ pub struct PeerFacts {
     pub retry_at_ms: u64,
     /// True while this peer keeps a connection open to us for requests to go down (it cannot be dialed).
     pub channel: bool,
+    /// True once this device, removed from the pool, has been handed its removal.
+    pub told_removed: bool,
     /// How the peer said it is attached to the network (`netif::network`): `wsl-nat`, `wsl-mirrored` or empty.
     pub network: String,
 }
