@@ -502,7 +502,7 @@ counts what was held back), 10 search results.
   inside the current directory (no `..`, no symlink on the way, never overwriting, mode 0600). `attach` refuses links,
   folders and the workspace's own state.
 - No code path imports, executes or interprets a file; nothing in a file changes a role, rule or subscription.
-- Deleting needs the grant `file_delete` (an agent asks for it with `approval request`; policy decides at once): the node overwrites and removes the bytes on this device; the
+- Deleting waits for the phone only when the person chose `file_delete` there (docs/node.md, "Actions that wait for a phone"): the node overwrites and removes the bytes on this device; the
   messages stay and read as gone.
 
 ## Which model is it

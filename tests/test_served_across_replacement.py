@@ -107,3 +107,22 @@ def test_the_served_model_is_still_up_and_held_by_the_daemon_that_replaced_its_o
         assert broker.reap() == [] and procscan.alive(pid), "a broker that waits no idle time does not stop a held server"
         assert [one.port for one in Serving(root / "serving.json").live(force=True)] == [served]
     assert until(lambda: not procscan.alive(pid), seconds=30.0, poll_interval=0.05), "and the model still ends with the app that serves it"
+
+
+def test_stopping_a_server_taken_back_from_the_replaced_daemon_ends_it(tmp_path, monkeypatch):
+    """The successor only takes the server up, but it is its to stop: it is not borrowed."""
+    root = a_machine(tmp_path)
+    monkeypatch.setenv("POOLHOUSE_MODEL_PATHS", str(root / "models"))
+    with booted_daemon(root) as old:
+        served = serve(old.port, root)
+        pid = recorded_servers(lease_file())[served]["pid"]
+        request_replacement(root, old.port, already_running(old.port), "next", restart="preserve")
+        assert old.process.wait(timeout=60) == 0
+    successor = Hosting(root, Serving(root / "serving.json"))
+    try:
+        successor.take_back()
+        assert list(successor.leases) == [served] and procscan.alive(pid)
+        successor.stop(served)
+        assert until(lambda: not procscan.alive(pid), seconds=30.0, poll_interval=0.05), "the server the app stopped is still up"
+    finally:
+        kill_process_tree(pid)

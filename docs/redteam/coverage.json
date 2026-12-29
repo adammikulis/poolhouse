@@ -2892,9 +2892,9 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
-   "id": "egress:serve/reclaim.py:busy_now",
+   "id": "egress:serve/reclaim.py:_slot_states",
    "kind": "egress",
-   "source": "serve/reclaim.py:busy_now",
+   "source": "serve/reclaim.py:_slot_states",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",

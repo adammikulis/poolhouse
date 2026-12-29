@@ -3,8 +3,8 @@
     python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
     python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``quiet``, ``home``, ``models``, ``join``, ``devices``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
-``tailscale``, ``crashes``. With none named: on the emulator install, quiet, home, models, join, devices, boot, swipe, off, tailscale, crashes;
+Steps: ``install``, ``quiet``, ``home``, ``models``, ``join``, ``devices``, ``approvals``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
+``tailscale``, ``crashes``. With none named: on the emulator install, quiet, home, models, join, devices, approvals, boot, swipe, off, tailscale, crashes;
 on a phone install, home, models, crashes. A step that needs the node's screens turns the node on first, on a phone only by asking its person to.
 ``quiet`` is the emulator's alone: it puts the app in no pool, opens it and holds that nothing of the node runs or listens
 until Turn on is pressed.
@@ -13,6 +13,9 @@ with the camera and joins, and each side must list the other, the computer reach
 ``devices`` follows ``join``: the computer shares a project with the phone and runs a plumbing-only job on it (no model), which the
 phone's Jobs page reads, steers and stops; a phone that joined is not offered the founder's Tailscale setup. ``tailscale`` founds a pool on
 the phone and opens that setup (nothing is typed or sent). Both are the emulator's alone.
+``approvals`` follows ``devices`` on the emulator alone: it gives the emulator a screen lock, chooses on the phone that a link between two
+projects of the computer waits, and holds that the computer refuses it until the phone, unlocked, approves: after the notification, one
+request is denied and one approved.
 ``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
 swipe the app away from recents and turn the phone's node off, and hold that the node runs, or does not, as it should; ``boot`` and
 ``off`` found a pool on it first, and ``boot`` also force stops the app and holds that opening it is enough to run the node again. What the emulator cannot show is the table in app/android/README.md, which this
@@ -55,6 +58,8 @@ from xml.etree import ElementTree
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PACKAGE = "app.poolhouse.phone"
+#: The screen lock the check gives its own emulator while it approves requests; never set on a person's phone.
+PIN = "2580"
 #: The process of the phone's node (`NodeService`), apart from the app's screens, and the port it listens on for its pool.
 NODE_PROCESS = f"{PACKAGE}:node"
 NODE_PORT = 7447
@@ -85,9 +90,9 @@ BARS = ("Agent runs", "Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "
 CLEAR = (0.1, 0.87)
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with its node on.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "This phone as a node"), ("Studio", ""), ("Settings", ""))
-STEPS = ("install", "quiet", "home", "models", "join", "devices", "download", "chat", "boot", "swipe", "off", "tailscale", "crashes")
+STEPS = ("install", "quiet", "home", "models", "join", "devices", "approvals", "download", "chat", "boot", "swipe", "off", "tailscale", "crashes")
 PHONE_STEPS = ("install", "home", "models", "crashes")
-EMULATOR_STEPS = ("install", "quiet", "home", "models", "join", "devices", "boot", "swipe", "off", "tailscale", "crashes")
+EMULATOR_STEPS = ("install", "quiet", "home", "models", "join", "devices", "approvals", "boot", "swipe", "off", "tailscale", "crashes")
 #: Seconds a restarted emulator has to finish starting.
 BOOT_PATIENCE = 420
 #: CPU permits held while the emulator runs: as many as it is given processors.
@@ -319,6 +324,25 @@ class OwnEmulator(Phone):
         """Stops the app and removes its node's membership and switch: a phone in no pool again, with the models it had."""
         self.force_stop()
         self._shell(f"run-as {PACKAGE} rm -rf files/home/.poolhouse/node files/home/.poolhouse/node-off")
+
+    def lock(self, pin: str) -> None:
+        """A screen lock on this emulator, which the app's approval key needs, and its notifications allowed."""
+        self._shell(f"locksettings set-pin {pin}")
+        self._shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS")
+
+    def unlock_lock(self, pin: str) -> None:
+        self._shell(f"locksettings clear --old {pin}")
+
+    def prompted(self) -> bool:
+        """Whether Android's own unlock prompt is over the app."""
+        return "BiometricPrompt" in self._window().partition("mCurrentFocus")[2].partition("\n")[0]
+
+    def enter(self, pin: str) -> None:
+        self._shell(f"input text {pin}")
+        self._shell("input keyevent KEYCODE_ENTER")
+
+    def notifications(self) -> str:
+        return self._shell("dumpsys notification --noredact")
 
     def size(self) -> tuple[int, int]:
         width, height = (int(side) for side in re.findall(r"(\d+)x(\d+)", self._shell("wm size"))[-1])
@@ -627,6 +651,62 @@ class Check:
         self.see("cannot be steered", patience=60)
         self.picture("21-stopped")
 
+    def unlock(self, name: str) -> None:
+        """Answer Android's unlock prompt with this emulator's own PIN, photographed first."""
+        self.until("Android's unlock prompt", self.mine().prompted, patience=60)
+        self.pause(2)
+        self.own.snapshot(self.out / f"{name}.png")
+        self.report(f"Android asked to unlock the phone ({name}.png)")
+        self.mine().enter(PIN)
+        self.until("the prompt to close", lambda: not self.mine().prompted(), patience=30)
+
+    def approvals(self) -> None:
+        """An action chosen on the phone waits on the computer until the phone, unlocked, approves it: the notification, a deny and an
+        approval."""
+        if not self.own or not self.computer:
+            raise Failed("This needs the computer made beside the emulator.")
+        computer = self.computer
+        if "devices" not in self.passed:
+            self.devices()
+        computer.agent()
+        self.mine().lock(PIN)
+        try:
+            self.start()
+            self.tab("Pool")
+            self.see("Approvals", patience=90)
+            self.press("Remove a link between projects")
+            self.press("Let another project write into one of its projects")
+            self.press("Save what waits")
+            self.unlock("23-choose-unlock")
+            self.until("the computer to hold the choice", lambda: "link_write" in computer.waits(), patience=90)
+            self.report(f"the phone chose what waits; the computer holds {computer.waits()}")
+            self.picture("24-chosen")
+            if "waits for the person's approval" not in (told := computer.link()):
+                raise Failed(f"The chosen action did not wait: {told or 'it was done'}")
+            self.report("the agent's link is refused until the phone approves it")
+            self.tab("Chat")
+            self.answer(computer, "Deny", "denied", "25-deny")
+            if not computer.link():
+                raise Failed("A denied action was done.")
+            self.answer(computer, "Approve", "approved", "26-approve")
+            if told := computer.link():
+                raise Failed(f"The approved action was still refused: {told}")
+            self.report("denied: not done; approved with the phone unlocked: the agent's link was made")
+        finally:
+            self.mine().unlock_lock(PIN)
+
+    def answer(self, computer: object, word: str, state: str, name: str) -> None:
+        made = computer.ask()
+        if made.state != "pending":
+            raise Failed(f"The request was {made.state} without the phone.")
+        self.until("the phone's notification", lambda: "is waiting for you" in self.mine().notifications(), patience=120)
+        self.report("the phone posted a notification for the request")
+        self.press(f"{word} {made.code}" if word == "Approve" and made.code else word)
+        self.unlock(f"{name}-unlock")
+        self.until(f"the request to be {state}", lambda: computer.request(made.id) == state, patience=90)
+        self.report(f"the computer's request is {state} by the phone")
+        self.picture(name)
+
     def tailscale(self) -> None:
         """The founder's Tailscale setup opens on a pool the phone founded; nothing is typed or sent."""
         self.mine().forget_pool()
@@ -873,7 +953,7 @@ def on_emulator(args: argparse.Namespace, steps: list[str]) -> bool:
         home = build.folder_for(args.home, env)
         sdk = emulator.provide(home, env, provision.download_refusal)
         apk = ours(args.apk, sdk)
-        joining = functools.partial(pool_computer.pooled, args.out) if "join" in steps else contextlib.nullcontext
+        joining = functools.partial(pool_computer.pooled, args.out) if {"join", "devices", "approvals"} & set(steps) else contextlib.nullcontext
         with testslots.lease(PERMITS, 1, label="Android emulator check"), joining() as computer:
             camera = args.out / "camera.png" if computer else None
             if computer:

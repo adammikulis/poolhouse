@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Looper
 import android.util.Base64
 import android.webkit.WebView
+import app.poolhouse.core.Signed
 import app.poolhouse.core.readQr
 import app.poolhouse.llm.android.DownloadService
 import app.poolhouse.llm.android.LocalModels
@@ -34,6 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -53,6 +56,21 @@ class FrameArgs {
 @InvokeArg
 class IdArgs {
     var id: String = ""
+}
+
+@InvokeArg
+class ChoicesArgs {
+    lateinit var node: String
+    lateinit var computer: String
+    var actions: List<String> = emptyList()
+}
+
+@InvokeArg
+class DecisionArgs {
+    lateinit var challenge: String
+    lateinit var decision: String
+    lateinit var computer: String
+    lateinit var node: String
 }
 
 @InvokeArg
@@ -157,6 +175,65 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             val text = readQr(Base64.decode(args.data, Base64.DEFAULT), args.width, args.height)
             JSObject().apply { text?.let { put("text", it) } }
         }
+    }
+
+    /** The fingerprint of this phone's approval key, empty before the first choice made one. */
+    @Command
+    fun approvalKey(invoke: Invoke) {
+        if (!allowed(invoke)) return
+        invoke.resolve(JSObject().put("key", ApprovalKey.public()?.let { ApprovalKey.fingerprint(it) } ?: ""))
+    }
+
+    /** Sign which actions of a computer wait for this phone, once the person unlocks the prompt that lists them. */
+    @Command
+    fun signChoices(invoke: Invoke) {
+        if (!allowed(invoke)) return
+        val args = invoke.parseArgs(ChoicesArgs::class.java)
+        signed(invoke) {
+            val public = ApprovalKey.made(activity)
+            val at = System.currentTimeMillis()
+            val actions = args.actions.sorted()
+            val listed = if (actions.isEmpty()) "nothing" else actions.joinToString(", ")
+            val result = JSObject().put("public", public).put("at_ms", at).put("actions", JSArray().apply { actions.forEach { put(it) } })
+            Triple("Ask me before ${args.computer} does: $listed", Signed.waits(args.node, ApprovalKey.fingerprint(public), actions, at), result)
+        }
+    }
+
+    /** Sign the answer to a computer's request, once the person unlocks the prompt that shows the request's own text. */
+    @Command
+    fun signDecision(invoke: Invoke) {
+        if (!allowed(invoke)) return
+        val args = invoke.parseArgs(DecisionArgs::class.java)
+        if (args.decision !in setOf("approve", "approve_repeat", "deny")) return invoke.reject("A decision is approve or deny.")
+        signed(invoke) {
+            val public = checkNotNull(ApprovalKey.public()) { "This phone has no approval key: choose what waits first." }
+            val key = ApprovalKey.fingerprint(public)
+            val challenge = plain(JSONObject(args.challenge)) as Map<*, *>
+            @Suppress("UNCHECKED_CAST")
+            val bytes = Signed.decision(challenge as Map<String, Any?>, args.decision, key, args.node)
+            val word = if (args.decision == "deny") "Deny" else "Approve"
+            Triple("$word on ${args.computer}:\n${challenge["text"]}", bytes, JSObject().put("signer", key))
+        }
+    }
+
+    /** Run `prepare` (what the prompt says, the bytes to sign and the answer to add the signature to) and sign. */
+    private fun signed(invoke: Invoke, prepare: () -> Triple<String, ByteArray, JSObject>) {
+        try {
+            val (text, bytes, result) = prepare()
+            ApprovalKey.sign(activity, "Poolhouse", text, bytes) { sig, why ->
+                if (sig == null) invoke.reject(why) else invoke.resolve(result.put("sig", sig))
+            }
+        } catch (error: Exception) {
+            invoke.reject(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    /** A parsed JSON value as plain maps, lists and scalars, which `Signed` writes back in the node's form. */
+    private fun plain(value: Any?): Any? = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
+        is JSONArray -> List(value.length()) { plain(value.get(it)) }
+        JSONObject.NULL -> null
+        else -> value
     }
 
     @Command

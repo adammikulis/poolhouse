@@ -1,0 +1,108 @@
+<!-- phone-approvals: on a phone, which actions of each computer wait for this phone, and the requests that wait now. The computer's node
+     checks the signature of this phone's key on every choice and answer (`poolhouse_node::approvals::waits`); the phone signs only after
+     the person unlocks Android's prompt. Only the phone build carries it (app/android/build.py). -->
+<script>
+(function () {
+  if (location.hostname !== "tauri.localhost" || !window.__TAURI__) return;
+  const ask = (command, args = {}) => window.__TAURI__.core.invoke(`plugin:poolhouse-phone|${command}`, args)
+    .catch((error) => Promise.reject(error?.message ?? error));
+  const node = (tag, attrs = {}, ...kids) => window.fleetModel.el(tag, attrs, ...kids.filter((kid) => kid !== null));
+  const WORDS = {file_delete:"Delete a shared file", link_read:"Let another project read one of its projects",
+    link_write:"Let another project write into one of its projects", link_remove:"Remove a link between projects",
+    board_share:"Share a project with another device", pool_leave:"Leave the pool"};
+  const section = Object.assign(document.createElement("section"), {className:"card phone-part", ariaLabel:"Approvals"});
+  // What the person ticked and was last told stay across redraws.
+  const ticked = new Map();
+  let computers = [], route = "", drawn = "", timer = null, said = "";
+
+  async function load() {
+    const W = window.workspaceModel;
+    const devices = (await W.api("/ui/agent-devices")).devices || [];
+    const mine = (await ask("approval_key")).key;
+    computers = [];
+    for (const device of devices) {
+      try {
+        const told = await W.post(`/ui/agent-devices/${device.device}`, {op:"approvals"});
+        // The pool's own row goes last: what a computer says of itself cannot name another one to sign for or send to.
+        computers.push({...told, ...device, mine, error:""});
+      } catch (error) { computers.push({...device, error:String(error.message ?? error)}); }
+    }
+  }
+
+  const send = (computer, body) => window.workspaceModel.post(`/ui/agent-devices/${computer.device}`, body);
+
+  function choices(computer) {
+    const other = computer.approver && computer.approver.key !== computer.mine;
+    if (other) return node("p", {class:"hint"}, "Another phone approves for this computer.");
+    const boxes = computer.waitable.map((action) => {
+      const box = node("input", {type:"checkbox", value:action});
+      box.checked = (ticked.get(computer.device) ?? computer.actions).includes(action);
+      box.onchange = () => {
+        const now = new Set(ticked.get(computer.device) ?? computer.actions);
+        now[box.checked ? "add" : "delete"](action);
+        ticked.set(computer.device, [...now]);
+      };
+      return node("label", {class:"row"}, box, " " + (WORDS[action] || action));
+    });
+    const save = node("button", {type:"button", class:"small", onclick:() => act(async () => {
+      const actions = [...(ticked.get(computer.device) ?? computer.actions)];
+      const signed = await ask("sign_choices", {node:computer.device, computer:computer.name, actions});
+      await send(computer, {op:"choose", ...signed});
+      ticked.delete(computer.device);
+    })}, "Save what waits");
+    return node("fieldset", {}, node("legend", {}, "Ask me on this phone before it does these"), ...boxes, save);
+  }
+
+  function request(computer, each) {
+    const answer = (text, decision, pick) => node("button", {type:"button", class:"small", onclick:() => act(async () => {
+      const signed = await ask("sign_decision", {challenge:JSON.stringify(each.challenge), decision, computer:computer.name, node:computer.device});
+      await send(computer, {op:"decide", id:each.id, decision, pick, ...signed});
+    })}, text);
+    const approve = each.repeat > 0 ? "approve_repeat" : "approve";
+    return node("article", {class:"card"}, node("h3", {}, each.title), node("pre", {style:"white-space:pre-wrap"}, each.text),
+      each.pick.length ? node("p", {class:"hint"}, "Approve by choosing the number the agent shows.") : null,
+      ...(each.pick.length ? each.pick.map((number) => answer(`Approve ${number}`, approve, number)) : [answer("Approve", approve, "")]),
+      answer("Deny", "deny", ""));
+  }
+
+  async function act(work) {
+    said = "";
+    try { await work(); } catch (error) { said = String(error.message ?? error); console.warn("approvals", said); }
+    drawn = "";
+    await refresh();
+  }
+
+  function draw() {
+    const waiting = computers.some((c) => c.approvals?.length);
+    const shown = route === "pool" || waiting;
+    const workspace = document.getElementById("workspace");
+    if (!shown || !workspace) return section.remove();
+    // Redrawn only when what the computers say changed, so a box the person ticked is not cleared under their finger.
+    const state = JSON.stringify([route, computers.map((c) => [c.device, c.name, c.error, c.actions, c.approver?.key, c.mine, (c.approvals || []).map((a) => a.id)])]);
+    if (state !== drawn) {
+      drawn = state;
+      const note = node("p", {class:"err", role:"status", hidden:!said}, said);
+      section.replaceChildren(...[node("h2", {}, "Approvals"), note,
+        node("p", {class:"hint"}, "Nothing waits for you unless you choose it. A request you do not answer does not happen."),
+        ...computers.map((c) => node("div", {}, node("h3", {}, c.name),
+          c.error ? node("p", {class:"hint"}, c.error) : null,
+          ...(c.error ? [] : [...c.approvals.map((each) => request(c, each)), route === "pool" ? choices(c) : null]))),
+        computers.length ? null : node("p", {class:"hint"}, "Join a computer's pool, and share a project with this phone on that computer.")].filter((kid) => kid !== null));
+    }
+    if (section.parentNode !== workspace) workspace.prepend(section);
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      if (!document.hidden && (await ask("node_state")).on) await load();
+    } catch (error) { console.warn("approvals", error); }
+    draw();
+    timer = setTimeout(refresh, 5000);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    window.fleetModel.onRoute((to) => { route = to; drawn = ""; draw(); refresh(); });
+  });
+})();
+</script>

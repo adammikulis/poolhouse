@@ -1,7 +1,8 @@
 """The `approval` command of `poolhouse-workspace`: ask for grants, and have the decision at once.
 
 `request` is decided by policy before it returns (`poolhouse.board.autoapprove`): this device's key signs what the caller may have, and the rest is
-refused with the reason, before any request exists. There is nothing to wait for, read back or cancel.
+refused with the reason, before any request exists. Only an action the person chose to approve on their phone comes back pending; `status ID`
+reads what became of it.
 """
 
 from __future__ import annotations
@@ -18,10 +19,10 @@ from poolhouse.workspace import board_cli
 
 __all__ = ["COMMAND", "OPTIONS"]
 
-VERBS = ("request",)
+VERBS = ("request", "status")
 OPTIONS = [
-    flag("verb", choices=VERBS, help="request ACTION[:RESOURCE]..."),
-    flag("items", nargs="*", help="the asks: ACTION or ACTION:RESOURCE"),
+    flag("verb", choices=VERBS, help="request ACTION[:RESOURCE]..., or status ID"),
+    flag("items", nargs="*", help="the asks: ACTION or ACTION:RESOURCE; for status, the request's id"),
     flag("--for", dest="lasts", default="1h", metavar="TIME", help="how long each grant lasts once approved: 90m, 12h, 30d (default 1h)"),
     flag("--uses", type=int, default=0, help="how often each may be used (default: as often as it is needed)"),
     flag("--review", action="store_true", help="each use needs an independent review behind it"),
@@ -42,8 +43,14 @@ def _shown(a: Approval) -> dict[str, Any]:
 
 
 def command(args: argparse.Namespace) -> int:
-    """The `approval request` command."""
-    made = autoapprove.request(board_cli.connect(args), _asks(args), note=args.note, job=args.job, expect_policy=args.expect_policy)
+    """The `approval` command: 0 once approved, 3 while pending or when refused."""
+    session = board_cli.connect(args)
+    if args.verb == "status":
+        if len(args.items) != 1:
+            raise ValueError("name one request: approval status ID")
+        made = Approval.of(session.call("approval_status", id=args.items[0]))
+    else:
+        made = autoapprove.request(session, _asks(args), note=args.note, job=args.job, expect_policy=args.expect_policy)
     if args.json:
         say(json.dumps(_shown(made)))
     else:

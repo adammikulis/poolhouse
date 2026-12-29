@@ -48,13 +48,16 @@ def test_a_request_reads_back_in_words_from_the_bytes_that_are_signed_and_every_
     assert grants.describe(file["approve_repeat_bytes"].encode()).startswith("APPROVE AGAIN (it was declined before) the request")
 
 
-def test_every_state_a_request_ends_in_has_one_sentence_an_agent_can_pass_on_and_none_is_waiting():
+def test_every_state_of_a_request_has_one_sentence_an_agent_can_pass_on_and_only_a_chosen_action_waits():
     said = {s: Approval("ap-0123456789abcdef", s, "text", "title", "routine", (), "the node said why").message() for s in approval.SAYS}
-    assert set(said) == {"approved", "denied", "expired", "cancelled", "failed"}, "no state is a request that waits"
+    assert set(said) == {"approved", "denied", "expired", "cancelled", "failed", "pending"}
+    waiting = Approval("ap-0123456789abcdef", "pending", "text", "title", "routine", (), "", "37").message()
+    assert "37" in waiting and "approval status ap-0123456789abcdef" in waiting, "the person is given the number, the agent how to read the answer"
     assert len(set(said.values())) == len(said) and all(m.endswith((".", "the node said why")) for m in said.values())
     assert said["expired"] == "The request ended before it was answered; ask again if it is still needed."
     assert said["failed"] == "It was approved, but it could not be carried out: the node said why"
-    assert "phone" not in " ".join(said.values()).lower() and "you" not in " ".join(said.values()).lower().split(), "no sentence is for a person who is not there"
+    over = " ".join(v for s, v in said.items() if s != "pending").lower()
+    assert "phone" not in over and "you" not in over.split(), "no sentence of an ended request is for a person who is not there"
     assert not hasattr(Approval, "wait") and not hasattr(Approval, "cancel"), "a decided request has nothing to wait for or withdraw"
 
 

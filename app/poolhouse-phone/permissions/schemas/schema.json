@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the approval_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-approval-key",
+          "markdownDescription": "Enables the approval_key command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the approval_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-approval-key",
+          "markdownDescription": "Denies the approval_key command without any pre-configured scope."
+        },
+        {
           "description": "Enables the chat command without any pre-configured scope.",
           "type": "string",
           "const": "allow-chat",
@@ -379,6 +391,30 @@
           "markdownDescription": "Denies the set_node command without any pre-configured scope."
         },
         {
+          "description": "Enables the sign_choices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sign-choices",
+          "markdownDescription": "Enables the sign_choices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_choices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sign-choices",
+          "markdownDescription": "Denies the sign_choices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sign_decision command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sign-decision",
+          "markdownDescription": "Enables the sign_decision command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_decision command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sign-decision",
+          "markdownDescription": "Denies the sign_decision command without any pre-configured scope."
+        },
+        {
           "description": "Enables the stop_chat command without any pre-configured scope.",
           "type": "string",
           "const": "allow-stop-chat",
@@ -415,10 +451,10 @@
           "markdownDescription": "Denies the use_model command without any pre-configured scope."
         },
         {
-          "description": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`",
+          "description": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`\n- `allow-approval-key`\n- `allow-sign-choices`\n- `allow-sign-decision`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`"
+          "markdownDescription": "What the phone's own page may ask: its node, the camera's frames and the model on the phone.\n#### This default permission set includes:\n\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`\n- `allow-approval-key`\n- `allow-sign-choices`\n- `allow-sign-decision`"
         }
       ]
     }

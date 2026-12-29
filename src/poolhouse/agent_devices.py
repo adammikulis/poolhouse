@@ -1,4 +1,5 @@
-"""A person's view of the agent runs on their other pool devices, over the daemons the pool's members already reach each other by.
+"""A person's view of the agent runs on their other pool devices, over the daemons the pool's members already reach each other by. The same
+questions carry the actions that wait for a phone: what waits (`approvals`), which actions wait (`choose`) and an answer (`decide`).
 
 The device that runs the agents (`answer`, ``POST /agent-runs``) answers only when, at every request: it arrived over the pool's mutual TLS from
 an active member; it carries a key whose digest a **person's session** of a device wrote on the device board, naming the asking device (only the
@@ -36,6 +37,8 @@ MOST = 4000
 """The characters of one message or task, which is what the record keeps of a text."""
 ENDED = "This run has ended and cannot be steered."
 REFUSED = "this device's agent runs are shown to a person on a device that was given the project"
+APPROVALS = ("approvals", "choose", "decide")
+"""The questions a phone asks a computer about the requests that wait for it."""
 SYNC_S = 10.0
 """How long a key that is not on this device's board yet is waited for."""
 _PUBLISHED: dict[str, str] = {}
@@ -168,6 +171,10 @@ def _asker(client: Client, device: str, key: object) -> dict[str, Any]:
 
 def _asked(client: Client, asked: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
     boards, op, name = set(row["given"]) - {place.DEVICE}, asked.get("op"), str(asked.get("name") or "")
+    if op in APPROVALS:
+        if not boards:   # a phone answers for a computer that gave it a project
+            raise Refused(403, REFUSED)
+        return _approvals(client, asked, row)
     if op == "list":
         given = [{"board": each["board"], "name": each["name"]} for each in projects(client) if each["board"] in boards]
         return {"runs": listing(boards), "projects": given}
@@ -183,6 +190,25 @@ def _asked(client: Client, asked: dict[str, Any], row: dict[str, Any]) -> dict[s
     if op == "stop":
         return stop(name, f"a person on {row.get('name')}")
     raise Refused(400, "no such question")
+
+
+def _approvals(client: Client, asked: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """What waits for the asking phone on this computer, its choices and its decisions (`poolhouse_node::approvals::waits`). The node checks
+    the phone's signature on everything that changes; the person's session only carries it."""
+    op, session = asked["op"], person.on(client, place.DEVICE)
+    try:
+        if op == "choose":
+            session.call("approval_waits_set", device=row["fingerprint"], public=asked.get("public"), actions=asked.get("actions"),
+                         at_ms=asked.get("at_ms"), sig=asked.get("sig"))
+        elif op == "decide":
+            named = {name: str(asked[name]) for name in ("id", "decision", "sig", "pick") if asked.get(name)}
+            session.call("approval_decide", **named, key=str(asked.get("signer") or ""))   # `key` is the asking app's own
+        waits = session.call("approval_waits")
+        phones = bool(waits["approver"]) and waits["approver"]["device"] == row["fingerprint"]
+        pending = session.call("approval_pending")["approvals"] if phones else []
+    except NodeError as why:
+        raise Refused(409, str(why)) from None
+    return {**waits, "approvals": pending}
 
 
 def answer(handler: Any, body: bytes) -> bool:

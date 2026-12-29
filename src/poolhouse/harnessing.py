@@ -86,6 +86,7 @@ __all__ = [
     "PARENT",
     "PREFERRED_MODEL",
     "PREFERRED_WINDOW",
+    "PROMPT_WINDOW",
     "WAIT_S",
     "Session",
     "SessionFiles",
@@ -106,6 +107,7 @@ __all__ = [
     "session_files",
     "stance",
     "takes_up",
+    "widest_up",
     "window_of",
 ]
 
@@ -261,6 +263,13 @@ def admitted(found: str, ctx: int, say: Callable[[str], None], *, plan: Callable
     return False
 
 
+MIN_WINDOW = 65_536
+"""Tokens a slot must hold for a coding session to take a server already up: the harness's own prompt and tool list are tens of thousands."""
+PROMPT_WINDOW = 32_768
+"""Tokens a slot must hold for one short task to a server that is up anyway (`poolhouse job start --served`): the agent's prompt and tool
+list, with no room kept for a coding session's work."""
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Want:
     """How a session wants its model served."""
@@ -275,11 +284,9 @@ class Want:
     engine: str = ""
     """Another engine than llama.cpp to serve with (`poolhouse.serve.engines`)."""
     adopt_only: bool = False
-    """Take a server already up as it stands and never start, grow or replace one (a backlog job's agent)."""
-
-
-MIN_WINDOW = 65_536
-"""Tokens a slot must hold for a coding session to take a server already up: the harness's own prompt and tool list are tens of thousands."""
+    """Take a server already up as it stands and never start, grow or replace one, and stop it for nobody (a job's agent)."""
+    min_window: int = MIN_WINDOW
+    """Tokens a slot of a server already up must hold to be taken."""
 
 
 def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], None]) -> Config | None:
@@ -301,8 +308,8 @@ def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], N
             declined.append(f"{up} is still loading or does not report its settings; leasing its own")
             continue
         each, held = int(params.n_ctx), max(1, int(params.total_slots or 1))
-        if each < MIN_WINDOW:
-            why = f"holds {each:,} tokens a slot, under the {MIN_WINDOW:,} a coding session needs"
+        if each < want.min_window:
+            why = f"holds {each:,} tokens a slot, under the {want.min_window:,} a coding session needs"
         elif asked > each:
             why = f"holds {each:,} tokens a slot and {asked:,} were asked for"
         elif held < want.slots:
@@ -329,6 +336,18 @@ def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], N
     for line in declined:
         say(line)
     return None
+
+
+def widest_up(floor: int) -> tuple[int, str] | None:
+    """``(port, model)`` of the chat server up on this machine whose slot holds the most tokens, at least ``floor``; None for none. A
+    server kept for one guest (private) or serving embeddings is no one's to take."""
+    best, window = None, 0
+    for port, entry in recorded_servers().items():
+        each = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
+        if entry.get("embedding") or entry.get("private") or each < max(window + 1, floor) or not admission.live(entry):
+            continue
+        best, window = (port, str(entry.get("model") or "")), each
+    return best
 
 
 def takes_up(model: str) -> bool:
@@ -468,7 +487,7 @@ def serving(model: str, want: Want, say: Callable[[str], None], by: str) -> Iter
             leasing("this model's template refuses a system message after the first; serving "
                     f"with one that renders it instead ({patched.name})")
     with served(config, say=say, timeout=900.0, cache_reuse=256, warmup=False, escalate=True,
-                chat_template_file=patched, roam=not taking, keep=want.keep, adopt_only=want.adopt_only,
+                chat_template_file=patched, roam=not taking, keep=want.keep, adopt_only=want.adopt_only, borrow=want.adopt_only,
                 reason=f"{by} session on {Path(found).name}",
                 on_event=lambda e: say(f"  {e.get('event')}: " + ", ".join(
                     f"{k}={v}" for k, v in e.items() if k != "event"))) as base_url:

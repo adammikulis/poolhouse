@@ -353,6 +353,14 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
               if (done.error || done.ok === false) { fail(done.error || "Could not change what this device is shared."); return; }
               await refresh();
             } }, m.shared ? "Stop sharing boards" : "Share boards")),
+            // a device that `open` admitted is never counted as the person's own
+            ...M.kids(m.this_device || m.joined_by === "open" ? null : el("button", { class: "ghost small",
+              title: "Its jobs and grants count on this computer, and a phone marked so may approve the actions you choose to wait for it.",
+              onclick: async () => {
+              const done = await api("/ui/pool/trust", { method: "POST", body: JSON.stringify({ device: m.fingerprint, trusted: !m.trusted }) });
+              if (done.error || done.ok === false) { fail(done.error || "Could not change whether this device is yours."); return; }
+              await refresh();
+            } }, m.trusted ? "Not my device" : "This is my device")),
             ...M.kids(m.this_device ? null : el("button", { class: "ghost small", onclick: async () => {
               const removed = await api("/ui/pool/remove-device", { method: "POST", body: JSON.stringify({ device: m.fingerprint }) });
               if (removed.error || removed.ok === false) { fail(removed.error || "Could not remove this device."); return; }
