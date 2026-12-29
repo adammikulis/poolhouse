@@ -91,9 +91,13 @@ OPENCODE_OFFLINE = {"OPENCODE_DISABLE_AUTOUPDATE": "true", "OPENCODE_DISABLE_MOD
 """What keeps OpenCode from calling out to anything but the bridge, from reading the person's Claude Code files, and from taking the project's own
 OpenCode configuration and plugins, which would replace the permissions and the plugin the launcher gives it."""
 
+WINDOWS_SHELL = ("CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER")
+"""How Claude Code runs a command in a Windows box: with PowerShell (the bash that git ships does not start there), and started by itself. The
+``cmd.exe`` it otherwise puts in front faults in an AppContainer once its command ends, and every command then reads as ``Exit code 5``."""
+
 BY_HARNESS: dict[str, tuple[str, ...]] = {
     "claude": ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", *MODEL_VARS, *OFFLINE,
-               *WINDOW, *CALLER_SET, *SHELL_BOUNDS, OUTPUT_CAP, *(("CLAUDE_CODE_USE_POWERSHELL_TOOL",) if WINDOWS else ())),
+               *WINDOW, *CALLER_SET, *SHELL_BOUNDS, OUTPUT_CAP, *(WINDOWS_SHELL if WINDOWS else ())),
     "codex": ("CODEX_HOME", CODEX_KEY),
     "pi": ("PI_CODING_AGENT_DIR", "PI_OFFLINE", "POOLHOUSE_NONINTERACTIVE"),
     "opencode": ("OPENCODE_CONFIG", "OPENCODE_PASSWORD", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", *OPENCODE_OFFLINE),
@@ -143,8 +147,8 @@ def _claude(inputs: Inputs) -> dict[str, str]:
         if inputs.context >= MIN_COMPACT_WINDOW:
             out[WINDOW[1]] = str(int(inputs.context))
     out.update({name: inputs.extras[name] for name in CALLER_SET if inputs.extras.get(name)})
-    if WINDOWS:   # the bash that git ships does not start in a Windows box
-        out["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
+    if WINDOWS:
+        out.update(dict.fromkeys(WINDOWS_SHELL, "1"))
     return out
 
 

@@ -383,3 +383,12 @@ def test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install(tmp_p
         with pytest.raises(IsolationRefused, match="git"):
             answer(hostile)
     assert asked[0] == ([str((person / "scoop/shims/git.exe").resolve()), "--exec-path"], False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_claude_code_in_a_box_starts_its_shell_itself_and_not_through_cmd():
+    """`cmd.exe` faults in an AppContainer once its command ends, so Claude Code behind it reported every PowerShell command as `Exit code 5`."""
+    from poolhouse.isolation.environment import Inputs, environment
+
+    env = environment(Inputs("claude", r"C:\agent", base_url="http://127.0.0.1:9", token="t", alias="m"))
+    assert env["CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER"] == "1" and env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] == "1"

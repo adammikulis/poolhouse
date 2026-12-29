@@ -883,8 +883,8 @@ with no network capability (`sandbox.windows_container`), which holds G1, G4 and
 | Programs | what the box cannot read is copied into Poolhouse's state, two versions kept, with no entry added to a folder of the person's: the harness's one file (Codex: its release), the interpreter's own folders, a recognised Git for Windows install. Never a folder that holds the home or many programs' files, and no link leading out of what is copied: else the launch is refused |
 | Paths | the working copy and the home are drive letters of the logon session (no administrator), since it reads no folder above the ones granted; those of a killed launcher go at the next closed launch |
 
-Not held by it: G3, G9, G11, G13, and a named pipe another program grants to every AppContainer. Known defects: `git init` fails in it; Claude
-Code reports every PowerShell command as failed with exit code 5, though the command ran and its output is returned.
+Not held by it: G3, G9, G11, G13, and a named pipe another program grants to every AppContainer. Known defect: `git init` fails in it. Claude
+Code starts its PowerShell itself there (`isolation.environment.WINDOWS_SHELL`): the `cmd.exe` it would put in front faults in an AppContainer.
 
 While G1 or G4 is uncovered a box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
 worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) and a guest connection (`--on` another
