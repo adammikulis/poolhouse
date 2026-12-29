@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -474,6 +475,96 @@ def test_the_primary_cleans_only_named_untracked_files_it_has_saved(repo, comman
     primary = _saved_on_a_branch(repo)
     assert worktreerules.bash_refusal("git clean -f -- new.py", str(primary)) == ""
     assert worktreerules.bash_refusal(command, str(primary))
+
+
+def _tracked(primary, *names):
+    """``names``, committed in the primary, each holding its own name."""
+    for name in names:
+        (primary / name).parent.mkdir(parents=True, exist_ok=True)
+        (primary / name).write_text(f"{name}\n", encoding="utf-8")
+    git(primary, "add", *names)
+    git(primary, "commit", "-qm", "chore: more files")
+
+
+def _link(at, to):
+    """A link to the folder ``to``: a junction on Windows, which asks for no privilege."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(to), str(at))
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+PUT_BACK = ["git restore -- d/f", "git checkout -- d/f", "git restore --source=HEAD --staged --worktree -- d/f"]
+
+
+@pytest.mark.parametrize("command", PUT_BACK)
+def test_a_restore_never_replaces_a_file_that_stands_where_a_folder_was(repo, command):
+    primary, work, _ = repo
+    _tracked(primary, "d/f")
+    shutil.rmtree(primary / "d")
+    (primary / "d").write_text("only here\n", encoding="utf-8")
+    assert worktreerules.bash_refusal(command, str(primary))
+    git(work, "checkout", "-q", "-b", "keep")
+    (work / "d").write_text("only here\n", encoding="utf-8")
+    git(work, "add", "d")
+    git(work, "commit", "-qm", "wip: saved")
+    assert worktreerules.bash_refusal("git clean -f -- d", str(primary)) == "", "once saved, the file in the way can be cleared"
+    (primary / "d").unlink()
+    assert worktreerules.bash_refusal(command, str(primary)) == ""
+
+
+@pytest.mark.parametrize("command", PUT_BACK)
+def test_a_restore_never_replaces_a_link_that_stands_where_a_folder_was(repo, command):
+    primary, _, _ = repo
+    _tracked(primary, "d/f", "e/f")
+    (primary / "e" / "f").write_text("d/f\n", encoding="utf-8")
+    git(primary, "commit", "-qam", "chore: the same content in both")
+    shutil.rmtree(primary / "d")
+    _link(primary / "d", primary / "e")
+    assert worktreerules.bash_refusal(command, str(primary))
+
+
+@pytest.mark.parametrize("command", ["git restore --source=HEAD --staged --worktree -- a.py", "git restore --staged -- a.py"])
+def test_a_restore_never_drops_what_is_staged_below_the_file(repo, command):
+    primary, _, _ = repo
+    git(primary, "rm", "-q", "a.py")
+    (primary / "a.py").mkdir()
+    (primary / "a.py" / "n").write_text("only staged\n", encoding="utf-8")
+    git(primary, "add", "a.py/n")
+    shutil.rmtree(primary / "a.py")
+    assert worktreerules.bash_refusal(command, str(primary))
+
+
+def test_a_restore_never_drops_what_is_staged_where_the_folder_was(repo):
+    primary, _, _ = repo
+    _tracked(primary, "d/f")
+    git(primary, "rm", "-q", "d/f")
+    (primary / "d").write_text("only staged\n", encoding="utf-8")
+    git(primary, "add", "d")
+    (primary / "d").unlink()
+    assert worktreerules.bash_refusal("git restore --source=HEAD --staged --worktree -- d/f", str(primary))
+
+
+@pytest.mark.parametrize("source", ["--source=work", "-s work", "--source work", "--source=HEAD~0"])
+def test_the_primary_is_restored_from_head_or_the_base_branch_only(repo, source):
+    primary = _published(repo)
+    assert worktreerules.bash_refusal(f"git restore {source} -- a.py", str(primary))
+    for named in ("HEAD", "dev", "origin/dev"):
+        assert worktreerules.bash_refusal(f"git restore --source={named} -- a.py", str(primary)) == ""
+
+
+def test_content_a_clean_filter_leaves_out_is_not_saved(repo):
+    primary, _, _ = repo
+    git(primary, "config", "filter.strip.clean", "sed /only-here/d")
+    (primary / "a.py").write_bytes(b"x = 9\n")
+    git(primary, "commit", "-qam", "chore: known bytes")
+    (primary / ".git" / "info").mkdir(exist_ok=True)
+    (primary / ".git" / "info" / "attributes").write_text("a.py filter=strip\n", encoding="utf-8")
+    assert worktreerules.bash_refusal("git restore -- a.py", str(primary)) == ""
+    (primary / "a.py").write_bytes(b"x = 9\nonly-here\n")
+    assert worktreerules.bash_refusal("git restore -- a.py", str(primary))
 
 
 def test_a_restore_in_the_guarded_hook_is_allowed_for_a_published_file(repo):

@@ -26,6 +26,7 @@ from poolhouse import (
     agent_job_tree,
     agent_jobs,
     harness,
+    home,
     job_cli,
     jobs,
     runtime_git,
@@ -295,6 +296,17 @@ def test_an_edit_started_in_a_folder_of_a_checkout_is_made_in_a_worktree_of_the_
     (project / ".gitignore").write_text("scratch/\n", encoding="utf-8")
     (project / "scratch").mkdir()
     assert agent_job_tree.root_of(str(project / "scratch")) == str(project / "scratch"), "an ignored folder is no part of the checkout"
+
+
+@pytest.mark.parametrize("above", [False, True])
+def test_a_repository_of_the_home_folder_or_above_it_is_not_the_checkout_of_a_folder_below(tmp_path, monkeypatch, above):
+    repository = tmp_path / "users"
+    house = repository / "house" if above else repository
+    (house / "scratch").mkdir(parents=True)
+    git(repository, "init", "-q")
+    monkeypatch.setattr(home, "user_home", lambda: house)
+    assert agent_job_tree.root_of(str(house / "scratch")) == str(house / "scratch"), "no worktree of somebody's dotfiles"
+    assert agent_job_tree.root_of(str(repository)) == str(repository), "named itself, it is what it is"
 
 
 def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, monkeypatch, capsys):

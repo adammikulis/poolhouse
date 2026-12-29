@@ -26,6 +26,7 @@ from poolhouse import (
     agent_job_candidate,
     agent_job_record,
     branches,
+    home,
     keeping,
     secretpaths,
     tidy,
@@ -54,10 +55,13 @@ def _head(source: str, ref: str = "HEAD") -> str:
 
 def root_of(source: str) -> str:
     """The folder an edit of ``source`` is made of: the top of the git checkout that holds it, else ``source`` itself, also for a folder that
-    checkout ignores, which is no part of it."""
+    checkout ignores, and below a repository of the home folder or above it (somebody's dotfiles), which are no part of it."""
     here = Path(source)
     root = next((each for each in (here, *here.parents) if os.path.lexists(each / ".git")), here)
     if root != here:
+        user = home.user_home().resolve()
+        if root == user or root in user.parents:
+            return source
         inside = here.relative_to(root).as_posix()
         with contextlib.suppress(OSError, ValueError):
             listed = agent_job_candidate.git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", inside)
