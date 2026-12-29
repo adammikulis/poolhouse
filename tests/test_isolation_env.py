@@ -23,6 +23,7 @@ from poolhouse.isolation.environment import (
     SHELL,
     SHELL_BOUNDS,
     WINDOW,
+    WINDOWS_SHELL,
 )
 from poolhouse.isolation.profile import search_path
 from tests.isolation_kit import world
@@ -47,7 +48,7 @@ def made(harness: str, **changes):
 def test_the_environment_is_exactly_the_allow_list(hostile, tmp_path):
     expected = {
         "claude": {*ALWAYS, "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", *MODEL_VARS, *OFFLINE,
-                   *SHELL_BOUNDS, *(("CLAUDE_CODE_USE_POWERSHELL_TOOL",) if os.name == "nt" else ())},
+                   *SHELL_BOUNDS, *(WINDOWS_SHELL if os.name == "nt" else ())},
         "codex": {*ALWAYS, "CODEX_HOME", "POOLHOUSE_API_KEY"},
         "pi": {*ALWAYS, "PI_CODING_AGENT_DIR", "PI_OFFLINE", "POOLHOUSE_NONINTERACTIVE"},
     }

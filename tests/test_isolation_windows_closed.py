@@ -420,3 +420,11 @@ def test_a_git_shim_on_another_drive_than_its_install_is_taken(tmp_path, monkeyp
     monkeypatch.setattr(closed_box, "_mirrored", lambda source, folders=None: source)
     made = closed_box.programs(sys.executable, sys.executable, rf"{other}\shims")
     assert made.git == str(install / "cmd")
+
+
+def test_claude_code_in_a_box_starts_its_shell_itself_and_not_through_cmd():
+    """`cmd.exe` faults in an AppContainer once its command ends, so Claude Code behind it reported every PowerShell command as `Exit code 5`."""
+    from poolhouse.isolation.environment import Inputs, environment
+
+    env = environment(Inputs("claude", r"C:\agent", base_url="http://127.0.0.1:9", token="t", alias="m"))
+    assert env["CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER"] == "1" and env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] == "1"
