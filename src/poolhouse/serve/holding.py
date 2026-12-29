@@ -27,11 +27,12 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import errors, home, hub, jobs, procscan, spawned
+from poolhouse.client import is_healthy
 from poolhouse.files import read_json, write_json
-from poolhouse.lock import only_one
+from poolhouse.lock import Busy, only_one
 from poolhouse.ownership import recorded_servers
 from poolhouse.platform import stop_pid
-from poolhouse.serve import broker_wire, engines, inuse, provenance, stopping
+from poolhouse.serve import broker_wire, engines, inuse, ledger, provenance, stopping
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
@@ -372,9 +373,11 @@ def _hold(hold_id: str, *, manager: Any,
     hold.lease, hold.since, hold.adopted = granted.lease, time.time(), bool(granted.shared)
     _write(hold)
     idle_s, quiet = float(request.get("idle_s") or 0.0), time.monotonic()
+    server: int | None = None
     try:
         while not stop.wait(tick_s):
-            if _server_gone(manager, granted.port):
+            gone, server = _server_gone(manager, granted, server)
+            if gone:
                 break
             if busy(granted.base_url) is not False:
                 quiet = time.monotonic()
@@ -419,11 +422,20 @@ def _await_grant(manager: Any, ask: Ask, wait_s: float, stop: threading.Event, t
     return answer.result()
 
 
-def _server_gone(manager: Any, port: int) -> bool:
-    """Whether the server recorded on ``port`` has died, so there is nothing to hold."""
-    entry = recorded_servers(manager.state_file).get(port)
-    pid = entry.get("pid") if entry else None
-    return isinstance(pid, int) and not procscan.alive(pid)
+def _server_gone(manager: Any, granted: Any, last: int | None) -> tuple[bool, int | None]:
+    """Whether the server of the lease ``granted`` has ended, and the pid it was last seen under (``last``, before this look). A relaunch
+    gives it another pid on the same port, so the record is read at every look, and no look judges while a relaunch holds the port. A record
+    goes once its server has: with none, the server is gone when the last pid seen is, or, with none ever seen, when nothing answers."""
+    try:
+        with only_one(ledger.relaunch_lock(manager.state_file, granted.port), wait=False, announce=logger.debug):
+            entry = recorded_servers(manager.state_file).get(granted.port)
+            if entry is not None:
+                last = entry["pid"] if isinstance(entry.get("pid"), int) else None
+            if last is not None:
+                return not procscan.alive(last), last
+            return entry is None and not is_healthy(granted.base_url, timeout=2.0), None
+    except Busy:
+        return False, last
 
 
 def _refused(why: str) -> str:

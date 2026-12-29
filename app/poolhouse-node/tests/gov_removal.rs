@@ -42,6 +42,7 @@ fn c_removed_by_a() -> ((Dev, Dev, Dev), [String; 3], String, usize) {
     let origin = origin_of(&c);
     let at_removal = held(&a, &origin);
     assert!(at_removal > 0 && held(&b, &origin) == at_removal, "a and b hold what c wrote");
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
     a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
     ((a, b, c), tokens, origin, at_removal)
 }
@@ -121,6 +122,30 @@ fn removing_a_device_removes_the_devices_it_admitted_and_an_admin_can_admit_one_
     std::thread::sleep(std::time::Duration::from_millis(5));
     put_admit(&mut g, &guest, &[1]);
     assert!(is_member(&g, &guest), "an admin's own admit brings it back");
+}
+
+#[test]
+fn a_removed_device_is_handed_no_admin_act_signed_after_its_removal() {
+    let (_d, mut g) = pool(&[phone_admin(1, "ann")], poolhouse_node::membership::Policy::Secure);
+    let gone = ident(20);
+    put_admit(&mut g, &gone, &[1]);
+    let held_for_a_week = |g: &mut poolhouse_node::gov::pool::GovPool, hours: u64| {
+        let act = make(g, "set_holds", json!({"admin_add_h": hours}), &[1]);
+        let id = act.id();
+        take(g, act);
+        advance(g, 8 * 24 * HOUR);
+        assert_eq!(g.state().chain.latest().charter.holds.admin_add_h, hours);
+        id
+    };
+    let before = held_for_a_week(&mut g, 48);
+    put(&mut g, "remove", json!({"fingerprint": gone.fingerprint()}), &[1]);
+    assert!(is_removed(&g, &gone));
+    let after = held_for_a_week(&mut g, 72);
+    let (sent, _) = g.removal_of(&gone.fingerprint(), &BTreeSet::new());
+    let sent: BTreeSet<String> = sent.iter().map(|a| a.id()).collect();
+    assert!(sent.contains(&before), "the admin act its removal is checked by");
+    assert!(sent.iter().any(|id| g.acts()[id].kind == "remove"), "and the removal");
+    assert!(!sent.contains(&after), "it asks with an empty list and is handed an admin act signed after it was removed");
 }
 
 fn note(board: &mut Board, text: &str) {
@@ -221,6 +246,7 @@ fn entries_up_to_the_cut_still_arrive_through_a_relay_that_has_not_heard_of_the_
     meet(&b, &c);
     let origin = origin_of(&c);
     let at_removal = held(&a, &origin);
+    let a = out_of_reach_of(a, &c, person(ANN, "ann"));
     a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
     c.say("demo", &tokens[2], "after the removal");
     meet(&b, &c);
