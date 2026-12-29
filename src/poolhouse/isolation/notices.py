@@ -17,6 +17,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from poolhouse import folders
 from poolhouse.isolation.publication import REASONS, Refusal, token
 from poolhouse.isolation.reports import Reporter
 
@@ -49,19 +50,19 @@ class Patch:
 
 
 class Directory:
-    """A private directory of the state root, held by a descriptor so that everything made in it is made with `openat`, under a name the parent
-    chose, and the session that is confined never reaches it unless its profile reads this exact directory."""
+    """A private directory of the state root, held (`folders`) so that everything made in it is made there and nowhere else, under a name the
+    parent chose, and the session that is confined never reaches it unless its profile reads this exact directory."""
 
     def __init__(self, directory: Path) -> None:
         directory.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         directory.mkdir(exist_ok=True, mode=0o700)
         self.directory = Path(os.path.realpath(directory))
-        self.descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.descriptor: folders.Folder | None = folders.open_folder(self.directory, follow=False)
 
     def close(self) -> None:
-        if self.descriptor >= 0:
-            os.close(self.descriptor)
-            self.descriptor = -1
+        if self.descriptor is not None:
+            folders.close(self.descriptor)
+            self.descriptor = None
 
 
 class Kept(Directory):
@@ -75,8 +76,7 @@ class Kept(Directory):
     def write(self, data: bytes) -> Patch:
         self.count += 1
         name = f"p{self.count}.patch"
-        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.descriptor)
-        with os.fdopen(descriptor, "wb") as stream:
+        with os.fdopen(folders.create(self.descriptor, name, 0o600), "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())

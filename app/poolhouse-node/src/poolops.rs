@@ -113,6 +113,8 @@ impl crate::node::Node {
                 "reach": reach, "reach_hint": hint, "network": if d.fingerprint == me { self.network.as_str() } else { f.map_or("", |f| f.network.as_str()) },
                 "fingerprint": d.fingerprint, "name": name, "status": d.status, "since": d.at, "by": d.by, "self": d.fingerprint == me,
                 "shared": self.shares_any(&d.fingerprint),
+                // the boards this device's own choices give that member, held by it or not, and whether it is trusted here
+                "given": self.boards_shared_with(&d.fingerprint), "trusted": self.device_trust.devices(&self.members.id).contains(&d.fingerprint),
                 "connected": f.is_some_and(|f| f.sessions > 0), "addr": f.and_then(|f| f.addr.clone()),
                 "last_seen_ms": f.map_or(0, |f| f.last_seen_ms), "last_sync_ms": f.map_or(0, |f| f.last_sync_ms),
                 "last_error": f.map(|f| f.last_error.clone()).unwrap_or_default(),
@@ -123,7 +125,7 @@ impl crate::node::Node {
             row
         }).collect();
         json!({
-            "pool": self.members.id, "project": self.members.project, "policy": self.members.policy.name(), "fingerprint": me, "device_key": self.custody.status(), "listen": self.facts.listen, "listen_error": self.facts.listen_error,
+            "pool": self.members.id, "project": self.members.project, "policy": self.members.policy.name(), "fingerprint": me, "device_key": self.custody.status(), "listen": self.facts.listen, "listen_error": self.facts.listen_error, "tailnet": self.facts.tailnet, "tailnet_error": self.facts.tailnet_error,
             "governance": self.gov_view(),
             "waiting": self.waiting(now),
             "beacon": self.facts.beacon, "join_code_open": self.facts.join_code_until_ms > now,

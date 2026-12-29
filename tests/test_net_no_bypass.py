@@ -32,6 +32,7 @@ REQUESTS = {"open_stream", "request_json", "request_bytes", "request_stream", "h
 PIPELINE = ("net/",)
 
 ALLOWED: dict[str, str] = {
+    "pool_tailscale.py": "Tailscale's API, for the founder's own OAuth client: a fixed HTTPS host, no redirects, replies never shown",
     "http.py": "the client for model servers on this machine and network; urllib lives here",
     "httpguard.py": "the guarded connection the pipeline is built on",
     "branches.py": "the checkout's own `origin`, the repository the person develops: it deletes one landed branch at the sha it recorded "
@@ -82,6 +83,7 @@ ALLOWED: dict[str, str] = {
     "fleet/launch_health.py": "one request to the daemon's loopback health endpoint, with a guard that refuses any other address and no redirects",
     "isolation/egress_proxy.py": "the sandbox's own way out for the hosts a launch was granted; it resolves each and refuses blocked addresses",
     "isolation/model_bridge.py": "forwards a sandboxed harness to the model server this launch leased or was pointed at",
+    "isolation/closed_box.py": "carries the closed Windows box's one connection to the model bridge on loopback",
     "isolation/probe.py": "the sandbox check, run inside the box, asking the model bridge on loopback",
     "fleet/onboard/routes.py": "asks a member's address for its certificate; a public address "
                                "is refused first and only the pinned certificate counts "

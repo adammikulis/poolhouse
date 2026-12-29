@@ -364,3 +364,11 @@ releases of the project under test in 14 instances, so its solve count, time and
 needs `--network none` on the task containers (`environment.run_args`).
 
 Verdict: Qwen4 stays the local model, on speed and memory. Which of the two solves more coding tasks is not measured.
+
+## 7. To run: the fastest way to run Qwen4-35B-A3B on Apple silicon
+
+The backlog row 4b of HANDOFF.md, after its row 4a. llama.cpp (and Q4) against oMLX, MTPLX, Kapitsa, mlx-vlm, Strata and Splash, leased, one at a time, on real prompts (`bench speed --prompt-file`): prefill, decode, first token at 4K to 256K, cache reuse, 4 streams, sustained, tool calls. Downloads are approved for testing only; a new default or trusted publisher needs the owner.
+
+## 8. To run: pick the local model and quant by finished work an hour
+
+On the Mac, at `UD-Q4_K_XL`: Qwen4-35B-A3B, Mistral 5 Nano (NemoChonk 95B), Muse Glimmer 1.5; speed at 1, 4 and 8 slots, coding items, then backlog jobs for the best two. Set `modelid.STANDARD_BUILD`; same for the 24 GB card.

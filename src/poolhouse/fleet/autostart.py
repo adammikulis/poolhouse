@@ -207,9 +207,22 @@ def _windows_wrapper(log_dir: Path) -> Path:
     return log_dir / f"{SERVICE}.cmd"
 
 
+# cmd.exe reads these as syntax outside double quotes (the space and `,;=` split words for it); `%` expands even inside them.
+_CMD_SYNTAX = frozenset(" \t&|<>^()%!,;=")
+_UNCARRIED = frozenset('"\r\n\0')   # no quoting in a batch file hands a program these as written
+
+
+def _cmd_word(word: str) -> str:
+    """``word`` as a batch file hands it to a program unchanged: quoted where cmd would read it, ``%`` and closing backslashes doubled."""
+    if word and _CMD_SYNTAX.isdisjoint(word):
+        return word
+    closing = len(word) - len(word.rstrip("\\"))
+    return '"' + word.replace("%", "%%") + "\\" * closing + '"'
+
+
 def _windows_wrapper_body(argv: list[str], log_dir: Path) -> str:
-    quoted = _quote(argv)
-    return f'@echo off\r\n{quoted} >> "{daemon_log(log_dir)}" 2>&1\r\n'
+    log = str(daemon_log(log_dir)).replace("%", "%%")
+    return f'@echo off\r\n{" ".join(map(_cmd_word, argv))} >> "{log}" 2>&1\r\n'
 
 
 def _quote(argv: list[str]) -> str:
@@ -286,6 +299,9 @@ def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
     """Arrange for the daemon to start, or explain what a human must run."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
+    if sys.platform == "win32" and any(_UNCARRIED.intersection(word) for word in (*labels, report)):
+        return Autostart(mode, installed=False,   # before anything is removed
+                         note="A label or report address for a Windows startup cannot hold a quote or a line break.")
     uninstall()
     if mode == "manual":
         left = _left_behind()

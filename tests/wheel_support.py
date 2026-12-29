@@ -14,7 +14,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-INPUTS = ("src", "packaging", "contracts", "patches", "pyproject.toml", "version.txt", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")
+INPUTS = ("src", "packaging", "contracts", "patches", "pyproject.toml", "version.txt", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md",
+          "app/poolhouse-tail/tail_build.py", "app/poolhouse-tail/go.mod", "app/poolhouse-tail/go.sum", "app/poolhouse-tail/cshared",
+          "app/poolhouse-tail/tail", "app/android/android_tools.py")
 SKIP = frozenset({"__pycache__", ".DS_Store"})
 STAMP = ".built-from"
 

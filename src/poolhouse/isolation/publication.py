@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from poolhouse import secretpaths
+from poolhouse import folders, secretpaths
 from poolhouse.activity.source_snapshot import Capture, CaptureEntry
 from poolhouse.coding_apply import Edit
 from poolhouse.coding_workspace import Change
@@ -137,7 +137,9 @@ def _never(path: str) -> str:
 def _open(root: Path, path: str, limit: int | None) -> tuple[bytes, os.stat_result] | None:
     """The first ``limit`` bytes (all of them for ``None``) and the facts of a regular file, opened without following a link."""
     try:
-        descriptor = os.open(root / path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if folders.WINDOWS and not stat.S_ISREG((root / path).lstat().st_mode):   # no flag there refuses to open a link
+            return None
+        descriptor = os.open(root / path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     except OSError:
         return None
     with os.fdopen(descriptor, "rb") as stream:

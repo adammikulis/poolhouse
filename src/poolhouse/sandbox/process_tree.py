@@ -474,7 +474,10 @@ def follow(root: int) -> Tree:
 
 def release(tree: Tree) -> None:
     """Stop following the processes of ``tree``."""
-    _FOLLOWER.release(tree)
+    if isinstance(tree, Tree):
+        _FOLLOWER.release(tree)
+    else:   # a tree the operating system holds whole (the Windows box's job) answers for itself
+        tree.release()
 
 
 def flush() -> None:
@@ -486,15 +489,15 @@ def member(tree: Tree, pid: int) -> bool:
     """Whether the live process ``pid`` is of ``tree``: one the tree noted that began when it noted, or a child of one at any depth (the kernel's
     report of a fork may still be on its way). A later process that took the pid of an ended member is none. Where nothing is followed, only the
     pids the tree holds."""
-    return _FOLLOWER.member(tree, pid)
+    return _FOLLOWER.member(tree, pid) if isinstance(tree, Tree) else tree.member(pid)
 
 
 def usage(tree: Tree) -> list[tuple[int, int]]:
     """The live processes of ``tree``, each with its memory footprint in bytes (see `_Follower.usage`)."""
-    return _FOLLOWER.usage(tree)
+    return _FOLLOWER.usage(tree) if isinstance(tree, Tree) else tree.usage()
 
 
 def end(tree: Tree, *, stalled: float) -> Ended:
     """End every process of ``tree`` (see `_Follower.end`); ``stalled`` is the seconds without a member ending that make the wait
     give up, which the caller derives from what it measured, and there is no default."""
-    return _FOLLOWER.end(tree, stalled)
+    return _FOLLOWER.end(tree, stalled) if isinstance(tree, Tree) else tree.end(stalled)

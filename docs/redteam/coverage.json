@@ -1,10 +1,10 @@
 {
- "surfaces": 895,
+ "surfaces": 909,
  "by_status": {
-  "covered": 588,
+  "covered": 598,
   "partial": 162,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 98,
   "unmapped": 0
  },
  "by_kind": {
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 85,
+   "covered": 87,
    "partial": 33,
    "uncovered": 0,
    "n/a": 2,
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 62,
+   "covered": 64,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -68,7 +68,7 @@
    "covered": 6,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 38,
+   "n/a": 42,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -79,14 +79,14 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 90,
+   "covered": 91,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
    "unmapped": 0
   },
   "route": {
-   "covered": 124,
+   "covered": 125,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 91,
+   "covered": 95,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -2335,6 +2335,18 @@
    "note": ""
   },
   {
+   "id": "egress:isolation/closed_box.py:Relay._carry",
+   "kind": "egress",
+   "source": "isolation/closed_box.py:Relay._carry",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows_closed.py::test_the_model_relay_reaches_the_server_for_the_box_alone_and_copies_a_hostile_answer_whole"
+   ],
+   "note": "A program outside the box that opens the relay's pipe reaches no server; an answer no parser takes, of several megabytes, is copied whole and read by neither end."
+  },
+  {
    "id": "egress:isolation/egress_proxy.py:_dial",
    "kind": "egress",
    "source": "isolation/egress_proxy.py:_dial",
@@ -2689,6 +2701,19 @@
     "tests/test_net_untrusted.py"
    ],
    "note": ""
+  },
+  {
+   "id": "egress:pool_tailscale.py:_ask",
+   "kind": "egress",
+   "source": "pool_tailscale.py:_ask",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_pool_tailscale.py::test_a_wrong_secret_is_refused_without_repeating_it_and_is_not_kept",
+    "tests/test_pool_tailscale.py::test_the_client_is_kept_under_the_keystore_and_makes_one_off_tagged_keys"
+   ],
+   "note": "The destination is Tailscale's fixed API with redirects off; a refusal whose reply repeats the secret is not passed on."
   },
   {
    "id": "egress:scrape/browserguard.py:Guard.__init__",
@@ -3818,6 +3843,36 @@
    "id": "human:agent_jobs.py:start",
    "kind": "human",
    "source": "agent_jobs.py:start",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:api/pool.py:set_up_tailscale",
+   "kind": "human",
+   "source": "api/pool.py:set_up_tailscale",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:api/pool.py:tend_tailscale",
+   "kind": "human",
+   "source": "api/pool.py:tend_tailscale",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -5130,6 +5185,16 @@
    "note": "outbound HTTP sockets bind an optional source address; they never listen or accept connections"
   },
   {
+   "id": "listener:isolation/closed_box.py:_free_port",
+   "kind": "listener",
+   "source": "isolation/closed_box.py:_free_port",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:isolation/ports.py:PortBridge._bound",
    "kind": "listener",
    "source": "isolation/ports.py:PortBridge._bound",
@@ -5183,6 +5248,16 @@
    "id": "listener:isolation/proof.py:_listen",
    "kind": "listener",
    "source": "isolation/proof.py:_listen",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:isolation/proof_windows.py:_canaries",
+   "kind": "listener",
+   "source": "isolation/proof_windows.py:_canaries",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -5253,6 +5328,26 @@
    "id": "listener:sandbox/netrelay.py:Relay.__init__",
    "kind": "listener",
    "source": "sandbox/netrelay.py:Relay.__init__",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/windows_relay.py:<module>",
+   "kind": "listener",
+   "source": "sandbox/windows_relay.py:<module>",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/windows_relay.py:listen",
+   "kind": "listener",
+   "source": "sandbox/windows_relay.py:listen",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -7428,6 +7523,18 @@
    "note": "a planted model config.json is refused unless every window and size is a plain positive whole number, and a hostile pid_max leaves a sandbox run a share of at least one process or no limit"
   },
   {
+   "id": "parser:sandbox/windows_start.py",
+   "kind": "parser",
+   "source": "sandbox/windows_start.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_windows_backend.py::test_the_program_that_starts_a_box_runs_nothing_for_a_box_it_cannot_make"
+   ],
+   "note": "The description of the box comes in the launcher's own argument list; one that is no JSON, has the wrong shape, lacks a part or names nothing starts no command."
+  },
+  {
    "id": "parser:scrape/seen.py",
    "kind": "parser",
    "source": "scrape/seen.py",
@@ -8064,6 +8171,18 @@
     "tests/test_activity_fleet_history.py::test_history_requires_ui_header_and_joined_session"
    ],
    "note": "The installed read-only History extension runs after custom UI-header and signed-in-session authorization; native socket tests reject unauthenticated reads before exposing encrypted activity metadata"
+  },
+  {
+   "id": "route:fleet/api.py:/agent-runs",
+   "kind": "route",
+   "source": "fleet/api.py:make_handler.Handler.do_POST",
+   "trust": "member the node authorizes; /health open to anyone",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_agent_devices.py"
+   ],
+   "note": "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
   },
   {
    "id": "route:fleet/api.py:/availability",
@@ -10797,6 +10916,18 @@
    "note": ""
   },
   {
+   "id": "spawn:agent_devices.py:start",
+   "kind": "spawn",
+   "source": "agent_devices.py:start",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_agent_devices.py"
+   ],
+   "note": "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
+  },
+  {
    "id": "spawn:app_bundle.py:tool",
    "kind": "spawn",
    "source": "app_bundle.py:tool",
@@ -11562,6 +11693,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:isolation/closed_box.py:_git_root",
+   "kind": "spawn",
+   "source": "isolation/closed_box.py:_git_root",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows_closed.py::test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install"
+   ],
+   "note": "git is asked where it is installed with no shell; an answer that leads to the home, a shared tree, no install or nowhere is refused and nothing is copied."
+  },
+  {
    "id": "spawn:isolation/ports.py:in_use",
    "kind": "spawn",
    "source": "isolation/ports.py:in_use",
@@ -11572,6 +11715,18 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:isolation/probe.py:p15",
+   "kind": "spawn",
+   "source": "isolation/probe.py:p15",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows.py::test_a_coding_session_starts_in_its_box_and_only_the_working_copy_reaches_the_checkout"
+   ],
+   "note": "On Windows the probe's one program here is this interpreter with an empty literal, asked to leave the box's job; the test runs it in a real box, and the launch goes on only where Windows refused."
   },
   {
    "id": "spawn:isolation/probe.py:said_by",
@@ -12026,6 +12181,18 @@
     "tests/test_darwin_group.py"
    ],
    "note": "worker configuration remains one JSON argument; actual HTTPS transport uses only child credentials and a verified CA; transport cleanup retains the owned leader until complete group verification and kills TERM-resistant helpers"
+  },
+  {
+   "id": "spawn:pool_tailscale.py:ensure_library",
+   "kind": "spawn",
+   "source": "pool_tailscale.py:ensure_library",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "The argument list is this interpreter, the build script of the installed wheel or the source tree, the word host and a temporary folder this process made; no text from outside reaches it. A packaged app builds nothing."
   },
   {
    "id": "spawn:provision.py:_install",

@@ -115,8 +115,14 @@ def provide(state: Path) -> None:
     chosen is gone or no longer matches its checksum (a cargo clean, a rebuild, a removed worktree): the node is built from this checkout
     (`SOURCE`) and chosen as the built-here node, which a runtime selected later replaces. A selected runtime's node is never built over; where
     a binary may not be built (installing at need is off, this install holds no source, Rust is not here and Poolhouse never installs it) the
-    refusal of `resolve` stands, with the reason, on one line. A bundle chooses the node it carries (`_keep_shipped`)."""
+    refusal of `resolve` stands, with the reason, on one line. A bundle chooses the node it carries (`_keep_shipped`) and keeps the
+    Tailscale library it carries, here while no node has one loaded."""
     _keep_shipped(state)
+    if carried := node_binary.shipped_library():
+        try:
+            node_binary.keep_library(carried, state)
+        except OSError as exc:  # the node runs without it; only the tailnet is missing
+            warn(f"poolhouse: the Tailscale library was not kept: {exc}")
     try:
         node_supervise.resolve(state)
         return

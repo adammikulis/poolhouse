@@ -6,13 +6,14 @@ import json
 
 import pytest
 
+from tests.kit.team_helpers import create_lead
+
 pytest_plugins = ["node_kit"]
 
 
 @pytest.fixture
 def team(workspace_node):
-    workspace_node.lead = workspace_node.member("lead")
-    return workspace_node
+    return create_lead(workspace_node)
 
 
 def test_messages_notes_and_claims_are_written_as_fast_as_a_session_sends_them(team):

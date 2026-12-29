@@ -105,6 +105,7 @@ class NodeService : Service() {
         val root = NodeSwitch.root(this)
         val home = root.parentFile!!.apply { mkdirs() }
         name(File(root, "node"))
+        TailInterfaces.keep(this, File(root, "node"))
         val refused = NodeLibrary.start(root.path, NodeKeys.secret(this, "node"))
         check(refused.isEmpty()) { refused }
         val python = NodeBundle.python(files, assets)

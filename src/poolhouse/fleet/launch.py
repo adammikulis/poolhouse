@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import node_pool, runtime, spawned
+from poolhouse import lazy, node_pool, runtime, spawned
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
 
@@ -178,6 +178,8 @@ def _arguments(argv):
                     help="start the daemon but do not open a browser")
     ap.add_argument('--restart', action='store_true',
                     help='restart the daemon while preserving jobs and independent model workers')
+    ap.add_argument('--stop', action='store_true',
+                    help='stop the daemon on this port; its jobs keep running')
     return ap.parse_known_args(argv)
 
 
@@ -210,6 +212,25 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
     return code
 
 
+def _stop(known: argparse.Namespace, rest: list[str]) -> int:
+    """Ask the daemon on the port to close as a quit signal would, which leaves its jobs running: Windows has no such signal, and the
+    app cannot end the daemon under its frozen launcher. 0 once a daemon asked here has closed its port."""
+    running, held = host_on(known.port)
+    if running is None:
+        warn(f"Something holds port {known.port} and did not answer /health; nothing was stopped." if held
+             else f"No daemon answers on port {known.port}.")
+        return 1
+    try:
+        request_replacement(_root(rest), known.port, running, "", restart="stop")
+    except (ControlError, ServerError, OSError, ValueError) as exc:
+        warn(str(exc))
+        return 1
+    if not _wait_for_exit(known.port):
+        warn("The daemon was told to stop and has not closed its port yet.")
+        return 1
+    return 0
+
+
 def _daemon_arguments(known: argparse.Namespace, rest: list[str]) -> list[str]:
     arguments = ["--port", str(known.port), *rest]
     if not known.no_browser:
@@ -239,9 +260,10 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
 
 
 def main(argv: list[str] | None = None, *,
-         daemon_main: Callable[[list[str]], int] | None = None,
-         start_node: Callable[[], str] | None = None) -> int:
+         daemon_main: Callable[[list[str]], int] | None = None) -> int:
     known, rest = _arguments(argv)
+    if known.stop:
+        return _stop(known, rest)
     if daemon_main is None and known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
@@ -264,10 +286,8 @@ def main(argv: list[str] | None = None, *,
                      args=(known.port, not known.no_browser, stopped, _root(rest)), daemon=True).start()
     arguments = _daemon_arguments(known, rest)
     if daemon_main is None:
-        from .daemon import DaemonOptions, run
-
-        def daemon_main(arguments: list[str]) -> int:
-            return run(arguments, handed=DaemonOptions(start_node=start_node))
+        # the daemon command, which holds the pool actions and keepers: a layer above this one, so it is loaded by name
+        daemon_main = lazy.load("poolhouse.cli.daemon", "main")
 
     try:
         return daemon_main(arguments)

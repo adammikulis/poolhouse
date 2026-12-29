@@ -205,7 +205,7 @@ class Member:
         own = (identity or tls.local()).fingerprint
         out = []
         for row in rows:
-            if row.fingerprint == own:
+            if row.fingerprint == own or not row.answers:
                 continue
             member = cls.from_binding(row, timeout=timeout, pool=pool, identity=identity)
             beacon = member.beacon
@@ -311,6 +311,10 @@ class Member:
         if not action:
             return self._json("GET", "/availability")
         return self._json("POST", "/availability", {"action": action, **fields})
+
+    def agent_runs(self, asked: dict) -> dict:
+        """One question of a person of this device about the member's agent runs (`poolhouse.agent_devices`)."""
+        return self._json("POST", "/agent-runs", asked)
 
     def models(self) -> list[dict]:
         """Model files this member holds."""

@@ -20,7 +20,9 @@ import pytest
 
 from poolhouse import jobs, spawned
 from poolhouse.fleet import daemon_control, handover, launch_health, launch_secret
+from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.launch import already_running
+from poolhouse.fleet.remote import Member
 from poolhouse.http import Options, request_json
 from poolhouse.platform import exit_said
 from tests.kit.ports import free_port
@@ -105,6 +107,37 @@ def test_the_launcher_serves_from_this_computer_what_the_window_reads_and_a_seco
     again, log = world.launch("--host", "127.0.0.1")
     assert again.wait(timeout=UP_S) == 0 and "already running" in _text(log), _text(log)[-1500:]
     assert world.answering()["launcher_control"] == said["launcher_control"]
+
+
+def test_stop_closes_the_daemon_and_leaves_its_job_running(world):
+    first, _ = world.launch("--host", "127.0.0.1")
+    world.up(first)
+    Member(f"http://127.0.0.1:{world.port}", load_or_create_token(world.root)).submit(
+        ["python", "-m", "poolhouse.fleet.calibration", "--budget", "600"])
+
+    def measuring() -> list[psutil.Process]:
+        found = []
+        for one in psutil.Process(first.pid).children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                if "poolhouse.fleet.calibration" in one.cmdline():
+                    found.append(one)
+        return found
+
+    deadline = time.monotonic() + UP_S
+    while not (job := measuring()):
+        assert time.monotonic() < deadline, "the job never started"
+        time.sleep(0.3)
+    try:
+        stop, log = world.launch("--stop")
+
+        assert stop.wait(timeout=UP_S) == 0, _text(log)[-1500:]
+        assert world.answering() is None, "the daemon still answers after a stop:\n" + _text(log)[-1500:]
+        assert first.wait(timeout=60) == 0, "the daemon's process did not end cleanly"
+        assert all(one.is_running() for one in job), "a stop ended the job"
+    finally:
+        for one in job:
+            with contextlib.suppress(psutil.Error):
+                one.kill()
 
 
 def test_a_restart_whose_successor_cannot_start_leaves_the_previous_daemon_answering(world):

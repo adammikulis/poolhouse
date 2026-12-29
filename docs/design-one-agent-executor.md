@@ -17,7 +17,7 @@ the local job store: `agent_job_record` is in the `core` layer because the fleet
 
 1. **`launch_coding_agent` cannot be the launch path.** No Poolhouse hook judges a run in place ([harnesses.md](harnesses.md)), so agents
    lose their blocks. A sandboxed run contradicts [agent-policy.md](agent-policy.md), section 3 ("No sandbox around a local-model agent or job"),
-   and is refused on native Windows. The launch path is the job stack's pass runner; `launch_coding_agent` serves chat turns and boxed jobs.
+   and on native Windows its box does not confine the network. The launch path is the job stack's pass runner; `launch_coding_agent` serves chat turns and boxed jobs.
 2. **Harnesses differ.** The board stack runs `pi` or `claude` (`localstart` also accepts `codex`, which `job_worker` then refuses). The job
    stack runs OpenCode only.
 3. **Slot admission is the node's lease table, not the serve broker.** Its `model_slot` is exclusive (one holder per device and model, whatever

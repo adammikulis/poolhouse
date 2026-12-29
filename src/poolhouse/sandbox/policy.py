@@ -96,6 +96,8 @@ def _excluded_tree(path: str) -> None:
 
 def _exclusions(values: Iterable[str | os.PathLike[str]]) -> tuple[str, ...]:
     paths = tuple(dict.fromkeys(checked_path(value, what="exclusion", future=True) for value in values))
+    if os.name == "nt":   # no user ids or mode bits: the box refuses changes by an entry of the path's own ACL (`sandbox.windows`)
+        return paths
     for value in paths:
         path = Path(value)
         for ancestor in path.parents:
@@ -115,11 +117,13 @@ class NetMode(StrEnum):
     DENY = "deny"
     LOOPBACK = "loopback"
     PORTS = "ports"
+    HOST = "host"
 
 
 @dataclass(frozen=True, slots=True)
 class Net:
-    """Network access: none, this machine's loopback (``refused`` ports of it excepted), or loopback on the named ports only. On macOS no mode lets a process bind or listen on an
+    """Network access: none, this machine's loopback (``refused`` ports of it excepted), loopback on the named ports only, or the host's whole network,
+    which only the Windows box takes: it does not confine the network, and a policy for it says so. On macOS no mode lets a process bind or listen on an
     address of its own: a Seatbelt rule that names a port of this machine matches that port on every address of it, the wildcard and the network
     address included, so a rule that allowed a bind would allow a listener the network reaches. A process there serves on a Unix socket
     (`Policy.unix_namespaces`) or on ``accept``: ports of the loopback it reaches over TCP and serves on only through a socket its parent bound
@@ -141,6 +145,10 @@ class Net:
     @classmethod
     def only(cls, *ports: int, accept: tuple[int, ...] = ()) -> Net:
         return cls(NetMode.PORTS, tuple(sorted(set(ports))), tuple(sorted(set(accept))))
+
+    @classmethod
+    def host(cls) -> Net:
+        return cls(NetMode.HOST)
 
     def __post_init__(self) -> None:
         if self.mode == NetMode.PORTS and not self.ports:
@@ -217,6 +225,14 @@ class Policy:
     binds: tuple[tuple[str, str, bool], ...] = ()
     """Linux and WSL only: (source, target, writable), a directory bound at another path inside the namespace, such as the stage at the person's
     own project path. Another platform refuses a policy that holds one."""
+    identity: str = ""
+    """Windows only: the SID of the box, which its grants name (`sandbox.windows.new_sid`, or for a ``closed`` box `sandbox.windows_container.create`);
+    one is made for each start where it is empty."""
+    closed: bool = False
+    """Windows only: a closed box (an AppContainer). It reads what it is granted and what every program may (Windows' own folders and the installed
+    programs), and reaches no network but its own loopback, which ``helper`` carries further."""
+    helper: tuple[str, ...] = ()
+    """A closed box only: a command run in the box beside the command, which says ``ready`` on standard output before the command starts."""
     open: bool = False
     """macOS only: an open box. The process may do what it could in a shell, the GPU, browsers, the installed programs and this machine's loopback
     among it, and is refused named harms (`sandbox.seatbelt_open`): it writes only ``write``, reads nothing of a ``private`` tree that no tree of
@@ -231,6 +247,10 @@ class Policy:
             raise PolicyError("private: only an open box has private trees; every other policy refuses what it does not grant")
         if self.open and sys.platform != "darwin":
             raise PolicyError("open: only the macOS backend has an open box")
+        if self.net.mode == NetMode.HOST and sys.platform != "win32":
+            raise PolicyError("net: only the Windows box leaves the host's network to the process")
+        if (self.closed or self.helper) and (sys.platform != "win32" or not self.closed):
+            raise PolicyError("closed: only the Windows box is closed or runs a helper")
         if self.binds and sys.platform != "linux":
             raise PolicyError("binds: only the Linux and WSL backends can bind a directory at another path")
         for source, target, _ in self.binds:

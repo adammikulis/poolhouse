@@ -18,14 +18,14 @@ use crate::api::{parse, respond, Call};
 use crate::beacon::{self, Advert, Beacon, BeaconConfig, BeaconStats, Hooks};
 use crate::cert::{board_fingerprint, Identity};
 use crate::error::{Error, Result};
-use crate::fsutil::{sha256_hex, unhex};
-use crate::gate::{unhurried, Gate, Permit};
+use crate::fsutil::sha256_hex;
+use crate::gate::{unhurried, Gate};
 use crate::lineage::Peer;
 use crate::membership::{Device, Standing};
 use crate::netsync::{sync_pool_admitted, sync_shared_admitted};
 use crate::nearby::Nearby;
 use crate::node::Node;
-use crate::join_code::{context_for, new_code, Session, Window};
+use crate::join_code::Window;
 use crate::peer::{self, PeerClient};
 use crate::poolapi::NETWORK;
 use crate::poolops::wall_ms;
@@ -107,6 +107,7 @@ pub struct Net {
     loopback_is_segment: bool,
     /// Members that opened a connection to this device and keep it open for requests to go down (they cannot be dialed: they are behind NAT).
     reverse: Mutex<BTreeMap<String, Arc<Mutex<PeerClient>>>>,
+    overlay: overlay::Overlay,
     /// Members this device is keeping such a connection to, so each is attached once, with a handle that closes the connection.
     attaching: Mutex<BTreeMap<String, Option<TcpStream>>>,
     /// Who holds a connection to the listener.
@@ -228,12 +229,13 @@ impl Net {
         let net = Arc::new(Net {
             node, activity, server_config: server_config(&me, standing)?, me, port, stop, shards,
             window: Mutex::new(None), nearby: Nearby::default(), syncing: Mutex::new(BTreeSet::new()), beacon_stats: OnceLock::new(), loopback_is_segment: cfg.loopback_is_segment,
-            reverse: Mutex::new(BTreeMap::new()), attaching: Mutex::new(BTreeMap::new()),
+            overlay: overlay::Overlay::default(), reverse: Mutex::new(BTreeMap::new()), attaching: Mutex::new(BTreeMap::new()),
             places: Gate::new(MOST_PEER_CONNECTIONS, MOST_PEER_PER_ADDRESS, PEER_RESERVED),
             lingering: Gate::new(MOST_LINGERING, MOST_LINGERING, 0), this: OnceLock::new(),
         });
         let _ = net.this.set(Arc::downgrade(&net));
         net.vouch_recorded()?;
+        net.overlay_tick();
         // Starting is all or nothing: a step that fails after the listener runs stops the threads begun and takes back what was recorded,
         // so the caller that reports "the network is off" is right.
         let abort = Arc::new(AtomicBool::new(false));
@@ -272,6 +274,7 @@ impl Net {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.overlay_stop();
     }
 
     /// Vouch for the address ``ip`` when ``fp`` is an active member; whether it is one.
@@ -301,8 +304,12 @@ impl Net {
 
     /// Dial the member ``fp`` at ``addr``; one that answers with its certificate vouches for the address.
     fn dial_member(&self, fp: &str, addr: SocketAddr) -> Result<PeerClient> {
-        let c = PeerClient::connect(&self.me, addr, Some(fp))?;
-        self.vouch_member(fp, addr.ip());
+        self.dial_known(fp, Some(addr))
+    }
+
+    fn dial_known(&self, fp: &str, addr: Option<SocketAddr>) -> Result<PeerClient> {
+        let (c, ip) = self.reach(fp, addr, false)?;
+        self.vouch_member(fp, ip);
         Ok(c)
     }
 
@@ -313,10 +320,11 @@ impl Net {
                     let tcp = Arc::new(tcp);
                     let Some(place) = self.places.enter_yielding(from.ip(), &tcp) else { continue };
                     let _ = tcp.set_nonblocking(false);
+                    let ip = from.ip();
                     let n = self.clone();
                     // A connection no thread can be started for is closed.
                     let _ = std::thread::Builder::new().name("peer".into()).spawn(move || {
-                        let _ = peer::serve(&n, tcp, place);
+                        let _ = peer::serve(&n, tcp, place, ip);
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
@@ -413,160 +421,6 @@ impl Net {
         run(&op)
     }
 
-    // -- joining ----------------------------------------------------------
-    /// Join the pool of the device at ``addr`` whose certificate has fingerprint ``expect``,
-    /// under its policy `open`; the device is enrolled here and this one there. Only `join` asks for it.
-    fn join_open(&self, addr: SocketAddr, expect: &str, effect: &AdmittedEffect) -> Result<()> {
-        let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::Join).map_err(activity_error)?;
-        if !crate::netif::on_segment(addr.ip()) {
-            return Err(Error::Denied(format!("{} is not on a network this device is on; a device joins without a code only from the same network, so use a join code", addr.ip())));
-        }
-        let mut c = PeerClient::connect(&self.me, addr, Some(expect))?;
-        let name = tracked_node(&self.node, Source::Network)?.own_name();
-        let ask = peer::hello_request(&*tracked_node(&self.node, Source::Network)?);
-        let hello = c.call(&ask)?;
-        tracked_node(&self.node, Source::Network)?.observe_build(&c.fingerprint, &hello);
-        if hello["project"].as_str().unwrap_or("") != tracked_node(&self.node, Source::Network)?.members.project {
-            return Err(Error::Denied("that pool belongs to another project".into()));
-        }
-        if hello["policy"] != "open" {
-            return Err(Error::Denied("that pool does not take a device without a code".into()));
-        }
-        let reply = c.call(&json!({"op": "join_open", "name": name, "port": self.port}))?;
-        self.adopt(&c, &reply, addr)
-    }
-
-    /// Take the pool a device's reply describes, when this device has joined it: this device becomes a member of it (a device in no
-    /// pool yet), or takes the acts the reply holds into the pool it is already in.
-    fn adopt(&self, c: &PeerClient, reply: &Value, addr: SocketAddr) -> Result<()> {
-        let read = |key: &str| -> Result<Vec<crate::gov::act::Act>> { serde_json::from_value(reply[key].clone()).map_err(|_| Error::Invalid(format!("{key} is a list of acts"))) };
-        let found: crate::gov::act::Act = serde_json::from_value(reply["found"].clone()).map_err(|_| Error::Invalid("found is an act".into()))?;
-        let (settled, admission_signers, rest) = (read("settled")?, read("admission_signers")?, read("acts")?);
-        let mut node = tracked_node(&self.node, Source::Network)?;
-        if reply["pool"].as_str() != Some(found.pool.as_str()) {
-            return Err(Error::Denied("the pool the device named is not the pool its founding act makes".into()));
-        }
-        if node.members.gov().is_some_and(|g| g.id == found.pool) {
-            node.gov_ingest_many(admission_signers.into_iter().chain(rest).collect(), false)?;
-        } else {
-            node.adopt_governed(found, settled, admission_signers, rest)?;
-        }
-        node.facts.set_addr(&c.fingerprint, &addr.to_string())?;
-        node.facts.peer(&c.fingerprint).last_seen_ms = wall_ms();
-        self.vouch_under(&node, &c.fingerprint, addr.ip());
-        Ok(())
-    }
-
-    // -- join code ----------------------------------------------------------
-    /// The server half of the join-code exchange, run under the node lock by `peer::dispatch`; ``place`` is the one the asking
-    /// connection holds on the listener.
-    pub fn join_code_step(&self, node: &mut Node, der: &[u8], op: &str, req: &Value, place: Option<&Permit>) -> Result<Value> {
-        let fp = crate::cert::cert_fingerprint(der);
-        let mut window = locked(&self.window)?;
-        let w = window.as_mut().filter(|w| w.open(wall_ms())).ok_or_else(|| Error::Denied("this device is not accepting a join code".into()))?;
-        if op == "join_exchange" {
-            let nonce = req.get("nonce").and_then(Value::as_str).filter(|n| n.len() <= 64).ok_or_else(|| Error::Invalid("a nonce is sent".into()))?;
-            let name = req.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-            let mut s = Session::start(false, &w.code, &context_for(nonce), &node.cert.fingerprint(), &fp);
-            if let Err(e) = s.receive(req.get("message").and_then(Value::as_str).unwrap_or("")) {
-                w.failed();
-                return Err(e);
-            }
-            let message = s.message();
-            w.session = Some((fp, name, s));
-            return Ok(json!({"message": message}));
-        }
-        let Some((_, name, session)) = w.session.take().filter(|(who, _, _)| *who == fp) else {
-            return Err(Error::Denied("no exchange is open for this device".into()));
-        };
-        if !session.check(req.get("confirmation").and_then(Value::as_str).unwrap_or("")) {
-            let left = w.failed();
-            if !left {
-                *window = None;
-                node.facts.join_code_until_ms = 0;
-            }
-            return Err(Error::Denied(if left { "wrong code".into() } else { "wrong code; the join-code window is closed".into() }));
-        }
-        peer::record_json(node, "")?;
-        peer::hold(place)?;
-        node.enrol_device(der, &name, "join-code", w.by_yes)?;
-        let mut grant = peer::record_json(node, &fp)?;
-        grant["v"] = json!(1);
-        let grant = grant.to_string().into_bytes();
-        *window = None;
-        node.facts.join_code_until_ms = 0;
-        Ok(json!({"confirmation": session.confirmation()?, "grant": crate::fsutil::hex(&grant), "tag": session.seal(&grant)?}))
-    }
-
-    /// Open a join-code window: returns the code (``passphrase`` when given) and seconds it lasts. ``presigned``: the admit of the
-    /// device that will use the window was signed (and submitted here) before, so this device needs no signer to open it; the window
-    /// still admits nothing a person's key did not sign for. ``by_yes``: the call carried the person's ticket and the window act their
-    /// key signed under it, so this device may sign the admit of the one device that proves the code.
-    fn open_window(&self, passphrase: &str, ttl_s: u64, presigned: bool, by_yes: bool, effect: &AdmittedEffect) -> Result<Value> {
-        let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::AddDevice).map_err(activity_error)?;
-        let code = if passphrase.is_empty() { new_code()? } else { passphrase.to_string() };
-        if code.len() < 6 || code.len() > 200 {
-            return Err(Error::Invalid("a passphrase is 6 to 200 characters".into()));
-        }
-        let until = wall_ms() + ttl_s.clamp(1, 600) * 1000;
-        let mut node = tracked_node(&self.node, Source::Network)?;
-        if !presigned {
-            node.can_admit(by_yes)?;
-        }
-        *locked(&self.window)? = Some(if by_yes { Window::new(&code, until).by_yes() } else { Window::new(&code, until) });
-        node.facts.join_code_until_ms = until;
-        Ok(json!({"code": code, "expires_in_s": ttl_s.clamp(1, 600), "port": self.port, "fingerprint": self.me.fingerprint()}))
-    }
-
-    /// Join the device at ``addr`` using its code (without one, join its pool under policy
-    /// `open`, which needs its certificate fingerprint); this device must be alone in its pool.
-    pub fn join_pool(&self, addr: SocketAddr, passphrase: &str, fingerprint: &str) -> Result<Value> {
-        self.admitted(Source::Network, EffectFlow::Join, |op| self.join(addr, passphrase, fingerprint, op))
-    }
-    fn join(&self, addr: SocketAddr, passphrase: &str, fingerprint: &str, effect: &AdmittedEffect) -> Result<Value> {
-        let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::Join).map_err(activity_error)?;
-        let (alone, name) = {
-            let n = tracked_node(&self.node, Source::Network)?;
-            (n.members.can_join_other(), n.own_name())
-        };
-        if !alone {
-            return Err(Error::Denied("a device that is in a pool does not change pool".into()));
-        }
-        if passphrase.is_empty() {
-            if !crate::cert::valid_fingerprint(fingerprint) {
-                return Err(Error::Invalid("without a passphrase the device is named by its fingerprint".into()));
-            }
-            self.join_open(addr, fingerprint, effect).map_err(join_hint)?;
-            return Ok(json!({"pool": tracked_node(&self.node, Source::Network)?.members.id, "peer": fingerprint, "approved": self.approved_words()?}));
-        }
-        let mut c = PeerClient::connect(&self.me, addr, None)?;
-        let nonce = crate::fsutil::random_hex(16)?;
-        let mut s = Session::start(true, passphrase, &context_for(&nonce), &self.me.fingerprint(), &c.fingerprint);
-        let reply = c.call(&json!({"op": "join_exchange", "message": s.message(), "nonce": nonce, "name": name}))?;
-        s.receive(reply["message"].as_str().unwrap_or(""))?;
-        let reply = c.call(&json!({"op": "join_confirm", "confirmation": s.confirmation()?, "port": self.port}))?;
-        if !s.check(reply["confirmation"].as_str().unwrap_or("")) {
-            return Err(Error::Denied("the device did not prove it knew the code".into()));
-        }
-        let grant = reply["grant"].as_str().and_then(unhex).ok_or_else(|| Error::Invalid("the grant is hex".into()))?;
-        if !s.open(&grant, reply["tag"].as_str().unwrap_or("")) {
-            return Err(Error::Denied("the grant does not carry the exchange's tag".into()));
-        }
-        let grant: Value = serde_json::from_slice(&grant)?;
-        self.adopt(&c, &grant, addr)?;
-        let ask = peer::hello_request(&*tracked_node(&self.node, Source::Network)?);
-        if let Ok(hello) = c.call(&ask) {
-            tracked_node(&self.node, Source::Network)?.observe_build(&c.fingerprint, &hello);
-        }
-        Ok(json!({"pool": grant["pool"], "peer": c.fingerprint, "approved": self.approved_words()?}))
-    }
-
-    /// How the pool this device is in approves a change, in the words the joiner's screen shows (a pool approved by a typed yes says so plainly).
-    fn approved_words(&self) -> Result<Value> {
-        let node = tracked_node(&self.node, Source::Network)?;
-        Ok(node.members.gov().map_or(Value::Null, |g| json!(g.state().chain.latest().charter.floors.sensitive.approval())))
-    }
-
     // -- sync -------------------------------------------------------------
     /// Swap pool records and boards with every active member we can reach; the number reached. A member whose last dials failed is left
     /// alone until its backoff ends (a second, then twice as long, up to a minute) unless ``force``: a device nothing can reach does not
@@ -578,6 +432,9 @@ impl Net {
     }
     fn sync_round(&self, force: bool, effect: &AdmittedEffect) -> Result<usize> {
         let _child=self.activity.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
+        if let Some(net) = self.this.get().and_then(Weak::upgrade) {
+            net.overlay_tick();
+        }
         let targets = self.sync_targets(force)?;
         // each member on a thread of its own: one that is slow to answer holds up the next no longer than `HEAD_START`
         let reached = std::thread::scope(|scope| -> Result<usize> {
@@ -604,7 +461,10 @@ impl Net {
         let now = wall_ms();
         Ok(n.members.active().into_iter().filter(|d| d.fingerprint != me)
             .filter(|d| force || n.facts.peers.get(&d.fingerprint).is_none_or(|f| f.retry_at_ms <= now))
-            .filter_map(|d| n.facts.peers.get(&d.fingerprint).and_then(|f| f.addr.clone()).map(|a| (d.fingerprint, a))).collect())
+            .filter_map(|d| {
+                let direct = n.facts.peers.get(&d.fingerprint).and_then(|f| f.addr.clone());
+                direct.or_else(|| self.overlay_address(&d.fingerprint).map(|_| String::new())).map(|a| (d.fingerprint, a))
+            }).collect())
     }
 
     /// Dial the member ``fp`` at ``addr``, exchange with it within `SYNC_FOR` and record how that went; whether it was reached. What one
@@ -614,8 +474,7 @@ impl Net {
         if !tracked_node(&self.node, Source::Network)?.members.is_active(fp) {
             return Ok(false);
         }
-        let result = addr.parse::<SocketAddr>().map_err(|e| Error::Invalid(e.to_string()))
-            .and_then(|a| self.dial_member(fp, a))
+        let result = self.dial_known(fp, addr.parse().ok())
             .and_then(move |mut c| {
                 c.done_within(SYNC_FOR);
                 self.compatible(&mut c)?;
@@ -675,8 +534,8 @@ impl Net {
         if !self.is_member(fp) {
             return Ok(());
         }
-        let mut c = PeerClient::connect_long(&self.me, addr, Some(fp))?;
-        self.vouch_member(fp, addr.ip());
+        let (mut c, ip) = self.reach(fp, Some(addr), true)?;
+        self.vouch_member(fp, ip);
         if let Some(slot) = locked(&self.attaching)?.get_mut(fp) {
             *slot = c.closer();
         }
@@ -684,7 +543,7 @@ impl Net {
         self.session_opened(fp);
         drop(setup);
         drop(admitted);
-        let ended = c.serve(self, addr.ip());
+        let ended = c.serve(self, ip);
         self.session_closed(fp);
         ended.map(|_| ())
     }
@@ -789,7 +648,7 @@ impl Net {
                 other => return other,
             }
         }
-        let addr = addr.ok_or_else(|| Error::Invalid("this device has no address for it and it has not connected to this device: a device behind NAT cannot be dialed, it connects to the members whose address it has; wait for it to sync, which it does by itself".into()))?;
+        let addr = addr.or_else(|| self.overlay_address(fp).map(|ip| SocketAddr::new(ip, self.port))).ok_or_else(|| Error::Invalid("this device has no address for it and it has not connected to this device: a device behind NAT cannot be dialed, it connects to the members whose address it has; wait for it to sync, which it does by itself".into()))?;
         let mut c = self.dial_member(fp, addr).map_err(|e| match e {
             Error::Io(io) => Error::Invalid(format!("{io} at {addr}, and it has not connected to this device: a device behind NAT cannot be dialed, it connects to the members whose address it has; wait for its next sync")),
             other => other,
@@ -800,8 +659,11 @@ impl Net {
     /// Ask the peer for its build and remember it; refuse to sync with a peer on another wire version, saying how to fix it.
     fn compatible(&self, c: &mut PeerClient) -> Result<()> {
         let ask = peer::hello_request(&*tracked_node(&self.node, Source::Network)?);
+        let mut ask = ask;
+        ask["tail"] = json!(self.overlay_own());
         let hello = c.call(&ask)?;
         let mut node = tracked_node(&self.node, Source::Network)?;
+        self.overlay_learn(&node, &c.fingerprint, &hello);
         node.observe_build(&c.fingerprint, &hello);
         let theirs = crate::build::Seen::read(&hello);
         if theirs.wire != node.build.wire {
@@ -814,6 +676,7 @@ impl Net {
     /// One round of the periodic sync: a thread for each member due, started as `sync_once` starts them, no exchange waited for to its
     /// end, and none for a member whose last is still out. A member no exchange could be started for is taken up at a later round.
     fn sync_due(self: &Arc<Net>) -> Result<()> {
+        self.overlay_tick();
         let _round = self.activity.admit_effect(Source::Sync, EffectFlow::Sync).map_err(activity_error)?;
         for (fp, addr) in self.sync_targets(false)? {
             if !locked(&self.syncing)?.insert(fp.clone()) {
@@ -852,7 +715,7 @@ impl Net {
         match parsed {
             Ok(c) if NETWORK.contains(&c.method.as_str()) => respond(request, self.network(&c, peer)),
             Ok(c) if c.method == "pool_status" => match tracked_node(&self.node, Source::Network) {
-                Ok(mut n) => respond(request, n.gov_tick().map(|_| merged(n.pool_status(), self.network_facts(n.members.can_join_other())))),
+                Ok(mut n) => respond(request, n.gov_tick().map(|_| merged(merged(n.pool_status(), self.overlay_status(&n)), self.network_facts(n.members.can_join_other())))),
                 Err(error) => respond(request, Err(error)),
             },
             _ => {
@@ -860,8 +723,11 @@ impl Net {
                     Ok(mut n) => crate::api::handle(&mut n, request, peer),
                     Err(error) => respond(request, Err(error)),
                 };
-                if matches!(request["method"].as_str(), Some("member_remove" | "pool_submit")) {
+                if matches!(request["method"].as_str(), Some("member_remove" | "pool_submit" | "pool_leave")) {
                     self.drop_removed();
+                    if let Some(net) = self.this.get().and_then(Weak::upgrade) {
+                        net.overlay_tick();
+                    }
                 }
                 reply
             }
@@ -895,7 +761,22 @@ impl Net {
                 self.join(addr, text("passphrase"), text("fingerprint"), op)
             }),
             "shard_call" => self.shard_call(c, peer),
+            "tail_join" => {
+                let mut node = tracked_node(&self.node, Source::Network)?;
+                let holder = crate::poolapi::session_from(&mut node, &c.token, peer)?;
+                self.overlay_founder(&node, &holder)?;
+                node.record_event("tailnet_join", &holder.name, "")?;
+                drop(node);
+                let net = self.this.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid("the network is stopping".into()))?;
+                net.overlay_join(text("key"), text("control"))
+            }
             "service_authorize" => self.authorize_service(text("fingerprint")),
+            "tail_give" => {
+                let mut node = tracked_node(&self.node, Source::Network)?;
+                let holder = crate::poolapi::session_from(&mut node, &c.token, peer)?;
+                self.overlay_founder(&node, &holder)?;
+                self.overlay_give(&mut node, text("fingerprint"), text("key"), text("control"), text("error"))
+            }
             _ => Err(Error::Invalid("unknown network method".into())),
         }
     }
@@ -988,5 +869,7 @@ impl Net {
     }
 }
 
+mod join;
+mod overlay;
 #[cfg(test)]
 mod tests;

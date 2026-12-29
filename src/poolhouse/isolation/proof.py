@@ -70,6 +70,8 @@ class Services:
     model_port: int
     session_socket: str = ""
     toolchains: tuple[str, ...] = ()
+    withheld: tuple[int, ...] = ()
+    """A closed Windows box: the loopback ports of this computer it must not reach, the model bridge's own and the model server's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,7 +386,8 @@ def run(profile: Profile, services: Services, *, via: Backend | None = None, bud
     """Prove ``profile``: run the probe inside it, wait up to ``budget`` seconds for it and judge every attempt. Returns the `Proof`, or raises
     `IsolationFailed` for the first attempt that showed more than the profile allows (a control that failed included), and when none did but the
     time ran out first, for the first attempt not answered, saying that. ``lan`` is whether the parent listens on this machine's own LAN address
-    for P08; without it the probe tries a documentation-range address, as it does on a machine with none. It never leaves an attempt out."""
+    for P08; without it the probe tries a documentation-range address, as it does on a machine with none. It never leaves an attempt out. A
+    Windows box is judged by `proof_windows.run`."""
     began = time.monotonic()
     with _canaries(lan) as held:
         held.trace_baseline = baseline_trace(held.bystander.pid)
