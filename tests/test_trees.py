@@ -14,6 +14,7 @@ import pytest
 
 from poolhouse import trees
 from poolhouse.serve.process import working_directories
+from tests.kit.commit_helpers import commit
 
 REPO = Path(__file__).resolve().parent.parent
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -27,12 +28,6 @@ def git(where: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def commit(where: Path, name: str) -> None:
-    (where / name).write_text(name)
-    git(where, "add", name)
-    git(where, "commit", "-qm", "c", "--no-verify")
-
-
 def make_repo(tmp_path: Path) -> Path:
     """A repository on branch dev with one commit and a .gitignore."""
     root = tmp_path / "main"
@@ -40,7 +35,7 @@ def make_repo(tmp_path: Path) -> Path:
     git(root, "init", "-q", "-b", "dev")
     (root / ".gitignore").write_text(IGNORED)
     git(root, "add", ".gitignore")
-    commit(root, "base")
+    commit(root, "base", no_verify=True)
     return root
 
 
@@ -59,7 +54,7 @@ def tree(main: Path, name: str) -> Path:
 def landed(main: Path, name: str) -> Path:
     """A worktree whose one commit development holds."""
     path = tree(main, name)
-    commit(path, f"{name}-file")
+    commit(path, f"{name}-file", no_verify=True)
     git(main, "merge", "-q", "--ff-only", name)
     return path
 
@@ -93,7 +88,7 @@ def test_a_clean_tree_with_every_commit_in_development_is_landed(main):
 
 def test_a_tree_with_no_commit_yet_is_new_and_not_landed(main):
     tree(main, "fresh")
-    commit(main, "advance")
+    commit(main, "advance", no_verify=True)
     row = standing(main)["fresh"]
     assert row["new"] and not row["landed"] and row["unlanded"] == 0 and row["dirty"] == 0
 
@@ -122,7 +117,7 @@ def test_a_tree_a_live_agent_owns_waits_a_day_and_a_released_one_does_not(main):
 
 def test_a_commit_development_lacks_makes_the_tree_work_until_development_holds_it(main):
     path = tree(main, "work")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     row = standing(main)["work"]
     assert not row["landed"] and row["unlanded"] == 1 and row["ahead"] == 1
     assert sweep(main) == [] and path.exists()
@@ -133,8 +128,8 @@ def test_a_commit_development_lacks_makes_the_tree_work_until_development_holds_
 
 def test_a_commit_development_holds_only_as_a_patch_is_kept(main):
     path = tree(main, "picked")
-    commit(path, "f1")
-    commit(main, "advance")
+    commit(path, "f1", no_verify=True)
+    commit(main, "advance", no_verify=True)
     git(main, "cherry-pick", "picked")
     assert git(main, "merge-base", "dev", "picked") != git(main, "rev-parse", "picked")
     assert not standing(main)["picked"]["landed"]
@@ -150,7 +145,7 @@ def test_listing_never_runs_a_configured_merge_driver(main):
     path = tree(main, "driver")
     (path / "base").write_text("branch change\n")
     git(path, "commit", "-qam", "change", "--no-verify")
-    commit(main, "advance")
+    commit(main, "advance", no_verify=True)
     git(main, "cherry-pick", "driver")
     (main / "base").write_text("different development change\n")
     git(main, "commit", "-qam", "later change", "--no-verify")
@@ -164,8 +159,8 @@ def test_listing_never_runs_a_configured_merge_driver(main):
 @pytest.mark.parametrize("override", ["replace", "graft"])
 def test_history_overrides_cannot_make_unlanded_work_look_landed(main, override):
     path = tree(main, "hidden-work")
-    commit(path, "unique")
-    commit(main, "development")
+    commit(path, "unique", no_verify=True)
+    commit(main, "development", no_verify=True)
     dev, work = git(main, "rev-parse", "dev"), git(main, "rev-parse", "hidden-work")
     if override == "replace":
         git(main, "replace", "--graft", dev, work)
@@ -179,8 +174,8 @@ def test_history_overrides_cannot_make_unlanded_work_look_landed(main, override)
 
 def test_a_reverted_patch_does_not_make_the_original_tree_landed(main):
     path = tree(main, "reverted")
-    commit(path, "f1")
-    commit(main, "advance")
+    commit(path, "f1", no_verify=True)
+    commit(main, "advance", no_verify=True)
     git(main, "cherry-pick", "reverted")
     git(main, "revert", "--no-edit", "HEAD")
     assert git(main, "cherry", "dev", "reverted").startswith("-")
@@ -191,7 +186,7 @@ def test_a_reverted_patch_does_not_make_the_original_tree_landed(main):
 
 def test_a_merge_development_lacks_is_unlanded_even_when_every_patch_is_in(main):
     other, merged = tree(main, "other"), tree(main, "merged")
-    commit(other, "f1")
+    commit(other, "f1", no_verify=True)
     git(main, "merge", "-q", "--ff-only", "other")
     git(merged, "merge", "-q", "--no-ff", "-m", "merge", "other")
     row = standing(main)["merged"]
@@ -238,7 +233,7 @@ def test_files_a_build_or_a_test_run_recreates_do_not_make_a_tree_work(main):
 def test_an_unfinished_merge_keeps_the_tree(main):
     path = tree(main, "merging")
     other = tree(main, "rival")
-    commit(path, "same")
+    commit(path, "same", no_verify=True)
     (other / "same").write_text("different")
     git(other, "add", "same")
     git(other, "commit", "-qm", "c", "--no-verify")
@@ -250,7 +245,7 @@ def test_an_unfinished_merge_keeps_the_tree(main):
 
 def test_sweep_removes_a_landed_tree_and_its_branch_once_it_is_old(main):
     path = tree(main, "done")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     git(main, "merge", "-q", "--ff-only", "done")
     assert sweep(main, 0.0) == [] and path.exists()
     assert sweep(main, OLD) == ["done"]
@@ -267,7 +262,7 @@ def test_sweep_keeps_a_young_landed_tree(main):
 def test_sweep_keeps_locked_trees_and_work(main):
     locked, work = tree(main, "locked"), tree(main, "work")
     git(main, "worktree", "lock", "--reason", "foreign operation", str(locked))
-    commit(work, "f1")
+    commit(work, "f1", no_verify=True)
     assert sweep(main) == []
     assert locked.exists() and work.exists()
 
@@ -275,7 +270,7 @@ def test_sweep_keeps_locked_trees_and_work(main):
 def test_sweep_removes_a_detached_landed_tree(main):
     path = main.parent / "loose"
     git(main, "worktree", "add", "-q", "--detach", str(path))
-    commit(path, "loose-file")
+    commit(path, "loose-file", no_verify=True)
     git(main, "merge", "-q", "--ff-only", git(path, "rev-parse", "HEAD"))
     assert standing(main)["loose"]["branch"] == "(detached)" and standing(main)["loose"]["landed"]
     assert sweep(main) == ["loose"] and not path.exists()
@@ -298,7 +293,7 @@ def test_sweep_reports_a_landed_tree_it_could_not_remove(main, monkeypatch):
 
 def test_close_landed_refuses_work_and_names_the_other_ways(main):
     path = tree(main, "work")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     (path / "scratch.txt").write_text("unsaved")
     with pytest.raises(trees.Refused, match=r"1 unlanded commits, 1 dirty files.*--bundle / --abandon"):
         trees.close(main, path, ("landed", ""))
@@ -307,7 +302,7 @@ def test_close_landed_refuses_work_and_names_the_other_ways(main):
 
 def test_abandon_needs_a_reason_and_keeps_the_branch_with_it(main):
     path = tree(main, "stale")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     with pytest.raises(trees.Refused, match="reason"):
         trees.close(main, path, ("abandon", " "))
     done = trees.close(main, path, ("abandon", "superseded by another branch"))
@@ -319,7 +314,7 @@ def test_abandon_needs_a_reason_and_keeps_the_branch_with_it(main):
 def test_abandon_will_not_drop_unlanded_commits_that_belong_to_no_branch(main):
     path = main.parent / "loose"
     git(main, "worktree", "add", "-q", "--detach", str(path))
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     with pytest.raises(trees.Refused, match="--bundle"):
         trees.close(main, path, ("abandon", "why"))
     assert path.exists()
@@ -327,7 +322,7 @@ def test_abandon_will_not_drop_unlanded_commits_that_belong_to_no_branch(main):
 
 def test_the_bundle_is_created_and_verified_before_the_tree_goes(main):
     path = tree(main, "keep")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     head = git(path, "rev-parse", "HEAD")
     done = trees.close(main, path, ("bundle", ""))
     assert not path.exists()
@@ -341,7 +336,7 @@ def test_the_bundle_is_created_and_verified_before_the_tree_goes(main):
 
 def test_a_bundle_that_does_not_hold_the_tip_leaves_the_tree_and_no_reference(main, monkeypatch):
     path = tree(main, "unproven")
-    commit(path, "f1")
+    commit(path, "f1", no_verify=True)
     original = trees.git
 
     def empty(root, *args):
@@ -355,12 +350,12 @@ def test_a_bundle_that_does_not_hold_the_tip_leaves_the_tree_and_no_reference(ma
 
 def test_a_commit_made_while_the_bundle_was_written_keeps_the_tree(main, monkeypatch):
     path = tree(main, "race")
-    commit(path, "first")
+    commit(path, "first", no_verify=True)
     original = trees.bundle
 
     def moved(primary, row, tip):
         saved = original(primary, row, tip)
-        commit(path, "second")
+        commit(path, "second", no_verify=True)
         return saved
 
     monkeypatch.setattr(trees, "bundle", moved)
@@ -371,7 +366,7 @@ def test_a_commit_made_while_the_bundle_was_written_keeps_the_tree(main, monkeyp
 
 def test_bundle_refuses_dirty_work_and_a_tree_with_nothing_to_bundle(main):
     dirty, clean = tree(main, "dirty"), tree(main, "clean")
-    commit(dirty, "f1")
+    commit(dirty, "f1", no_verify=True)
     (dirty / "x").write_text("x")
     with pytest.raises(trees.Refused, match="dirty"):
         trees.close(main, dirty, ("bundle", ""))
@@ -463,7 +458,7 @@ def test_rebuildable_caches_allow_a_normal_landed_close(main, monkeypatch):
 
 def test_a_landed_tree_closes_with_the_modules_of_a_subproject_installed(main):
     (main / "app").mkdir()
-    commit(main, "app/package.json")
+    commit(main, "app/package.json", no_verify=True)
     (main / ".git" / "info" / "exclude").write_text("node_modules/\n")
     path = tree(main, "frontend")
     (path / "app" / "node_modules" / "pkg").mkdir(parents=True)
@@ -489,7 +484,7 @@ def run(main: Path, *args: str) -> subprocess.CompletedProcess:
 def test_the_script_lists_work_and_landed_trees(main):
     landed(main, "merged")
     work = tree(main, "work")
-    commit(work, "f1")
+    commit(work, "f1", no_verify=True)
     (work / "note").write_text("x")
     tree(main, "fresh")
     out = run(main)
@@ -509,7 +504,7 @@ def test_the_script_reports_an_unreadable_tree_and_exits_1(main):
 
 def test_the_script_closes_and_sweeps(main):
     work, done = tree(main, "work"), landed(main, "done")
-    commit(work, "f1")
+    commit(work, "f1", no_verify=True)
     assert run(main, "close", str(work), "--landed").returncode == 2 and work.exists()
     assert run(main, "close", str(work), "--abandon", "test").returncode == 0 and not work.exists()
     first = run(main, "sweep").stdout
@@ -564,7 +559,7 @@ def test_a_submodule_edit_hidden_by_the_ignore_setting_makes_the_tree_work(main,
     inner = tmp_path / "inner"
     inner.mkdir()
     git(inner, "init", "-q", "-b", "dev")
-    commit(inner, "x")
+    commit(inner, "x", no_verify=True)
     git(main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(inner), "sub")
     git(main, "commit", "-qm", "sub", "--no-verify")
     path = tree(main, "withsub")

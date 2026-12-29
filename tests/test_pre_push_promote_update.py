@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.commit_helpers import commit
+
 REPO = Path(__file__).resolve().parent.parent
 PATCH = REPO / "docs" / "hooks-protected.patch"
 ZERO = "0" * 40
@@ -21,13 +23,6 @@ def git(where: Path, *args: str) -> str:
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     return subprocess.run(["git", "-C", str(where), *args], check=True, text=True,
                           capture_output=True, env=env).stdout.strip()
-
-
-def commit(where: Path, name: str) -> str:
-    (where / name).write_text(name)
-    git(where, "add", name)
-    git(where, "commit", "-q", "-m", name)
-    return git(where, "rev-parse", "HEAD")
 
 
 @pytest.fixture

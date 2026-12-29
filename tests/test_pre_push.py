@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.workspace.harness_ancestry import under_harness
+from tests.kit.commit_helpers import commit
 
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "hooks" / "pre-push"
 ZERO = "0" * 40
@@ -19,14 +20,6 @@ def git(where: Path, *args: str) -> str:
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     return subprocess.run(["git", "-C", str(where), *args], check=True, text=True,
                           capture_output=True, env=env).stdout.strip()
-
-
-def commit(where: Path, name: str, text: str) -> str:
-    (where / name).parent.mkdir(parents=True, exist_ok=True)
-    (where / name).write_text(text)
-    git(where, "add", name)
-    git(where, "commit", "-q", "-m", name)
-    return git(where, "rev-parse", "HEAD")
 
 
 @pytest.fixture

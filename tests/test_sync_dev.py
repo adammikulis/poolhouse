@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.commit_helpers import commit
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sync-dev"
 DEV = "devline"
 
@@ -17,12 +19,6 @@ def git(cwd: Path, *args: str) -> str:
            "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
     done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
     return done.stdout.strip()
-
-
-def commit(repo: Path, name: str) -> None:
-    (repo / name).write_text(name)
-    git(repo, "add", name)
-    git(repo, "commit", "-q", "-m", name)
 
 
 class World:
