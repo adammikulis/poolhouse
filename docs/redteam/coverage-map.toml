@@ -1490,6 +1490,13 @@ tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument
 note = "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
 
 [[group]]
+match = ["spawn:isolation/closed_box.py:_git_root"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_windows_closed.py::test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install"]
+note = "git is asked where it is installed with no shell; an answer that leads to the home, a shared tree, no install or nowhere is refused and nothing is copied."
+
+[[group]]
 match = ["spawn:*"]
 status = "partial"
 tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]

@@ -226,9 +226,9 @@ def test_the_model_relay_reaches_the_server_for_the_box_alone_and_copies_a_hosti
         windows_container.delete(box)
 
 
-def fake_home(tmp_path: Path, monkeypatch, *files: str) -> Path:
+def own_home(tmp_path: Path, monkeypatch, *files: str) -> Path:
     """A home of nobody's holding ``files``, each with its own path as its content; `home.user_home` answers it."""
-    person = tmp_path / "fake-home"
+    person = tmp_path / "own-home"
     for name in files:
         (person / name).parent.mkdir(parents=True, exist_ok=True)
         (person / name).write_text(name)
@@ -262,7 +262,7 @@ def viewed(tmp_path: Path, binary: Path):
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
 @pytest.mark.parametrize("program", [".local/bin/claude.exe", ".cargo/bin/codex.exe"])
 def test_a_harness_in_a_bin_folder_of_the_home_is_copied_alone(rig, tmp_path, monkeypatch, program):  # noqa: F811
-    person = fake_home(tmp_path, monkeypatch, program, ".local/share/tool/token", ".cargo/credentials.toml")
+    person = own_home(tmp_path, monkeypatch, program, ".local/share/tool/token", ".cargo/credentials.toml")
     view = viewed(tmp_path, person / program)
     assert Path(view.install).read_text() == program and view.program(str(person / program)) == view.install
     assert not {"token", "credentials.toml"} & copied()
@@ -273,7 +273,7 @@ def test_a_release_is_copied_without_what_its_links_lead_to_outside_it(rig, tmp_
     import _winapi
 
     release = ".codex/packages/standalone/releases/1.0"
-    person = fake_home(tmp_path, monkeypatch, f"{release}/bin/codex.exe", f"{release}/codex-package.json", f"{release}/codex-path/rg.exe",
+    person = own_home(tmp_path, monkeypatch, f"{release}/bin/codex.exe", f"{release}/codex-package.json", f"{release}/codex-path/rg.exe",
                        ".codex/auth.json", "secrets/canary")
     _winapi.CreateJunction(str(person / "secrets"), str(person / release / "out"))
     _winapi.CreateJunction(str(person / release), str(person / release / "codex-path" / "round"))   # a cycle is not followed
@@ -288,7 +288,7 @@ def test_git_of_one_account_is_copied_only_as_a_git_install_and_else_refused(rig
     from poolhouse.isolation.refusals import IsolationRefused
 
     install = "scoop/apps/git/current"
-    person = fake_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "bin/git.exe", "canary", "scoop/persist/token",
+    person = own_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "bin/git.exe", "canary", "scoop/persist/token",
                        f"{install}/cmd/git.exe", f"{install}/mingw64/libexec/git-core/git-core.exe")
     monkeypatch.setattr(closed_box, "git_directory", lambda: (str(person / "bin"),))
     with pytest.raises(IsolationRefused, match="git"):
@@ -302,7 +302,7 @@ def test_git_of_one_account_is_copied_only_as_a_git_install_and_else_refused(rig
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
 def test_an_interpreter_is_copied_without_what_else_its_folder_holds(rig, tmp_path, monkeypatch):  # noqa: F811
-    person = fake_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "conda/python.exe", "conda/Lib/os.py", "conda/.condarc",
+    person = own_home(tmp_path, monkeypatch, ".local/bin/claude.exe", "conda/python.exe", "conda/Lib/os.py", "conda/.condarc",
                        "conda/envs/other/secret")
     monkeypatch.setattr(sys, "base_prefix", str(person / "conda"))
     monkeypatch.setattr("poolhouse.isolation.closed_box.base_python", lambda: str(person / "conda" / "python.exe"))
@@ -354,3 +354,32 @@ def test_the_drive_letters_of_a_killed_launcher_go_at_the_next_launch(rig, tmp_p
         assert target() == ""
     finally:
         windows_container.unmapped(letter, str(folder))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install(tmp_path, monkeypatch):
+    """A shim in a folder of the person's names where its git is (`git --exec-path`): an answer that leads anywhere but a recognised install is
+    refused."""
+    import subprocess
+
+    from poolhouse.isolation import closed_box
+    from poolhouse.isolation.refusals import IsolationRefused
+
+    person = own_home(tmp_path, monkeypatch, "scoop/shims/git.exe", "scoop/apps/git/current/cmd/git.exe",
+                      "scoop/apps/git/current/mingw64/libexec/git-core/git-core.exe", "scoop/mingw64/libexec/git-core/x")
+    asked = []
+
+    def answer(said: Path):
+        def run(argv, **options):
+            asked.append((argv, options.get("shell", False)))
+            return subprocess.CompletedProcess(argv, 0, f"{said}\n", "")
+
+        monkeypatch.setattr(closed_box.subprocess, "run", run)
+        return closed_box._git_root(str(person / "scoop/shims"))
+
+    install = person / "scoop/apps/git/current"
+    assert answer(install / "mingw64/libexec/git-core") == str(install.resolve())
+    for hostile in (person / "scoop/mingw64/libexec/git-core", person / "a/b/c", Path("nonsense")):
+        with pytest.raises(IsolationRefused, match="git"):
+            answer(hostile)
+    assert asked[0] == ([str((person / "scoop/shims/git.exe").resolve()), "--exec-path"], False)

@@ -1,7 +1,7 @@
 {
- "surfaces": 908,
+ "surfaces": 909,
  "by_status": {
-  "covered": 597,
+  "covered": 598,
   "partial": 162,
   "uncovered": 51,
   "n/a": 98,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 94,
+   "covered": 95,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -11691,6 +11691,18 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:isolation/closed_box.py:_git_root",
+   "kind": "spawn",
+   "source": "isolation/closed_box.py:_git_root",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows_closed.py::test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install"
+   ],
+   "note": "git is asked where it is installed with no shell; an answer that leads to the home, a shared tree, no install or nowhere is refused and nothing is copied."
   },
   {
    "id": "spawn:isolation/ports.py:in_use",
