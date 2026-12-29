@@ -124,7 +124,7 @@
 
   class PoolActions extends HTMLElement {
     /** ``choices``: one button per action, each opening its panel (the Pool tab); without, every panel shows at once (the first-run wizard). */
-    setup({ onComplete, founded = false, pool = {}, before = async () => {}, choices: offer = true }) {
+    setup({ onComplete, founded = false, founder = false, pool = {}, before = async () => {}, choices: offer = true }) {
       /** ``changes``: whether the action changes which pool this device is in, so the screen around the form is drawn again. */
       const act = async (button, note, working, path, options, success, changes = true) => {
         button.disabled = true;
@@ -210,7 +210,7 @@
           el("details", { id: "pool-join-open" }, el("summary", {}, "Join an open pool without a code"),
             el("label", { for: "pool-join-fingerprint-in" }, "Fingerprint (instead of a code, on the same network)"), fingerprint),
           join, joinNote),
-        ...(founded && offer ? [awayPanel(pool, act)] : [])];
+        ...(founder && offer ? [awayPanel(pool, act)] : [])];
       /** One button per thing a person does here; each opens its panel and closes the others. */
       const choice = (label, id, opened = () => {}) => {
         const button = el("button", { type: "button", class: "ghost", "aria-controls": id, "aria-expanded": "false" }, label);
@@ -226,7 +226,8 @@
       const choices = [choice("Join another pool", "pool-join-form"),
         choice("Add a device", "pool-add-form", (button) => act(button, addNote, "Making a code…", "/ui/pool/add-device",
           { method: "POST", body: JSON.stringify({}) }, invitation, false)),
-        ...(founded ? [choice("Reach devices away from home", "pool-away-form")] : [choice("Found a new pool", "pool-found-form")])];
+        ...(founder ? [choice("Reach devices away from home", "pool-away-form")] : []),
+        ...(founded ? [] : [choice("Found a new pool", "pool-found-form")])];
       if (!offer) {
         // the wizard: no code is made until asked, so Add a device keeps a button of its own
         const make = el("button", { class: "small" }, "Add a device");

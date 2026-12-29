@@ -178,3 +178,13 @@ def test_another_devices_answer_cannot_name_itself_or_put_a_path_where_the_page_
     assert asking.everywhere() == [{"device": mine, "name": "b", "runs": [run], "projects": [project]}]
     told.update(runs="x", projects=None, error="refused")
     assert asking.everywhere() == [{"device": mine, "name": "b", "runs": [], "projects": [], "error": "refused"}]
+
+
+def test_a_phone_that_only_asks_is_never_called(monkeypatch):
+    """PLUMBING: the node's service rows are canned. A call to the phone's address would fail for every other member found with it."""
+    from poolhouse.fleet import service_pool as pools
+
+    phone = pools.Binding("0" * 32, "a" * 64, "phone", pools.ASKS_ONLY, "00", "b" * 64, "0" * 32, "compute")
+    rows = SimpleNamespace(services=lambda: [phone], own=lambda _identity: SimpleNamespace(device="c" * 64))
+    assert Member.discover(pool=rows, identity=SimpleNamespace(fingerprint="d" * 64)) == []
+    assert agent_devices.Asking(rows).devices() == []
