@@ -5,7 +5,6 @@ PLUMBING ONLY: no model is asked. The model is a named file that is never read a
 that writes the end of the run as `done`; the project checks, the node's project rule, the session and the job are real.
 """
 
-# ruff: noqa: F811  (the fixtures imported from other tests are these tests' arguments)
 from __future__ import annotations
 
 import shutil
@@ -14,7 +13,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_schedule import an_agent_job_step, unboxed  # noqa: F401 - unboxed is the fixture these tests use
+from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests use
+    an_agent_job_step,
+    unboxed,
+)
 
 from poolhouse import agent_job_record, caller, home, node_health, runtime_git
 from poolhouse.board import place, session

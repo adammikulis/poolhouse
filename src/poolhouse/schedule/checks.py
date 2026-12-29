@@ -25,7 +25,16 @@ from typing import Any
 
 import psutil
 
-from poolhouse import daily_checks, errors, harnessing, home, node_health, procscan, runtime_git, runtime_store
+from poolhouse import (
+    daily_checks,
+    errors,
+    harnessing,
+    home,
+    node_health,
+    procscan,
+    runtime_git,
+    runtime_store,
+)
 from poolhouse.board import place
 from poolhouse.board.client import Client
 from poolhouse.fleet import autostart, autostart_prepare, launch
