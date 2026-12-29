@@ -38,7 +38,7 @@ def serve(tmp_path, ident, authority, *, name):
     rows, nodes = authority
     device = str(len(rows) + 1) * 64
     rows.append({"device": device, "name": name, "endpoint": f"https://127.0.0.1:{httpd.server_port}",
-                 "cert": ident.der.hex(), "fingerprint": ident.fingerprint, "generation": "2" * 32, "service": "compute"})
+                 "cert": ident.der.hex(), "fingerprint": ident.fingerprint, "generation": "2" * 32, "service": "compute", "role": "owner"})
     nodes[str(pool.state)] = device
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, runner

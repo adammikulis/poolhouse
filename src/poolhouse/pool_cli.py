@@ -31,6 +31,8 @@ def parser() -> argparse.ArgumentParser:
                                  help="secure: devices join with a code (default); open: devices on this network can join without one")
         elif name == "add-device":
             command.add_argument("--ttl", type=int, default=300, help="seconds the join code remains valid")
+            command.add_argument("--role", choices=("guest", "owner"), default="guest",
+                                 help="guest: model calls only (default); owner: one of your own devices, made by your own session")
         elif name == "join":
             command.add_argument("code", nargs="?", default="", help=f"the code the other device showed (else {JOIN_CODE_ENV} in the environment)")
             command.add_argument("--host", required=True, help="the device offering the pool: its address, host:port or a web address it shows")
@@ -64,7 +66,7 @@ def execute(args: argparse.Namespace) -> Any:
         case "found":
             return pool.found(args.name, args.policy)
         case "add-device":
-            return pool.add_device(args.ttl)
+            return pool.add_device(args.ttl, args.role)
         case "join":
             return pool.join(args.host, args.code or os.environ.get(JOIN_CODE_ENV, ""), port=args.port, fingerprint=args.fingerprint)
         case "listen":

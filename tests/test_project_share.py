@@ -35,7 +35,7 @@ def one_pool(a, b) -> tuple[str, str]:
     """``b`` joins the pool ``a`` makes, with its code; the names the pool lists them under, ``a`` first."""
     a.use()
     ph.pool.found("home")
-    code = ph.pool.add_device()["code"]
+    code = ph.pool.add_device(role="owner")["code"]
     b.use()
     ph.pool.join("127.0.0.1", code, port=a.port)
     a.use()

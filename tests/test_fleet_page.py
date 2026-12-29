@@ -218,7 +218,7 @@ class TestFirstRun:
                 page.get_by_role("button", name="Found this pool", exact=True).click()
                 page.locator("#first-run").get_by_text("Connected to home.", exact=True).wait_for()
                 assert page.locator("#pool-found-form").count() == 0
-                page.get_by_role("button", name="Add a device", exact=True).click()
+                page.get_by_role("button", name="Add my device", exact=True).click()
                 page.wait_for_selector("#pool-join-code")
                 assert page.locator("#pool-join-address").inner_text() == f"127.0.0.1:{a.port}"
                 assert "approve" not in page.locator("#first-run").inner_text().lower()
@@ -233,7 +233,7 @@ class TestFirstRun:
         with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
             a.use()
             api.pool.found("home")
-            made = api.pool.add_device()
+            made = api.pool.add_device(role="owner")
             b.use()
             served = gated(Serving(tmp_path))  # as the app: a founded pool asks for the session the window holds
             try:
@@ -373,7 +373,7 @@ class TestThePoolView:
         with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
             a.use()
             api.pool.found("home", "open")
-            made = api.pool.add_device()
+            made = api.pool.add_device(role="owner")
             b.use()
             api.pool.join(made["addresses"][0], fingerprint=made["fingerprint"])
             theirs = api.pool.status().words  # what the screen of the computer that joined shows
@@ -396,7 +396,7 @@ class TestThePoolView:
         with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
             a.use()
             api.pool.found("home", "open")
-            made = api.pool.add_device()
+            made = api.pool.add_device(role="owner")
             b.use()
             api.pool.join(made["addresses"][0], fingerprint=made["fingerprint"])
             for computer, offered in ((a, 1), (b, 0)):
@@ -407,7 +407,7 @@ class TestThePoolView:
                     served.ui.setup_finished()
                     page, errors = open_page(served, cookie=served.cookie)
                     connections(page)
-                    page.get_by_role("button", name="Add a device", exact=True).wait_for()
+                    page.get_by_role("button", name="Add my device", exact=True).wait_for()
                     assert page.get_by_role("button", name="Reach devices away from home", exact=True).count() == offered
                     assert not errors
                 finally:
@@ -427,7 +427,7 @@ class TestThePoolView:
                 connections(page)
                 page.get_by_role("button", name="Join another pool", exact=True).click()
                 page.fill("#pool-join-host", "192.0.2.7")
-                page.get_by_role("button", name="Add a device", exact=True).click()
+                page.get_by_role("button", name="Add my device", exact=True).click()
                 page.wait_for_selector("#pool-join-code")
                 shown = page.locator("#pool-join-code").inner_text()
                 for _ in range(2):  # the screen reads the pool every few seconds, and the open window changes what it reads

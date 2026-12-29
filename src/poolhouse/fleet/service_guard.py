@@ -18,6 +18,7 @@ class ServiceGuard:
     _service_key = ""
     _service_generation = ""
     _owner_service = False
+    _guest = False
 
     def _service_current(self) -> None:
         if self._member:
@@ -36,7 +37,7 @@ class ServiceGuard:
         came over TLS from another machine, by a device that is a member; the answer is
         sent when it is not. ``body`` is what the request carried."""
         seen = self._screen.check(self, body)
-        verdict, self._member, self._group = seen.verdict, seen.member, ""
+        verdict, self._member, self._group, self._guest = seen.verdict, seen.member, "", seen.guest
         if seen.refusal is not None:
             self.close_connection = seen.kind == callers.STRANGER
             self._send(seen.refusal[0], {"error": seen.refusal[1]})

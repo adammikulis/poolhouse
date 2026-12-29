@@ -691,7 +691,7 @@ class Check:
         """A pool on the phone, founded from its own Pool screen when it is in none."""
         self.node_on()
         self.tab("Pool")
-        self.see("Add a device")
+        self.see("Add my device")
         if not pick(self.phone.nodes() or [], "Found a new pool"):
             return
         self.press("Found a new pool")
@@ -700,7 +700,7 @@ class Check:
             raise Failed("The pool's name could not be typed.")
         self.mine().hide_keyboard()
         self.press("Found this pool")
-        self.wait("the founded pool", lambda nodes: pick(nodes, "Add a device") and not pick(nodes, "Found a new pool"))
+        self.wait("the founded pool", lambda nodes: pick(nodes, "Add my device") and not pick(nodes, "Found a new pool"))
         self.report("founded a pool on the phone")
 
     def restart(self) -> None:

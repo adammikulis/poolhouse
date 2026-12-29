@@ -96,6 +96,8 @@ class Member:
     """How it came into the pool: ``found``, ``join-code``, ``open`` (without a code) and so on."""
     words: str = ""
     """The device's fingerprint words, to compare with what its screen shows: its name is whatever it chose."""
+    role: str = ""
+    """What it is in this pool: ``owner`` (one of the owner's devices) or ``guest`` (model calls only unless the owner gives more)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,7 +178,7 @@ def _member(raw: dict) -> Member:
     return Member(str(name), str(raw["fingerprint"]), raw.get("status") == "active", bool(raw.get("self")),
                   bool(raw.get("connected")), str(raw.get("addr") or ""), int(raw.get("last_seen_ms") or 0),
                   int(raw.get("last_sync_ms") or 0), str(raw.get("last_error") or ""), str(raw.get("reach") or "unknown"),
-                  str(raw.get("reach_hint") or ""), bool(raw.get("shared", True)), str(raw.get("by") or ""), _words(str(raw["fingerprint"])))
+                  str(raw.get("reach_hint") or ""), bool(raw.get("shared", True)), str(raw.get("by") or ""), _words(str(raw["fingerprint"])), str(raw.get("role") or ""))
 
 
 def _missing(gov: dict) -> str:
@@ -230,19 +232,20 @@ def listen(*, agreed: bool = False) -> Pool:
     return status()
 
 
-def add_device(ttl_s: int = 300) -> dict[str, object]:
+def add_device(ttl_s: int = 300, role: str = "guest") -> dict[str, object]:
     """Make a short-lived code for another device to join this pool with (policy ``secure``).
 
     Returns what the node answers (the ``code``, how long it is valid, its ``port`` and ``fingerprint``) with ``addresses``, what the other
     device types as this one's address (the one on the LAN first; empty while this device's network is off), and the pool's ``policy``. Show
     the code and an address to the person at the other device; they are typed there (or passed to `join`) within ``ttl_s`` seconds. Any
-    session of this device opens the window. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
+    session of this device opens the window for a guest; ``role`` ``owner`` (the device is one of the person's own, with everything of the
+    pool) is the person's own session's. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
     """
-    params: dict[str, object] = {"ttl_s": ttl_s}
+    params: dict[str, object] = {"ttl_s": ttl_s, "role": role}
     person = _node.person_session()
     session = person or _node.session()
     try:
-        params |= founding.ticket_for(session, "add_device", {"ttl_s": ttl_s})
+        params |= founding.ticket_for(session, "add_device", {"ttl_s": ttl_s, "role": role})
     except founding.Refusal as refused:
         if refused.needs != "none":
             raise  # without a ticket the node decides on the call itself

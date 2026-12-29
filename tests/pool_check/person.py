@@ -150,7 +150,7 @@ class RigPerson:
     def admit(self, host: FoundingDevice, joiner: FoundingDevice, how: str) -> dict:
         """The admin key admits ``joiner`` (by the certificate in its state directory) to the pool ``host`` is in; the act is submitted to ``host``."""
         der = joiner.certificate()
-        draft = host.admin("pool_draft", kind="admit", body={"cert": der, "name": joiner.name, "how": how, "via": ""})
+        draft = host.admin("pool_draft", kind="admit", body={"cert": der, "name": joiner.name, "how": how, "via": "", "person": host.admin("pool_status")["pool"]})
         return host.admin("pool_submit", act=self.signed(draft))
 
     def remove_member(self, host: Device, fingerprint: str) -> dict:

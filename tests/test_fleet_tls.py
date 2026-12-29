@@ -50,7 +50,7 @@ def service_authority(tmp_path, monkeypatch):
     client = tls.identity(tmp_path / "client", "client")
     monkeypatch.setattr(tls, "local", lambda: client)
     rows = [{"device": "1" * 64, "name": "client", "endpoint": "https://127.0.0.1:9444",
-             "cert": client.der.hex(), "fingerprint": client.fingerprint, "generation": "1" * 32, "service": "compute"}]
+             "cert": client.der.hex(), "fingerprint": client.fingerprint, "generation": "1" * 32, "service": "compute", "role": "owner"}]
     server_nodes = {}
     def node(state, method, params=None):
         if method == "pool_status":
@@ -77,7 +77,7 @@ def serve(tmp_path, ident, authority, *, name="d", host="127.0.0.1", **daemon):
     rows, nodes = authority
     device = str(len(rows) + 1) * 64
     rows.append({"device": device, "name": name, "endpoint": f"https://127.0.0.1:{httpd.server_port}",
-                 "cert": ident.der.hex(), "fingerprint": ident.fingerprint, "generation": "2" * 32, "service": "compute"})
+                 "cert": ident.der.hex(), "fingerprint": ident.fingerprint, "generation": "2" * 32, "service": "compute", "role": "owner"})
     nodes[str(pool.state)] = device
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     token = Pool().secret(ident.fingerprint)

@@ -42,7 +42,7 @@ def one_pool(a, b) -> None:
     """``a`` makes a pool and ``b`` joins it with the code, as two people at two screens would."""
     a.use()
     ph.pool.found("home")
-    made = ph.pool.add_device()
+    made = ph.pool.add_device(role="owner")
     b.use()
     ph.pool.join("127.0.0.1", made["code"], port=a.port)
 
@@ -120,7 +120,7 @@ def test_the_code_comes_with_an_address_the_other_computer_can_type(two):
     a, b = two
     a.use()
     ph.pool.found("home")
-    made = ph.pool.add_device()
+    made = ph.pool.add_device(role="owner")
     assert made["addresses"] == [f"127.0.0.1:{a.port}"] and made["policy"] == "secure"
     b.use()
     ph.pool.join(made["addresses"][0], made["code"])
@@ -133,7 +133,7 @@ def test_a_computer_joins_at_what_was_typed(node_binary, monkeypatch, listens, t
     with computers(node_binary, monkeypatch, listens, "127.0.0.1") as (a, b):
         a.use()
         ph.pool.found("home")
-        made = ph.pool.add_device()
+        made = ph.pool.add_device(role="owner")
         b.use()
         ph.pool.join(typed, made["code"], port=a.port)
         assert ph.pool.status().name == "home"
@@ -147,7 +147,7 @@ def test_a_member_says_which_computer_adds_devices(two):
     with pytest.raises(ph.pool.Refusal) as refused:
         ph.pool.add_device()
     said = str(refused.value)
-    assert "the desk computer" in said and "the computer that made it" in said and "Add a device" in said, said
+    assert "the desk computer" in said and "the computer that made it" in said and "Add my device" in said, said
     assert "OK" not in said and "denied" not in said, said
 
 
@@ -156,7 +156,7 @@ def test_an_open_pool_is_joined_by_the_page_with_the_fingerprint_and_no_code(two
     a, b = two
     a.use()
     ph.pool.found("home", "open")
-    made = ph.pool.add_device()
+    made = ph.pool.add_device(role="owner")
     assert made["policy"] == "open"
     b.use()
     serving = Serving(tmp_path)

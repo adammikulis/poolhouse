@@ -17,7 +17,7 @@ def services(tmp_path, monkeypatch):
     a conflicting certificate) to see it refuse them; a real node's replies are what tests/test_decision_authority.py and the Studio tests read."""
     identities = [tls.identity(tmp_path / name, name) for name in ("one", "two", "three")]
     rows = [{"device": str(number) * 64, "name": f"device-{number}", "endpoint": f"https://127.0.0.1:{9000 + number}",
-             "cert": identity.der.hex(), "fingerprint": identity.fingerprint, "generation": str(number) * 32, "service": "compute"}
+             "cert": identity.der.hex(), "fingerprint": identity.fingerprint, "generation": str(number) * 32, "service": "compute", "role": "owner"}
             for number, identity in enumerate(identities, 1)]
     def node(_state, method, params=None):
         if method == "pool_status":
