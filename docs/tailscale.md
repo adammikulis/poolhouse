@@ -12,7 +12,7 @@ a local network.
 | Joining with an auth key, so a device needs no sign-in of its own | built |
 | The Rust side, `poolhouse_node::tail` | built; used by the two-node test only |
 | Two processes with their own state reaching each other | tested (`tests/test_tail_nodes.py`) against a control server on loopback |
-| The pool node's peer connections and listener running over it | not built |
+| The pool node's member connections and listener running over it | not built |
 | The join handing over an auth key; minting keys; sign-in screens | not built |
 | The Android app carrying the library and handing it the network interfaces | not built |
 | Shipping it in the Mac and Windows apps, and its Go licence notices | not built |
@@ -79,7 +79,7 @@ drops Tailscale's log messages (they can carry the sign-in link), turns log uplo
 
 ## Access
 
-The node exists only to reach the pool. It listens on the tailnet on the node's peer port and nothing else; `tsnet` refuses
+The node exists only to reach the pool. It listens on the tailnet on the port members connect to and nothing else; `tsnet` refuses
 ports nothing listens on. Every connection runs the node's own TLS with pinned certificates inside it, and membership decides,
 whatever Tailscale account or tag the caller has. Removing a member from the pool ends its access at once. Its machine stays
 listed in the tailnet until removed in the admin console (an OAuth client with device access could do it; not built). Nothing
@@ -89,7 +89,7 @@ may admit a caller for its tailnet address.
 
 * Tailscale's coordination server sees account emails, machine names, operating systems, addresses, public keys and access
   times; its relays carry encrypted packets when no direct path exists. Neither sees pool content.
-* Whoever controls the tailnet can add machines to it. They reach the peer port and meet the node's TLS.
+* Whoever controls the tailnet can add machines to it. They reach that port and meet the node's TLS.
 * A member other than the founder holds no OAuth secret, so it cannot mint a key; it asks the founder, or shows the link.
 * Guests and phones that are not pool members are not addressed here.
 * A stolen OAuth secret mints keys for `tag:poolhouse` until revoked in the admin console.

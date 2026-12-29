@@ -109,7 +109,7 @@ func TestListenDialReadWriteAndCaller(t *testing.T) {
 			got <- conn
 		}
 	}()
-	// The netmap naming the peer can arrive a moment after a node is running.
+	// The netmap naming the other node can arrive a moment after a node is running.
 	var out net.Conn
 	for out == nil {
 		attempt, stop := context.WithTimeout(ctx, 5*time.Second)
