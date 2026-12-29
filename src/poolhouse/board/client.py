@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, node_health, node_launch
+from poolhouse import errors, lazy, node_health
 from poolhouse.node_health import MAX_FRAME, Refused, exchange, request_body, result_of
 
 __all__ = ["Client", "Conflict", "Denied", "Invalid", "NodeError", "Quota"]
@@ -69,7 +69,7 @@ class Client:
 
     def _send(self, method: str, board: str, token: str, params: dict[str, Any]) -> Any:
         if self.autostart:
-            node_launch.ensure_node(self.state)
+            lazy.load("poolhouse.node_launch", "ensure_node")(self.state)
         body = request_body(method, params, board=board, token=token)
         if len(body) > MAX_FRAME:
             raise Quota("quota", "the request is larger than a frame may be")
