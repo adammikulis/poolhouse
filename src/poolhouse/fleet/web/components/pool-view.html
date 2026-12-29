@@ -340,7 +340,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
             await refresh();
           } }, "Claim this pool") : null),
           ...M.kids(pool.missing ? el("div", { class: "hint" }, pool.missing) : null),
-          ...M.kids(pool.words ? el("div", { class: "hint" }, "This computer's fingerprint words: ", el("code", { id: "pool-words" }, pool.words)) : null),
+          ...M.kids(pool.words ? el("div", { class: "hint" }, "This device's fingerprint words: ", el("code", { id: "pool-words" }, pool.words)) : null),
           ...members.map(m => el("div", { class: "row" },
             el("span", {}, el("b", {}, m.name),
               el("span", { class: "why" }, (m.this_device ? "This device" : m.connected ? "Connected" : "Known")
