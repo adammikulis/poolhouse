@@ -13,6 +13,7 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 | Release step, in order | Next | Where |
 |---|---|---|
 | Windows runs without WSL (required) | The launch is native, the WSL path is gone and the setup installs the app, its daemon and the `poolhouse` command. Open: the model-server job object of closed #146 (`0dcb37d28`); the daemon started by the login task or `python -m poolhouse.fleet.launch` from a source install has no pool actions (the bundled one does); a fresh install by a person; WSL as a Linux pool device (`device_host.py`, `device_setup.py`, the `wsl-nat` hints) | `app/`, `packaging/`, `src/poolhouse/device_setup.py` |
+| A sandboxed coding agent starts on Windows | Lost with the WSL path: it does not start natively. A protection never blocks a core feature: run it, the pull request saying what is not covered | `src/poolhouse/sandbox/windows.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
@@ -22,6 +23,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 |---|---|---|
 | Updates need nothing from a person | The host follows the selected runtime, says what it waits for, and the service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
+| A job that only repeats itself ends | A local job's self-check looped for 2h45m (2,700 turns, the same missing-file read 157 times; the tool warned each time) and the no-progress check never ended it. Repeated identical results should count as no progress | `agent_job_resume.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | #191 merged. Open: live run on two devices, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
@@ -35,7 +37,6 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
-| Windows app window | It starts its own daemon natively and reads its secrets on the Windows side. Open: proof of a signed-in window opened by a person from a built app | `app/src-tauri/src/main.rs`, `.github/workflows/release-build.yml` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |
