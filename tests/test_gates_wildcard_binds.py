@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -101,3 +102,11 @@ def test_every_lan_entry_is_still_needed() -> None:
 
 def test_development_and_test_code_binds_loopback_only() -> None:
     assert [(f.path, f.line, f.detail) for f in wildcard_binds.find(REPO)] == []
+
+
+def test_the_nodes_lan_addresses_are_not_offered_to_files_the_gate_does_not_allow() -> None:
+    """Exported, they would let any file under `app/` open a wildcard listener while spelling no address for the gate to see."""
+    source = (REPO / "app/poolhouse-node/src/beacon.rs").read_text(encoding="utf-8")
+    declared = re.findall(r"^(pub\S*) +(?:const|fn) +(LAN_LISTEN|LAN_BEACON_PORT|lan_beacon_bind)\b", source, re.M)
+    assert declared == [("pub(crate)", "LAN_LISTEN"), ("pub(crate)", "LAN_BEACON_PORT"), ("pub(crate)", "lan_beacon_bind")]
+

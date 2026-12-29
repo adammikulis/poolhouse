@@ -148,7 +148,7 @@ def test_shared_sidebar_routes_channels_dms_threads_and_saved_model_chats(chat_b
     served, page = chat_browser
     saved = served.ui.conversations.start(model='model-a', title='Experiment plan')
     served.ui.conversations.append(saved.id, 'assistant', 'Compare the two evaluation runs.')
-    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.goto(f'http://127.0.0.1:{served.port}/ui#board')
     page.get_by_label('Workspace', exact=True).select_option('local')
     expect(page.locator('#conversation-channels')).to_contain_text('#experiments')
     sidebar = page.locator('chat-view .chats')
@@ -184,8 +184,8 @@ def test_shared_sidebar_routes_channels_dms_threads_and_saved_model_chats(chat_b
     capture(page, tmp_path, 'direct-message')
     expect(editor).to_be_in_viewport()
     expect(board.get_by_role('button', name='Send', exact=True)).to_be_in_viewport()
+    page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Chat', exact=True).click()
     sidebar.get_by_role('link', name='Experiment plan', exact=True).click()
-    expect(page.locator('#conversation-model')).to_be_visible()
     expect(page.locator('#chat-messages')).to_contain_text('Compare the two evaluation runs.')
     expect(page.locator('#conversation-model').get_by_role('textbox', name='Message', exact=True)).to_be_in_viewport()
     expect(page.locator('#chat-send')).to_be_in_viewport()
@@ -215,7 +215,7 @@ def test_project_selection_never_falls_back_to_local_board(chat_browser):
     assert page.get_by_label('Workspace', exact=True).input_value() != 'local'
 
 
-def test_new_dm_from_model_chat_opens_a_subagent_conversation_and_survives_reload(chat_browser, team):
+def test_new_dm_from_the_agent_list_opens_a_subagent_conversation_and_survives_reload(chat_browser, team):
     from playwright.sync_api import expect
 
     parent, _ = helper(team, 'parent-agent')
@@ -223,7 +223,7 @@ def test_new_dm_from_model_chat_opens_a_subagent_conversation_and_survives_reloa
     identity = child.name
     child_session.post(team.me.name, 'note', 'Ready to review this experiment.')
     served, page = chat_browser
-    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.goto(f'http://127.0.0.1:{served.port}/ui#board')
     page.get_by_label('Workspace', exact=True).select_option('local')
     page.locator(f'#conversation-directory button[title="{identity}"]').click()
     expect(page.locator('#conversation-team')).to_be_visible()
@@ -287,6 +287,7 @@ def test_conversation_surfaces_consume_resolved_theme_tokens(chat_browser, team,
     expect(page.locator('#chat-model-dialog')).to_be_visible()
     assert page.locator('#chat-model-dialog').evaluate('node => getComputedStyle(node).backgroundColor') == expected[0]
     page.get_by_role('button', name='Close', exact=True).click()
+    page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Jobs', exact=True).click()
     page.get_by_label('Workspace', exact=True).select_option('local')
     page.locator('#conversation-channels').get_by_role('button', name='#theme', exact=True).click()
     board = page.locator('chat-view poolhouse-board')
@@ -322,7 +323,7 @@ def test_unshared_workspace_is_selected_and_team_messages_render(chat_browser, t
                               'url': f'http://127.0.0.1:{served.port}/ui', 'httpOnly': True}])
     assert registry.get(project).shared is False
     assert registry.list() == []
-    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.goto(f'http://127.0.0.1:{served.port}/ui#board')
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(project)
     board = page.locator('chat-view poolhouse-board')
     assert board.get_attribute('endpoint') == f'/ui/projects/{project}/board'
@@ -359,18 +360,22 @@ def test_sidebar_keeps_agent_directory_in_new_dm_and_searches_existing_conversat
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
     page.get_by_label('Workspace', exact=True).select_option('local')
-    direct = page.locator('#conversation-direct')
-    expect(direct.locator(':scope > button')).to_have_count(1)
-    expect(direct.locator('[aria-label="1 unread messages"]')).to_be_visible()
     expect(page.locator('#chat-list').get_by_role('link', name='Experiment plan', exact=True)).to_be_visible()
     expect(page.locator('#conversation-models').get_by_role('button', name='● model-a', exact=True)).to_be_in_viewport()
     page.screenshot(path=str(tmp_path / 'sidebar-existing-dms.png'), full_page=True)
     search = page.get_by_label('Search conversations and channels', exact=True)
-    expect(search).to_have_attribute('placeholder', 'Search chats & channels')
+    expect(search).to_have_attribute('placeholder', 'Search model chats…')
+    search.fill('Experiment')
+    expect(page.locator('#chat-list').get_by_role('link', name='Experiment plan', exact=True)).to_be_visible()
+    search.fill('')
+    page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Jobs', exact=True).click()
+    direct = page.locator('#conversation-direct')
+    expect(direct.locator(':scope > button')).to_have_count(1)
+    expect(direct.locator('[aria-label="1 unread messages"]')).to_be_visible()
+    expect(search).to_have_attribute('placeholder', 'Search boards and agents…')
     search.fill('Experiment')
     expect(page.locator('#conversation-channels').get_by_role('button', name='#experiments', exact=True)).to_be_visible()
     expect(direct.locator(':scope > button')).to_have_count(0)
-    expect(page.locator('#chat-list').get_by_role('link', name='Experiment plan', exact=True)).to_be_visible()
     search.fill(worker_label)
     expect(direct.locator(':scope > button')).to_have_count(1)
     expect(page.locator('#conversation-channels > button')).to_have_count(0)
@@ -404,7 +409,7 @@ def test_channel_history_scrolls_with_composer_visible_at_all_viewport_sizes(cha
     for number in range(24):
         session.post('#general', 'note', f'History message {number}\nRecorded experiment details.\nRecorded evaluation details.')
     served, page = chat_browser
-    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.goto(f'http://127.0.0.1:{served.port}/ui#board')
     page.get_by_label('Workspace', exact=True).select_option('local')
     page.locator('#conversation-channels').get_by_role('button', name='#general', exact=False).click()
     board = page.locator('chat-view poolhouse-board')
@@ -443,7 +448,7 @@ def test_channel_history_scrolls_with_composer_visible_at_all_viewport_sizes(cha
         page.screenshot(path=str(tmp_path / f'channel-fixed-{width}-{height}.png'))
         composer.fill('')
 
-    page.get_by_role('button', name='Channels and model chats ▾').click()
+    page.get_by_role('button', name='Message boards and direct messages ▾').click()
     expect(page.locator('chat-view .chats')).to_be_visible()
     expect(composer).to_be_in_viewport()
     expect(board.get_by_role('button', name='Send', exact=True)).to_be_in_viewport()
@@ -470,7 +475,7 @@ def test_bounded_history_navigation_keeps_message_nodes_scroll_and_draft(chat_br
         route.fulfill(json=message_page(rows, lambda row: row, 100, after, before))
 
     browser.route('**/ui/board/messages?*', messages)
-    browser.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    browser.goto(f'http://127.0.0.1:{served.port}/ui#board')
     browser.get_by_label('Workspace', exact=True).select_option('local')
     browser.locator('#conversation-channels').get_by_role('button', name='#general').click()
     board = browser.locator('chat-view poolhouse-board')
@@ -495,5 +500,6 @@ def test_bounded_history_navigation_keeps_message_nodes_scroll_and_draft(chat_br
     assert (99900, 0) in calls
     board.get_by_role('button', name='Jump to latest').click()
     expect(board.locator('.msg').last).to_contain_text('Message 100000')
+    browser.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Chat', exact=True).click()
     browser.locator('#chat-new').click()
     assert board.evaluate('node => node.stopped') is False

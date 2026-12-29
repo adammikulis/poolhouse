@@ -1,0 +1,21 @@
+title = "One `user` test helper instead of copies"
+kind = "agent"
+row = "The local model's jobs never run dry"
+prompt = """
+Problem. These test files each define their own `user` at top level: tests/test_autostart_prepare.py, tests/test_autostart_llama_cpp.py, tests/test_autostart_status.py, tests/test_autostart_apply.py.
+
+Do. Read every definition. Move the ones that do the same job into one new module, tests/kit/user_helpers.py (one definition, taking an argument where copies differ
+only by a value), import it in those files and delete the copies, with any import that is then unused. A fixture stays a fixture: import it by name. Leave a
+definition that does something different where it is and say which in your report. If no two do the same job, ask your lead.
+
+Rules. The file count of lines must go down. Change no assertion, delete no test, skip nothing, and change no file outside tests/. No re-export, alias or wrapper left behind.
+Every test that passed before passes after.
+
+After you. Your lead reads your branch and lands it; you push nothing. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["tests/test_autostart_prepare.py", "tests/test_autostart_llama_cpp.py", "tests/test_autostart_status.py", "tests/test_autostart_apply.py"]
+write = ["tests/kit/user_helpers.py", "tests/test_autostart_prepare.py", "tests/test_autostart_llama_cpp.py", "tests/test_autostart_status.py", "tests/test_autostart_apply.py"]
+creates = ["tests/kit/user_helpers.py"]
+check = "test -e tests/kit/user_helpers.py && poolhouse test all tests/test_autostart_prepare.py tests/test_autostart_llama_cpp.py tests/test_autostart_status.py tests/test_autostart_apply.py"
+step = 34
+memory = false

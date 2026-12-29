@@ -50,6 +50,16 @@ private const val CONNECT_MS = 4_000
 private const val READ_MS = 20_000
 private const val STREAM_SILENCE_MS = 40_000
 
+/** How long a page's answer may stay silent: a model's reply streams, and loading a model can take minutes before its first word. */
+private const val PAGE_SILENCE_MS = 600_000
+
+/** `/ui` and the paths below it, with no `..`, no empty segment, no backslash and nothing unprintable. */
+fun isPagePath(path: String): Boolean {
+    val route = path.substringBefore('?')
+    return (route == "/ui" || route.startsWith("/ui/")) && ".." !in route && "//" !in route && '\\' !in path &&
+        path.none { it.isWhitespace() || it.isISOControl() } && '#' !in path
+}
+
 /**
  * The signed calls to the linked computer (docs/phone-api.md section 3). Each call tries the addresses in order, the one that
  * answered last first; a request is moved to another address only while it has not been sent.
@@ -90,11 +100,18 @@ class PhoneClient(
     }
 
     /** Connects to the first address that accepts the connection. */
-    private fun connected(method: String, path: String, signed: Boolean, body: ByteArray?, readMs: Int): HttpsURLConnection {
+    private fun connected(
+        method: String,
+        path: String,
+        signed: Boolean,
+        body: ByteArray?,
+        readMs: Int,
+        extra: Map<String, String> = emptyMap(),
+    ): HttpsURLConnection {
         var last: IOException? = null
         var wrong = false
         for (address in addresses()) {
-            val headers = if (signed) headers(method, path, body ?: ByteArray(0)) else emptyMap()
+            val headers = extra + if (signed) headers(method, path, body ?: ByteArray(0)) else emptyMap()
             val connection = open(tls, address, method, path, headers, body, readMs, CONNECT_MS)
             try {
                 connection.connect()
@@ -193,6 +210,25 @@ class PhoneClient(
             reader.cancel()
         }
     }.buffer(256)
+
+    /**
+     * A page, file or call of the computer's own Poolhouse pages (`/ui/...`), signed like every request and sent as written, with the
+     * page's `headers`. The answer's status is read here; the caller reads the body as it arrives and disconnects. Any other path is
+     * refused: the pages the phone shows ask nothing else of the computer.
+     */
+    fun page(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpsURLConnection {
+        if (!isPagePath(path)) throw PhoneError.Refused(400, "invalid", "The phone asks the computer only for its Poolhouse pages.")
+        val connection = connected(method, path, true, body, PAGE_SILENCE_MS, headers)
+        try {
+            if (body != null) connection.outputStream.use { it.write(body) }
+            connection.responseCode
+        } catch (error: IOException) {
+            connection.disconnect()
+            preferred = null
+            throw PhoneError.Unreachable("The connection to the computer broke.", error)
+        }
+        return connection
+    }
 
     private fun <T> decode(serializer: KSerializer<T>, element: JsonElement): T =
         runCatching { PhoneJson.decodeFromJsonElement(serializer, element) }.getOrElse { throw PhoneError.Unreadable(cause = it) }

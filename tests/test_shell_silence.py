@@ -166,6 +166,47 @@ def test_a_tree_that_only_waits_has_not_moved_and_one_that_starts_a_program_has(
     assert process_work.Tree(parent.pid).moved() is False, "a process that is gone is not at work"
 
 
+STARTS_ONE_A_LINE = """
+import subprocess, sys
+programs = []
+print("ready", flush=True)
+for line in sys.stdin:
+    if line == "in its place\\n":
+        programs[-1].communicate()
+    programs.append(subprocess.Popen([sys.executable, "-c", "import sys; print(flush=True); sys.stdin.read()"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+    programs[-1].stdout.readline()
+    print("started", flush=True)
+"""
+
+
+def test_a_started_program_is_work_though_charged_nothing_and_one_in_its_place_is_not(monkeypatch):
+    """Windows counts processor time in ticks of about 15.6 ms, so a program that has just started can read none. Nothing here waits for a
+    time: the parent says when its program runs."""
+    monkeypatch.setattr(process_work.psutil.Process, "cpu_times", lambda self: (0.0, 0.0, 0.0, 0.0))
+    parent = subprocess.Popen([sys.executable, "-c", STARTS_ONE_A_LINE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def start(where):
+        parent.stdin.write(where + "\n")
+        parent.stdin.flush()
+        assert parent.stdout.readline() == "started\n"
+
+    try:
+        assert parent.stdout.readline() == "ready\n"
+        tree = process_work.Tree(parent.pid)
+        assert not tree.moved(), "a program that waits is not at work"
+        start("another")
+        assert tree.moved(), "a program that was started is"
+        assert not tree.moved()
+        start("in its place")
+        assert not tree.moved(), "one program in the place of another is no more work: a loop of them is ended"
+        monkeypatch.setattr(process_work, "STARTS_MOST", len(tree))
+        start("another")
+        assert not tree.moved(), "nor is a loop that leaves every program running, past the most processes that count"
+    finally:
+        _end(parent)
+
+
 def test_a_process_that_ends_while_the_tree_is_walked_does_not_take_the_others_with_it(tmp_path, monkeypatch):
     parent = _tree_of(tmp_path, ["import time; time.sleep(60)", "while True: pass"])
     try:

@@ -95,6 +95,8 @@ def download_refusal() -> str:
 
 def refusal() -> str:
     """Why a missing extra could not be installed here, known without trying; empty when it would be tried."""
+    if sys.platform == "android":
+        return "Poolhouse on a phone installs no libraries, so what needs one it does not include runs on a computer"
     if refused := _held_back():
         return refused
     try:
@@ -248,6 +250,8 @@ def _being_written(held: Path, modules: tuple[str, ...]) -> bool:
 
 def _supply(extra: str, wanted: tuple[str, ...], python: Path | None,
             run: Installer | None) -> None:
+    if sys.platform == "android":  # the app carries no installer, and PyPI publishes no Android build of most libraries
+        raise Unavailable(f"Poolhouse on a phone does not include {', '.join(wanted)}, so what needs it runs on a computer")
     if refused := _held_back():
         raise Unavailable(f"the {extra!r} libraries ({', '.join(wanted)}) are not ready here, and {refused}")
     held = _lock(python)

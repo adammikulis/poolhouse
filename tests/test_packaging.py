@@ -305,7 +305,7 @@ def test_release_please_is_pointed_at_every_file_that_holds_the_version():
     import re
 
     entries = {e["path"]: e for e in _release_config()["extra-files"]}
-    carry = {"pyproject.toml", "app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml"}
+    carry = {"pyproject.toml", "app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml", "app/poolhouse-phone/Cargo.toml"}
 
     assert set(entries) == carry | {"app/Cargo.lock"}
     for path in sorted(carry):
