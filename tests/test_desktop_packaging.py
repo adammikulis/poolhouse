@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -302,3 +303,6 @@ def test_frozen_spec_includes_project_modules_without_project_exclusions(monkeyp
     assert ("openai-agents", True) in metadata_calls
     assert data_calls == ["agents"]
     assert prompt in captured["datas"]
+    by_name = {name for source in (ROOT / "src/poolhouse").rglob("*.py")   # no static import shows the bundler these
+               for name in re.findall(r"""provision\.module\(["'](cryptography[\w.]*)["']""", source.read_text(encoding="utf-8"))}
+    assert by_name and by_name <= set(captured["hiddenimports"])
