@@ -671,21 +671,25 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     return
                 req = self._object(body)
                 action = str(req.get("action") or "")
+                member = self._requester()
+                if member and action not in ("pause", "resume", "reserve", "release"):
+                    self._send(403, {"error": "only this device's owner changes the hours it takes work"})
+                    return
                 try:
                     if action == "pause":
                         minutes = req.get("minutes")
                         schedule.pause(minutes=float(minutes) if minutes else None,
-                                       reason=str(req.get("reason") or ""))
-                        if on_paused == "stop" and not self._requester():   # another device's pause ends nobody's running work
+                                       reason=str(req.get("reason") or ""), by=member)
+                        if on_paused == "stop" and not member:   # another device's pause ends nobody's running work
                             runner.stop_running()
                     elif action == "resume":
-                        schedule.resume()
+                        schedule.resume(by=member)
                     elif action == "reserve":
                         schedule.reserve(str(req.get("holder") or "someone"),
                                          float(req.get("seconds") or 3600),
-                                         str(req.get("reason") or ""))
+                                         str(req.get("reason") or ""), by=member)
                     elif action == "release":
-                        schedule.release(str(req.get("holder") or ""))
+                        schedule.release(str(req.get("holder") or ""), by=member)
                     elif action == "window":
                         schedule.windows.append(
                             parse_window(str(req.get("spec") or ""),
@@ -695,7 +699,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     else:
                         raise DaemonError(f"unknown action {action!r}")
                 except (DaemonError, ValueError, PermissionError) as e:
-                    self._send(400, {"error": str(e)})
+                    self._send(403 if member and action == "resume" else 400, {"error": str(e)})
                     return
                 if schedule_path is not None:
                     schedule.save(schedule_path)
