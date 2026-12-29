@@ -57,15 +57,30 @@ def wait(what: str, probe, window: subprocess.Popen):
     raise SystemExit(f"no {what} within {STARTS_S:.0f}s")
 
 
+def running_from(*folders: Path) -> list[psutil.Process]:
+    """The programs whose executable is under one of ``folders``."""
+    return [process for process in psutil.process_iter(["exe"])
+            if process.info["exe"] and any(Path(process.info["exe"]).is_relative_to(folder) for folder in folders)]
+
+
 def end_what_runs_from(*folders: Path) -> None:
-    """Ends the programs whose executable is under one of ``folders``."""
-    ours = []
-    for process in psutil.process_iter(["exe"]):
-        if process.info["exe"] and any(Path(process.info["exe"]).is_relative_to(folder) for folder in folders):
-            with suppress(psutil.NoSuchProcess):
-                process.kill()
-                ours.append(process)
+    ours = running_from(*folders)
+    for process in ours:
+        with suppress(psutil.NoSuchProcess):
+            process.kill()
     psutil.wait_procs(ours, timeout=30)
+
+
+def install_over(setup: Path, folder: Path) -> Path:
+    """Run the setup over the running app: the older daemon has ended by the time it is done."""
+    older = [process for process in running_from(folder) if process.info["exe"].endswith("poolhouse-headless.exe")]
+    if not older:
+        raise SystemExit("no daemon ran from the installed folder before installing over it")
+    app = install(setup, folder)
+    _, alive = psutil.wait_procs(older, timeout=5)
+    if alive:
+        raise SystemExit(f"installing over left the older daemon running: {[process.pid for process in alive]}")
+    return app
 
 
 def healthy() -> bool:
@@ -147,8 +162,10 @@ def uninstall(folder: Path) -> None:
     deadline = time.monotonic() + 120
     while any(one.exists() for one in installed) and time.monotonic() < deadline:
         time.sleep(1)
-    if any(one.exists() for one in installed) or not STATE.is_dir():
-        raise SystemExit("uninstalling left the app, or removed the user's state")
+    left = [one.name for one in installed if one.exists()]
+    if left or not STATE.is_dir():
+        running = [(process.pid, process.info["exe"]) for process in running_from(folder)]
+        raise SystemExit(f"uninstalling left {left}, running {running}; the user's state is there: {STATE.is_dir()}")
 
 
 def main() -> int:
@@ -183,7 +200,7 @@ def main() -> int:
             call(page, "POST", "/ui/pool/found", {"name": "proof pool"})
 
             step("installing over the running app keeps the pool")
-            app = install(setup, folder)
+            app = install_over(setup, folder)
             close(window, browser)
             window, browser, page = opened(app, playwright)
             page.wait_for_selector("#app:not([hidden])")

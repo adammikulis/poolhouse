@@ -13,7 +13,7 @@
     Pop $0
     ; handed over in the environment, so no character of the folder's name is read as script
     System::Call 'Kernel32::SetEnvironmentVariable(t "POOLHOUSE_SETUP_STOPS", t "$INSTDIR\poolhouse-headless.exe")'
-    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-Process poolhouse-headless -ErrorAction SilentlyContinue | Where-Object Path -eq $$env:POOLHOUSE_SETUP_STOPS | Stop-Process -Force -PassThru | Wait-Process -Timeout 30"`
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $$env:POOLHOUSE_SETUP_STOPS | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -PassThru } | Wait-Process -Timeout 30"`
     Pop $0
   ${EndIf}
 !macroend

@@ -69,7 +69,9 @@ def test_the_windows_installer_stops_the_daemon_and_installs_the_poolhouse_comma
     for hook in ("NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"):
         assert f"!macro {hook}\n  !insertmacro PoolhouseStop\n!macroend" in hooks
     stop = hooks.split("!macro PoolhouseStop")[1]
-    assert "Where-Object Path -eq $$env:POOLHOUSE_SETUP_STOPS | Stop-Process" in stop and "taskkill" not in stop
+    # the setup is a 32-bit program, so its PowerShell is too and Get-Process shows it no path of a 64-bit program; Windows' own process table does
+    assert "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $$env:POOLHOUSE_SETUP_STOPS |" in stop
+    assert "Stop-Process -Id $$_.ProcessId" in stop and "Get-Process" not in stop and "taskkill" not in stop
 
 
 def test_built_desktop_wheel_carries_full_commit_and_distribution_metadata(builder, monkeypatch):
