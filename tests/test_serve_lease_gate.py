@@ -23,6 +23,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.fakes import fake_binary
+from tests.kit.sleeper_helpers import _sleeper
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -122,13 +123,6 @@ class _Backend(ServerBackend):
 
     def stop(self, info, *, grace_s=5.0):
         return None
-
-
-def _sleeper():
-    import subprocess
-    import sys
-
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 
 def _ended(proc, within: float = 10.0) -> bool:
