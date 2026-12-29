@@ -38,7 +38,7 @@ Backends sit behind one `Backend` protocol (`available`, `wrap`, `denials`):
 |---|---|---|
 | `seatbelt` | macOS, `sandbox-exec -p <profile> -- argv` | implemented, tested against the real tool |
 | `bubblewrap` | Linux, `bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL --die-with-parent --new-session --clearenv ...` | read grants, network denial, the relay for named ports, nested namespaces, capabilities and the process allowance tested on Ubuntu 24.04 (bubblewrap 0.9.0); model relay and GPU discovery tested on WSL |
-| `windows` | native Windows | unavailable, with the reason (a container's loopback exemption opens every port, not one) and, when WSL2 is installed, the route that works; it starts nothing |
+| `windows` | native Windows | unavailable, with the reason (a container's loopback exemption opens every port, not one); it starts nothing |
 | none | | `run` raises `SandboxUnavailable` and does not start the command |
 
 Untrusted execution fails closed. Running without a sandbox takes an explicit
@@ -303,7 +303,7 @@ A bubblewrap older than 0.8.0 has no `--disable-userns`: the backend reports its
 loosely. `wrap` runs the binary `available` probed. The Linux boundary is tested by `tests/test_sandbox_linux.py` on a host that can make
 the namespaces (Ubuntu 24.04, bubblewrap 0.9.0, a container started with `seccomp=unconfined` and `systempaths=unconfined`, since Docker's
 defaults refuse user namespaces); elsewhere the real-process tests skip with the availability check's reason. Network-denied reads and GPU
-visibility are exercised on WSL by `tests/test_wsl_backend.py`. Executable visibility follows the mounted filesystem; the executable
+visibility are exercised on WSL by `tests/test_model_relay.py`. Executable visibility follows the mounted filesystem; the executable
 allow-list needs additional enforcement. Still readable on Linux: `/proc/cmdline`, `/proc/version`, the boot id and the kernel host name.
 
 ## Commands
@@ -316,8 +316,8 @@ exits 1 when one fails.
 
 `LlamaServerBackend(sandboxed=True)` or `POOLHOUSE_SANDBOX_SERVE=1` starts the model under
 the `model_server` policy: the GPU, the binary's install tree, the directories of the files
-on its command line, and the slot-save directory. The Windows WSL launcher enables this
-automatically. The model has no network and listens on a private Unix socket in
+on its command line, and the slot-save directory. Native Windows has no sandbox, so a model
+server there is not confined. A confined model has no network and listens on a private Unix socket in
 a short writable directory under `/tmp`. Its trusted supervisor relays the socket through host
 loopback and exits with the model.
 Downloads happen through the broker before the confined process starts. A failed start

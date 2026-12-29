@@ -184,7 +184,7 @@ def cause_of(reason: str, family: str) -> tuple[str, str]:
     if family == "darwin":
         return "no_sandbox_tool", ""
     if family not in ("linux", "darwin"):
-        return "windows_network", "Run the coding agent in WSL 2."
+        return "windows_network", ""
     if "not installed" in said:
         return "no_bubblewrap", "Poolhouse's installation adds bubblewrap."
     if "disable-userns" in said:

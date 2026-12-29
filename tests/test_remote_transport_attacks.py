@@ -1,4 +1,4 @@
-"""Hostile replies and redirects at the node socket, the pool's project source and the WSL bridge."""
+"""Hostile replies and redirects at the node socket, the pool's project source."""
 
 import io
 import json

@@ -40,7 +40,7 @@ SENTENCES: dict[str, str] = {
                              "coding agent was not started."),
     "wsl1": "Coding agents need WSL 2; this is WSL 1.",
     "windows_drive": "This folder is on a Windows drive; coding agents can only be confined for folders inside WSL.",
-    "windows_network": "This Windows computer cannot keep a coding agent's network to the model alone; run it in WSL 2.",
+    "windows_network": "This Windows computer cannot keep a coding agent's network to the model alone, so no sandboxed agent starts here.",
     "stage_too_small": ("This computer has {free} MB free for the working copy and this project needs {need} MB; free some space and "
                         "the agent will start."),
     "no_git": "Coding agents need git, and none was found that Poolhouse can trust.",

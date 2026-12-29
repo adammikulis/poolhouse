@@ -14,7 +14,7 @@ import pytest
 
 from poolhouse import home, keystore, node_key, protectedwrites, secretpaths
 from poolhouse.board.computer_key import PoolKeys
-from poolhouse.fleet import app_identity, daemon_control, studio_stream_service, wsl_registration
+from poolhouse.fleet import app_identity, daemon_control, studio_stream_service
 from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.fleet.studio_webhooks import WebhookSources
@@ -204,14 +204,6 @@ def test_no_agent_reads_a_device_key_kept_sealed(machine, tmp_path, monkeypatch)
     node_key.release(node / "other", ks=absent)
     (node / "other" / "device.key.enc").rename(node / "device.key.enc")
     _kept_from_every_agent(machine, tmp_path, node / "device.key.enc")
-
-
-@pytest.mark.skipif(os.name == "nt", reason="the registration is the WSL daemon's, a POSIX process")
-def test_no_agent_reads_the_token_of_the_windows_network_bridge(machine, tmp_path, monkeypatch):
-    layout, _ = machine
-    monkeypatch.setenv(wsl_registration.ENV, json.dumps({"address": ["127.0.0.1", 8771], "token": "a" * 64}))
-    with wsl_registration.registered():
-        _kept_from_every_agent(machine, tmp_path, layout.state / "runtime" / "windows-network.json")
 
 
 def test_a_walk_asks_where_the_state_folders_lead_once_and_a_name_alone_never(tmp_path, monkeypatch):
