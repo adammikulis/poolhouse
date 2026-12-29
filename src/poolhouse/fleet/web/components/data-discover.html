@@ -18,6 +18,7 @@ data-discover .dataset-subsets { display:flex; gap:12px; flex-wrap:wrap; }
 data-discover .dataset-description { white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
 data-discover .dataset-revision { font-size:11px; overflow-wrap:anywhere; color:var(--muted); }
 @media(max-width:850px){data-discover .data-discovery{grid-template-columns:1fr;grid-template-rows:minmax(100px,.4fr) minmax(0,1fr)}data-discover .dataset-search{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}data-discover .dataset-search label:first-child{grid-column:1/-1}data-discover .dataset-search input,data-discover .dataset-search select{max-width:100%;width:100%;min-width:0}}
+@media(max-width:760px){data-discover .intro{display:none}}
 </style>
 <template>
  <section aria-label="Discover Hugging Face datasets">

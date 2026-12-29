@@ -705,7 +705,7 @@ def _current_build(tag: str, arches: set[str], defined: set[str]) -> Path:
     _fake_server_script(dest / build_platform.server_name())
     _fake_libllama(dest / "libllama.dylib", arches)
     (dest / "BUILD.json").write_text(json.dumps(
-        {"commit": tag, "source": "release", "arches": sorted(defined)}))
+        {"commit": tag, "source": "release", "architectures": sorted(defined)}))
     build_verify.relink(build.current_link(), dest)
     return dest
 
@@ -716,7 +716,7 @@ def test_the_names_llama_cpp_defines_are_read_whatever_family_they_belong_to(tmp
     _fake_libllama(tmp_path / "libllama.dylib", {"t5", "bert", "gemma3n_e", "gemma4", "phi4", "chatml"})
     assert setup_module._arches(tmp_path, known={"t5", "bert", "gemma3n_e", "gemma4", "mamba"}) == {
         "t5", "bert", "gemma3n_e", "gemma4"}
-    assert setup_module._arches(tmp_path) == {"gemma4", "phi4"}
+    assert setup_module._arches(tmp_path) == {"gemma3n_e", "gemma4", "phi4"}
 
 
 class TestReleaseInstall:
@@ -732,7 +732,7 @@ class TestReleaseInstall:
         manifest = json.loads((dest / "BUILD.json").read_text())
         assert manifest["commit"] == "b998"
         assert manifest["source"] == "release"
-        assert manifest["arches"] == ["gemma4", "qwen4exp"]
+        assert manifest["architectures"] == ["gemma4", "qwen4exp"]
 
     def test_a_first_build_becomes_current_whatever_llama_server_is_on_path(self, monkeypatch, tmp_path):
         on_path = tmp_path / "homebrew" / "bin"

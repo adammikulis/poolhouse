@@ -1,8 +1,9 @@
 # Poolhouse UI
 
 The page carries the Poolhouse name: a wordmark and icon in the rail, the
-page title and favicon (`src/poolhouse/fleet/web/poolhouse.svg`, a pool with a poolhouse beside it,
-also usable as an app icon), and the product name in the page's own text.
+page title and favicon (`src/poolhouse/fleet/web/poolhouse.svg`, a poolhouse standing at a pool), and the
+product name in the page's own text. That drawing is the one mark: the desktop and phone apps' icons are drawn from it by
+`scripts/app-icons.py`, in the four colours of `foundation.css` on its navy.
 
 ## Vocabulary
 

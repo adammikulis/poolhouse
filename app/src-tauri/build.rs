@@ -34,8 +34,11 @@ fn main() {
         #[cfg(not(target_os = "macos"))]
         panic!("macOS app compilation requires the macOS public SDK");
     }
-    ensure_sidecar();
-    let commands = tauri_build::AppManifest::new().commands(&["close_choice", "on_closing", "renew_session", "choose_studio_watch_source", "choose_coding_project"]);
+    // The phone's app carries no sidecar program: its daemon is the Python in its package (app/android/python_bundle.py).
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("android") {
+        ensure_sidecar();
+    }
+    let commands = tauri_build::AppManifest::new().commands(&["close_choice", "on_closing", "renew_session", "choose_studio_watch_source", "choose_coding_project", "node_fetch", "node_cancel"]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the window's own commands could not be declared")
 }

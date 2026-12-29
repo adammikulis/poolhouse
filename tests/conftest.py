@@ -165,6 +165,7 @@ from tests.kit.net_guards import (  # noqa: E402,F401  (autouse fixtures)
     _no_real_ports,
 )
 from tests.kit.page import open_page, vendored  # noqa: E402,F401  (fixtures)
+from tests.kit.terminal_helpers import lead, subagent, terminal  # noqa: E402,F401  (fixtures)
 
 loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
