@@ -66,7 +66,8 @@ def refused(call) -> str:
 def test_a_guest_is_refused_the_daemon_s_work_and_an_owner_s_device_is_not(called):
     assert called().jobs() == []
     guest = called("guest")
-    for call in (guest.jobs, guest.models, lambda: guest.submit("status"), guest.speech):
+    held = [lambda action=action: guest._json("POST", "/availability", {"action": action}) for action in ("pause", "resume", "reserve", "release")]
+    for call in (guest.jobs, guest.models, lambda: guest.submit("status"), guest.speech, guest.availability, *held):
         assert member_scope.GUEST_REFUSAL in refused(call)
     assert set(guest.health()) <= {"ok", "name", "serving"}, "nothing of the computer or its work"
     assert "slots" in called().health()
