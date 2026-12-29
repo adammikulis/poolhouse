@@ -257,5 +257,18 @@ class Asking:
                 told = self.ask(row.device, {"op": "list"})
             except Refused as no:
                 told = {"runs": [], "projects": [], "error": no.why}
-            found.append({"device": row.device, "name": row.name, **told})
+            found.append(_listed(row, told))
         return found
+
+
+def _listed(row: Any, told: dict[str, Any]) -> dict[str, Any]:
+    """What the page is given of one device's answer: the pool's own word for which device it is, and of what it said only runs and projects
+    whose names can be no part of a route's path."""
+    def kept(key: str, named: str, *texts: str) -> list[dict[str, Any]]:
+        rows = told.get(key)
+        return [each for each in (rows if isinstance(rows, list) else [])
+                if isinstance(each, dict) and isinstance(each.get(named), str) and agent_job_record.NAME.fullmatch(each[named])
+                and all(isinstance(each.get(text), str) for text in texts)]
+    error = {"error": told["error"]} if isinstance(told.get("error"), str) else {}
+    return {"device": row.device, "name": row.name, "runs": kept("runs", "name", "task", "detail"),
+            "projects": kept("projects", "board", "name"), **error}

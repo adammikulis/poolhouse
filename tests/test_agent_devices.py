@@ -164,3 +164,17 @@ def test_the_start_command_is_one_the_command_line_takes():
     argv = jobs.module_command("poolhouse.cli", ["job", "start", "--help"], same_interpreter=True)
     said = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True).stdout
     assert all(word in said for word in ("--task", "--project", "--edit")), said
+
+
+def test_another_devices_answer_cannot_name_itself_or_put_a_path_where_the_page_builds_a_route(monkeypatch):
+    """PLUMBING: the far answer is canned here, as a hostile member could write it."""
+    mine, run, project = "a" * 64, {"name": "claude-0a0a0a", "task": CANNED, "detail": ""}, {"board": "demo-1a2b3c", "name": "demo"}
+    told = {"device": "../bench/stop", "name": "<b>another</b>", "extra": 1, "error": {"not": "text"},
+            "runs": [run, {**run, "name": "../../bench/stop"}, {**run, "task": 7}, "x", {"task": CANNED}],
+            "projects": [project, {**project, "board": "../x"}, {**project, "name": None}]}
+    asking = agent_devices.Asking(None)
+    monkeypatch.setattr(asking, "devices", lambda: [SimpleNamespace(device=mine, name="b")])
+    monkeypatch.setattr(asking, "ask", lambda *_: told)
+    assert asking.everywhere() == [{"device": mine, "name": "b", "runs": [run], "projects": [project]}]
+    told.update(runs="x", projects=None, error="refused")
+    assert asking.everywhere() == [{"device": mine, "name": "b", "runs": [], "projects": [], "error": "refused"}]
