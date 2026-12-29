@@ -153,15 +153,23 @@ class Limited:
 
     def setup(self) -> None:
         """On a TLS server, shake hands with a client that starts with a TLS hello; a client
-        from this machine may speak plain HTTP, any other that does is dropped."""
+        from this machine may speak plain HTTP, any other that does is dropped. A server with
+        ``admits`` takes TLS only, from a certificate that function accepts."""
         context = getattr(self.server, "context", lambda: None)()
         if context is not None:
             sock = self.request  # type: ignore[attr-defined]
             sock.settimeout(HANDSHAKE_S)
+            admits = getattr(self.server, "admits", None)  # type: ignore[attr-defined]
             if sock.recv(1, socket.MSG_PEEK) == b"\x16":
                 self.request = context.wrap_socket(sock, server_side=True)
-            elif not addressed_to_this_machine("localhost", self.client_address[0]):  # type: ignore[attr-defined]
-                raise ConnectionAbortedError("plain HTTP from another machine")
+                if admits is not None:
+                    try:
+                        admits(self.request.getpeercert(binary_form=True))
+                    except PermissionError as exc:
+                        self.request.close()
+                        raise ConnectionAbortedError("not a member of the pool") from exc
+            elif admits is not None or not addressed_to_this_machine("localhost", self.client_address[0]):  # type: ignore[attr-defined]
+                raise ConnectionAbortedError("plain HTTP that is not taken here")
         super().setup()  # type: ignore[misc]
 
     def finish(self) -> None:
@@ -199,7 +207,8 @@ class LimitedServer(Server):
     """A threaded server that answers 503 to a connection past ``most`` open at once."""
 
     def __init__(self, address: tuple[str, int], handler: Any, *, most: int = MOST_CONNECTIONS,
-                 tls: ssl.SSLContext | Callable[[], ssl.SSLContext] | None = None) -> None:
+                 tls: ssl.SSLContext | Callable[[], ssl.SSLContext] | None = None,
+                 admits: Callable[[bytes], object] | None = None) -> None:
         if tls is None and not _loopback(address[0]):
             raise ValueError(f"{address[0]} is beyond this machine: it is served over TLS or not at all")
         super().__init__(address, handler)
@@ -208,6 +217,8 @@ class LimitedServer(Server):
         """With a context (or a function that makes the current one, which is how a membership
         change reaches the next handshake), a client that speaks TLS is served over it; see
         `Limited.setup`."""
+        self.admits = admits
+        """Raises PermissionError for a client certificate that may not come in; set, the server takes TLS only."""
 
     def context(self) -> ssl.SSLContext | None:
         """The context to shake hands with now."""

@@ -198,11 +198,12 @@ class Members(Protocol):
     def certs_pem(self) -> str: ...
 
 
-def member_context(ident: Identity, members: Members) -> Callable[[], ssl.SSLContext]:
+def member_context(ident: Identity, members: Members, *, required: bool = False) -> Callable[[], ssl.SSLContext]:
     """A daemon's server context: TLS 1.3, and a client that presents a certificate must present
     a member's. The context is made again whenever the record changes, so a device that is
     revoked fails its next handshake; a client with no certificate still completes the
-    handshake (a phone, a browser) and is held to its own credential by the request check."""
+    handshake (a phone, a browser) and is held to its own credential by the request check,
+    unless a certificate is ``required``."""
     built: list[Any] = [None, None]
     guard = threading.Lock()
 
@@ -211,7 +212,7 @@ def member_context(ident: Identity, members: Members) -> Callable[[], ssl.SSLCon
         with guard:
             if built[1] is None or built[0] != stamp:
                 ctx = server_context(ident)
-                ctx.verify_mode = ssl.CERT_OPTIONAL
+                ctx.verify_mode = ssl.CERT_REQUIRED if required else ssl.CERT_OPTIONAL
                 _partial(ctx)
                 if pem := members.certs_pem():
                     ctx.load_verify_locations(cadata=pem)
