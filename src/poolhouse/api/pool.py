@@ -348,8 +348,11 @@ def set_up_tailscale(client_id: str, secret: str) -> dict[str, object]:
     person = None if caller.marked() else _node.person_session()
     if person is None:
         raise founding.Refusal("Tailscale is set up by the person, in Poolhouse's own window.", needs="device", then="stop")
-    if status().governance != "governed":
+    here = status()
+    if here.governance != "governed":
         raise errors.Error("Make a pool on this device first.")
+    if not any(member.this_device and member.joined_by == "found" for member in here.members):
+        raise errors.Error("Set Tailscale up on the device that founded this pool.")
     pool_tailscale.ensure_library(node_health.default_state())
     port = _pool_port(_node.call("pool_status"))
     pool_tailscale.save(client_id, secret, port=port)

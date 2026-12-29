@@ -205,7 +205,7 @@ class Member:
         own = (identity or tls.local()).fingerprint
         out = []
         for row in rows:
-            if row.fingerprint == own:
+            if row.fingerprint == own or not row.answers:
                 continue
             member = cls.from_binding(row, timeout=timeout, pool=pool, identity=identity)
             beacon = member.beacon
