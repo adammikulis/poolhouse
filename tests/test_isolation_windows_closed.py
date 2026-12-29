@@ -445,6 +445,7 @@ def test_a_git_shim_on_another_drive_than_its_install_is_taken(tmp_path, monkeyp
     assert made.git == str(install / "cmd")
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
 def test_claude_code_in_a_box_starts_its_shell_itself_and_not_through_cmd():
     """`cmd.exe` faults in an AppContainer once its command ends, so Claude Code behind it reported every PowerShell command as `Exit code 5`."""
     from poolhouse.isolation.environment import Inputs, environment
