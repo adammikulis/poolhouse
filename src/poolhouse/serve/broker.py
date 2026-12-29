@@ -299,8 +299,6 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         self._ended: list[tuple[str, str, dict[str, Any]]] = []
         #: the leases this broker saw end, never taken back from the file of holders
         self._gone: set[str] = set()
-        #: the leases that only took a server already up (``adopt_only``): letting one go stops nothing
-        self._borrowed: set[str] = set()
         self.idle_s = idle_s
         #: the bytes of the memory budget no lease holds, or None when there is no budget
         self.room = room or (lambda: node_memory.free_bytes(self.table))
@@ -372,10 +370,10 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
                 info = launcher.start(spec, timeout=timeout, how=how, on_event=caller.on_event, say=caller.say)
             if info.adopted:
                 self.adopt()   # who holds it is on record, perhaps another broker's, and letting this lease go must not stop it under them
-            taken = self._held_by(info, spec, pid, caller.label or who(), provenance.observe(pid, caller.claim))
-            if how.adopt_only:
-                self._borrowed.add(taken.lease)
-            return taken
+            record = provenance.observe(pid, caller.claim)
+            if how.borrow:
+                record = {**record, "borrowed": True}
+            return self._held_by(info, spec, pid, caller.label or who(), record)
         finally:
             self.unclaim(reservation, pid)
 
@@ -409,6 +407,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
                 self.servers[info.port] = held
             elif not info.adopted:
                 held.info = info
+            if entry.get("owner_pid") == info.pid:   # put up by hand: its own hold, which no look at the holders on file counts
+                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse serve up")
             held.holders[lease] = (pid, label)
             named = {"draft": Path(str(entry.get("draft") or "")).name} if entry.get("asked") else {}
             held.records[lease] = {**record, **named}
@@ -422,9 +422,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         nobody else holds it and no request is on it."""
         self.taken.pop(info.lease, None)
         with self._cond:
-            borrowed = info.lease in self._borrowed
-            self._borrowed.discard(info.lease)
             held = self.servers.get(info.port)
+            borrowed = held is not None and bool(held.records.get(info.lease, {}).get("borrowed"))
             if held is not None:
                 self._end(held, info.lease)
                 held.idle_since = time.monotonic()

@@ -27,7 +27,7 @@ from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.schedule import checks, cli, device, execute
 from poolhouse.serve import broker_holds, cli as serve_cli, reclaim
 from poolhouse.serve.backend import ServerSpec
-from poolhouse.serve.broker import Ask
+from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import serve
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import Canned, canned_server
@@ -86,12 +86,18 @@ def test_a_slot_under_a_coding_sessions_minimum_carries_an_agent_job_that_only_t
     assert listening(port) and recorded_servers(lease_file())[port]["pid"] == pid and len(recorded_servers(lease_file())) == 1
 
 
-def test_letting_go_of_a_lease_that_only_took_a_server_up_stops_it_not_even_when_nobody_else_holds_it(machine, tmp_path):
+@pytest.mark.parametrize("released_by", ["the broker that granted it", "its successor"])
+def test_letting_go_of_a_borrowed_lease_stops_nothing_even_when_nobody_else_holds_the_server(machine, tmp_path, released_by):
     model = a_model(tmp_path)
     info = machine.broker.take(ServerSpec(model=model, port=free_port(), context=SLOT))
     assert machine.broker.release(info.lease), "the server stays up, idle and held by nobody"
-    with serve(model, port=info.port, manager=machine, context=SLOT, adopt_only=True) as taken:
-        assert taken.adopted
+    taken = machine.broker.take(ServerSpec(model=model, port=info.port, context=SLOT), adopt_only=True, borrow=True)
+    assert taken.adopted
+    broker = machine.broker
+    if released_by == "its successor":
+        broker = Broker(machine, scan=lambda: [])
+        broker.adopt()
+    broker.drop(taken)
     assert listening(info.port)
     assert serve_cli.main(["down", str(info.port)]) == 0
 

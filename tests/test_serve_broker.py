@@ -414,8 +414,9 @@ def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
         kill_process_tree(info.pid)
 
 
+@pytest.mark.parametrize("health", ["answered", "missed"])
 def test_a_broker_that_had_not_seen_a_server_put_up_by_hand_does_not_stop_it_when_its_lease_is_let_go(
-        models, llama_binary, tmp_path):
+        models, llama_binary, tmp_path, monkeypatch, health):
     """Its only holder is itself, which only the lease records say: a broker reads them when it takes a server already up."""
     from poolhouse.serve import ServerSpec
     from poolhouse.serve.ports import free_port
@@ -430,6 +431,8 @@ def test_a_broker_that_had_not_seen_a_server_put_up_by_hand_does_not_stop_it_whe
     info = first.take(spec, timeout=30.0, **plain)
     first.detach(info)
     try:
+        if health == "missed":   # reading the records passes over a server whose health check goes unanswered
+            monkeypatch.setattr("poolhouse.serve.broker.is_healthy", lambda *_given, **_kw: False)
         taken = other.start(spec, timeout=30.0, options=plain)
         assert taken.adopted
         other.drop(taken)

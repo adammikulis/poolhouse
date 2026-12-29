@@ -284,7 +284,7 @@ class Want:
     engine: str = ""
     """Another engine than llama.cpp to serve with (`poolhouse.serve.engines`)."""
     adopt_only: bool = False
-    """Take a server already up as it stands and never start, grow or replace one (a backlog job's agent)."""
+    """Take a server already up as it stands and never start, grow or replace one, and stop it for nobody (a job's agent)."""
     min_window: int = MIN_WINDOW
     """Tokens a slot of a server already up must hold to be taken."""
 
@@ -487,7 +487,7 @@ def serving(model: str, want: Want, say: Callable[[str], None], by: str) -> Iter
             leasing("this model's template refuses a system message after the first; serving "
                     f"with one that renders it instead ({patched.name})")
     with served(config, say=say, timeout=900.0, cache_reuse=256, warmup=False, escalate=True,
-                chat_template_file=patched, roam=not taking, keep=want.keep, adopt_only=want.adopt_only,
+                chat_template_file=patched, roam=not taking, keep=want.keep, adopt_only=want.adopt_only, borrow=want.adopt_only,
                 reason=f"{by} session on {Path(found).name}",
                 on_event=lambda e: say(f"  {e.get('event')}: " + ", ".join(
                     f"{k}={v}" for k, v in e.items() if k != "event"))) as base_url:

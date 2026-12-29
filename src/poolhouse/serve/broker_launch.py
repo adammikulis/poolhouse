@@ -70,7 +70,8 @@ class Starting:
     """How a lease may be satisfied: ``roam`` lets it be served on another port, ``escalate``
     lets a server with too few slots be grown, ``anyway`` starts it during a measurement,
     ``iq`` is the IQ-quantisation mode (``off``, ``warn``, ``block``), ``who`` names the asker,
-    ``adopt_only`` takes a server already up and starts none, and the rest are the checks the start runs."""
+    ``adopt_only`` takes a server already up and starts none, ``borrow`` makes letting the lease go stop nothing (for one who uses
+    a server that is not theirs to end), and the rest are the checks the start runs."""
 
     roam: bool = True
     check_flags: bool = True
@@ -81,6 +82,7 @@ class Starting:
     iq: str = ""
     who: str = ""
     adopt_only: bool = False
+    borrow: bool = False
 
     def checks(self) -> dict[str, bool]:
         """The checks a start runs, as the keyword arguments a backend takes."""
