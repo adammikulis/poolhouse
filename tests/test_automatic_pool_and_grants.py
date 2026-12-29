@@ -15,6 +15,7 @@ from test_computer_key import KS
 
 from poolhouse import caller, keystore
 from poolhouse.board import founding, grants as board_grants, session as board_session
+from tests.kit.audit_helpers import audit_from_file
 
 pytest_plugins = ["node_kit"]
 AGENT = {"CLAUDECODE": "1", "POOLHOUSE_SIGNING_PASSPHRASE": PASSPHRASE}
@@ -52,7 +53,7 @@ def test_an_agent_gets_the_grants_policy_allows_at_once_signed_by_the_device_key
     held = board_grants.listing(node.session(lead))
     assert len(held.persons) == 1, "this device's key was made and enrolled on the way"
     assert [g.action for g in held.grants if g.status == "live"] == ["note_verify"]
-    assert any(r["event"] == "approval.approved" and "agent CLAUDECODE" in r["who"] for r in audit(node))
+    assert any(r["event"] == "approval.approved" and "agent CLAUDECODE" in r["who"] for r in audit_from_file(node.state.parent / "authority-audit.jsonl"))
 
 
 @pytest.mark.parametrize("action", ["member_remove", "admin_manage", "quarantine_release", "device_trust"])
@@ -64,9 +65,4 @@ def test_an_agent_is_refused_the_grants_that_end_a_place_in_the_pool_at_once_and
     assert done.returncode != 0 and "refused to an agent" in out, out
     assert node.session(lead).call("approval_pending")["approvals"] == [], "no request exists to wait on"
     assert [g for g in board_grants.listing(node.session(lead)).grants if g.action == action] == []
-    assert any(r["event"] == "approval.refused" and "agent CLAUDECODE" in r["who"] for r in audit(node))
-
-
-def audit(node) -> list[dict]:
-    path = node.state.parent / "authority-audit.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    assert any(r["event"] == "approval.refused" and "agent CLAUDECODE" in r["who"] for r in audit_from_file(node.state.parent / "authority-audit.jsonl"))
