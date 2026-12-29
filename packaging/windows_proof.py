@@ -31,7 +31,7 @@ PORT = 8770
 DEBUG_PORT = 9333
 STARTS_S = 300.0
 STATE = Path.home() / ".poolhouse"
-EARLIER = "poolhouse-build"   # under RUNNER_TEMP, where the release build keeps the state of its steps before this one
+EARLIER = ".poolhouse-build"   # in the home folder, where the release build keeps the state of its steps before this one
 
 
 def step(what: str) -> None:
@@ -188,10 +188,9 @@ def main() -> int:
     folder = Path(os.environ["LOCALAPPDATA"]) / "Poolhouse"
     shots = args.bundle.resolve().parent
     never_been_here(STATE, folder)
-    runner = os.environ.get("RUNNER_TEMP")
     try:
         step("what the earlier steps started from the bundle and their own state is ended")
-        end_what_runs_from(args.bundle.resolve(), *([Path(runner) / EARLIER] if runner else []))
+        end_what_runs_from(args.bundle.resolve(), Path.home() / EARLIER)
         step(f"silent install of {setup.name}")
         app = install(setup, folder)
         step("the installed poolhouse command")

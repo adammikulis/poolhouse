@@ -89,11 +89,12 @@ jobs:
       - name: the root-owned Swift toolchain
         if: runner.os == 'macOS'
         run: sudo xcode-select --switch /Library/Developer/CommandLineTools
-      # windows_proof.py starts only where ~/.poolhouse does not exist and removes none, so the steps before it keep their state apart.
+      # windows_proof.py starts only where ~/.poolhouse does not exist and removes none, so the steps before it keep their state apart,
+      # in the profile folder: private storage is refused in the runner's temporary folder, which other accounts may write.
       - name: the earlier Windows steps keep their own state
         if: runner.os == 'Windows'
         shell: bash
-        run: echo "POOLHOUSE_HOME=$RUNNER_TEMP/poolhouse-build/.poolhouse" >> "$GITHUB_ENV"
+        run: echo "POOLHOUSE_HOME=$USERPROFILE/.poolhouse-build" >> "$GITHUB_ENV"
       - run: python -m pip install --upgrade pip build
       - run: python packaging/build.py --bundle
 

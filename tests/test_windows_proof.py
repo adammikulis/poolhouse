@@ -37,8 +37,10 @@ def proof(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "argv", ["windows_proof.py", str(bundle)])
     monkeypatch.setenv("CI", "true")
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
-    for name in ("PYTHONPATH", "POOLHOUSE_HOME", "RUNNER_TEMP"):
+    for name in ("USERPROFILE", "HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "account"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))   # after the profile, which the test kit moves it with
+    for name in ("PYTHONPATH", "POOLHOUSE_HOME"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(module, "STATE", tmp_path / "account" / ".poolhouse")
     module.ended = []
@@ -60,9 +62,8 @@ def test_a_machine_that_already_has_poolhouse_is_left_as_it_is(proof, tmp_path, 
 
 
 def test_a_clean_machine_ends_only_what_the_build_started_and_gives_the_app_a_persons_environment(proof, tmp_path, monkeypatch):
-    earlier = tmp_path / "temp" / "poolhouse-build"
-    monkeypatch.setenv("RUNNER_TEMP", str(earlier.parent))
-    monkeypatch.setenv("POOLHOUSE_HOME", str(earlier / ".poolhouse"))
+    earlier = tmp_path / "account" / ".poolhouse-build"
+    monkeypatch.setenv("POOLHOUSE_HOME", str(earlier))
     with pytest.raises(Reached):
         proof.main()
     assert proof.ended == [(tmp_path.resolve() / "bundle", earlier)]
@@ -71,5 +72,5 @@ def test_a_clean_machine_ends_only_what_the_build_started_and_gives_the_app_a_pe
 
 def test_the_release_build_keeps_the_earlier_windows_steps_state_out_of_the_accounts(proof):
     workflow = (ROOT / ".github/workflows/release-build.yml").read_text(encoding="utf-8")
-    kept = f'echo "POOLHOUSE_HOME=$RUNNER_TEMP/{proof.EARLIER}/.poolhouse" >> "$GITHUB_ENV"'
+    kept = f'echo "POOLHOUSE_HOME=$USERPROFILE/{proof.EARLIER}" >> "$GITHUB_ENV"'
     assert kept in workflow and workflow.index(kept) < workflow.index("python packaging/build.py --bundle")
