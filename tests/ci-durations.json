@@ -759,7 +759,7 @@
   "tests/test_pdf_engine.py": 10.5,
   "tests/test_pdf_render.py": 6.6,
   "tests/test_person_session_stamp.py": 4.5,
-  "tests/test_phone_attestation.py": 229.7,
+  "tests/test_native_cancellation.py": 1.0,
   "tests/test_phone_candidate_native.py": 31.1,
   "tests/test_phone_native_governance.py": 210.5,
   "tests/test_phone_receipt_native.py": 8.6,
