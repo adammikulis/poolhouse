@@ -165,7 +165,8 @@ imports. A frozen build (`packaging/build.py --bundle --no-window`) bundled them
 PyInstaller contrib hook, and `poolhouse-headless -m poolhouse.net.cli keystore` printed
 `backend: keyring.backends.macOS.Keyring`. Naming them stops a change to that hook from taking the
 keystore out of the app. The Windows and Secret Service backends were bundled but not run (this was
-checked on a Mac).
+checked on a Mac). The packaged app on the account's own `~/.poolhouse` is installed software and uses the keystore
+(`poolhouse.real_machine`); one that an agent started does not.
 
 ## What this does not do
 
