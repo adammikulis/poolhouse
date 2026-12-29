@@ -275,6 +275,9 @@ impl Net {
     /// What a member's hello says about tailnet addresses: its own (`tail`), and those of others it knows (`tails`), which are
     /// only taken for a member this device has none for. A wrong one reaches a device whose certificate does not match.
     pub(crate) fn overlay_learn(&self, node: &crate::node::Node, from: &str, hello: &Value) {
+        if node.members.is_guest(from) {
+            return;
+        }
         let dir = node.dir.join("tailnet");
         let read = |v: &Value| v.as_str().and_then(|a| a.parse::<IpAddr>().ok()).filter(|a| on_tailnet(*a));
         let own = read(&hello["tail"]).map(|a| (from.to_string(), a));

@@ -62,7 +62,7 @@ impl Waits {
     pub fn approver<'a>(&'a self, node: &Node) -> Option<&'a Approver> {
         self.held.as_ref().filter(|a| {
             node.members.get(&a.device).is_none_or(|d| d.status == Status::Active)
-                && (node.members.is_unfounded() || node.device_trust.devices(&node.members.id).contains(&a.device))
+                && (node.members.is_unfounded() || node.trusted_devices().contains(&a.device))
         })
     }
 
@@ -133,7 +133,7 @@ pub fn set(node: &mut Node, person: bool, p: &Map<String, Value>) -> Result<Valu
     if device == node.cert.fingerprint() || !member {
         return Err(Error::Denied("Only an invited member of this pool answers for this device.".into()));
     }
-    if !node.device_trust.devices(&node.members.id).contains(device) {
+    if !node.trusted_devices().contains(device) {
         return Err(Error::Denied("This computer has not been told that this phone is yours, so nothing changed. On the computer open Pool and choose \"This is my device\" for it.".into()));
     }
     let key = fingerprint_of(P256, public)?;

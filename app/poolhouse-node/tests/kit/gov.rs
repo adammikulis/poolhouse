@@ -184,9 +184,8 @@ pub fn device_sign(act: &mut Act, seed: u8) {
     act.add_signature(ActSig { kind: SigKind::Device, key: ident(seed).fingerprint(), sig });
 }
 
-/// ``person`` is whose the device is: the pool's id for one of the owner's. An admit by segment is a guest's, whatever is passed.
+/// ``person`` is whose the device is: the pool's id for one of the owner's, any other for a guest's.
 pub fn admit_body(device: &Identity, name: &str, how: &str, via: &str, person: &str) -> Value {
-    let person = if via == "segment" { "ee".repeat(16) } else { person.to_string() };
     json!({"cert": hex(&device.der), "name": name, "how": how, "via": via, "person": person})
 }
 

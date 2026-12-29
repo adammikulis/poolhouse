@@ -115,7 +115,7 @@ impl crate::node::Node {
                 "role": self.members.role(&d.fingerprint), "fingerprint": d.fingerprint, "name": name, "status": d.status, "since": d.at, "by": d.by, "self": d.fingerprint == me,
                 "shared": self.shares_any(&d.fingerprint),
                 // the boards this device's own choices give that member, held by it or not, and whether it is trusted here
-                "given": self.boards_shared_with(&d.fingerprint), "trusted": self.device_trust.devices(&self.members.id).contains(&d.fingerprint),
+                "given": self.boards_shared_with(&d.fingerprint), "trusted": self.trusted_devices().contains(&d.fingerprint),
                 "connected": f.is_some_and(|f| f.sessions > 0), "addr": f.and_then(|f| f.addr.clone()),
                 "last_seen_ms": f.map_or(0, |f| f.last_seen_ms), "last_sync_ms": f.map_or(0, |f| f.last_sync_ms),
                 "last_error": f.map(|f| f.last_error.clone()).unwrap_or_default(),

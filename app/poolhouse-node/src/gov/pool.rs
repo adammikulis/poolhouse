@@ -179,9 +179,6 @@ fn authenticate_saved(genesis: &Charter, pool: &str, acts: &[Act]) -> Result<()>
         }
         if let Body::Admit(admit) = body::parse(act)? {
             let (der, fingerprint) = body::cert_of(&admit)?;
-            if crate::fsutil::hex(&der) != admit.cert {
-                return Err(invalid());
-            }
             if let Some(previous) = certificates.insert(fingerprint, der.clone()) {
                 if previous != der {
                     return Err(invalid());

@@ -178,7 +178,7 @@ fn read<T: DeserializeOwned>(act: &Act) -> Result<T> {
 
 /// The certificate of an admit, as DER: it parses, and its fingerprint is what the device is known by.
 pub fn cert_of(admit: &Admit) -> Result<(Vec<u8>, String)> {
-    let der = unhex(&admit.cert).filter(|d| parses(d)).ok_or_else(|| Error::Invalid("an admit carries the device's certificate".into()))?;
+    let der = unhex(&admit.cert).filter(|d| parses(d) && crate::fsutil::hex(d) == admit.cert).ok_or_else(|| Error::Invalid("an admit carries the device's certificate".into()))?;
     let fingerprint = cert_fingerprint(&der);
     Ok((der, fingerprint))
 }

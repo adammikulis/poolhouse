@@ -19,7 +19,8 @@ use super::authority::{Authority, NO_APPROVAL};
 use super::person::Persons;
 use super::spec::{parse_issue, parse_revoke, signing_bytes, Issue, PORTABLE};
 
-/// Why an entry written before a pool of another version was set aside counts for nothing.
+/// Why an entry written before a pool was set aside counts for nothing.
+const BEFORE_FLOOR: &str = "written before this device set an older pool aside";
 
 /// How many entries of each device this one does not trust are read for the listing; the rest are not looked at.
 const MOST_UNTRUSTED: usize = 200;
@@ -173,6 +174,7 @@ fn status(issue: &Issue, used: u64, now_ms: u64) -> &'static str {
 /// What the grant entries of ``board`` come to at this moment.
 pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
     let now = node.now_ms();
+    let floor = node.grants_floor_ms;
     if node.members.gov().is_some() && board != crate::poolops::POOL_BOARD {
         let pool = node.host(crate::poolops::POOL_BOARD)?;
         pool.book.refresh(&pool.board);
@@ -196,6 +198,11 @@ pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
     let mut ignored = Vec::new();
     for row in &rows {
         let Some(map) = row.body.as_object() else { continue };
+        // what took an older grant back may have gone with the pool, so none of them stands
+        if row.hlc.0 <= floor {
+            ignored.push((row.id(), BEFORE_FLOOR.to_string()));
+            continue;
+        }
         match map.get("op").and_then(Value::as_str) {
             Some("issue") => match parse_issue(map) {
                 Ok(issue) if found.iter().any(|(_, i, why)| why.is_none() && i.gid == issue.gid) => ignored.push((row.id(), "that grant id was used before".to_string())),

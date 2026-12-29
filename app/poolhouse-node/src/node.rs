@@ -90,6 +90,8 @@ pub struct Node {
     pub cert: CertIdentity,
     /// The pool this device belongs to and its record of the devices in it.
     pub members: Pool,
+    /// No grant entry written at or before this time (milliseconds) counts: a pool was set aside then (`set_aside`).
+    pub(crate) grants_floor_ms: u64,
     pub services: crate::services::Services,
     /// The keys of the person, whose signature makes a grant count.
     pub persons: Persons,
@@ -243,11 +245,12 @@ impl Node {
         crate::root_auth::ensure(dir)?;
         let cert = cert::load_or_create(dir, &key)?;
         let members = crate::set_aside::load(dir)?;
+        let grants_floor_ms = crate::set_aside::grants_floor(dir)?;
         let facts = Facts::open(&dir.join("peers.json"))?;
         let writes = crate::writes::WriteLimits::open(dir)?;
         let activity = update_activity::Registry::new();
         let mut node = Node {
-            dir: dir.into(), pool: String::new(), cert, members, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
+            dir: dir.into(), pool: String::new(), cert, members, grants_floor_ms, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
             approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, waits: crate::approvals::waits::Waits::open(&dir.join("waits.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
             evidence: Box::new(crate::approvals::context::Unrecorded),
             firsts: crate::presence::Firsts::new(crate::presence::default_presence()), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),

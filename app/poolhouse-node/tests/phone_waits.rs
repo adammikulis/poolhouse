@@ -184,6 +184,27 @@ fn a_device_the_person_did_not_mark_as_theirs_decides_nothing_and_loses_its_plac
 }
 
 #[test]
+fn a_device_made_a_guest_is_the_owners_no_longer_whatever_was_said_of_it_before() {
+    let pool = pool();
+    done(&pool.choose(&["link_write"]));
+    refused(&pool.link(), "waits for the person's approval");
+    let (computer, moved) = (&pool.computer, &pool.phone_device);
+    let body = kit::gov::admit_body(&moved.net.me, "moved", "join-code", "", &"ee".repeat(16));
+    let draft = computer.ok("pool_draft", "", &computer.token, json!({"kind": "admit", "body": body}));
+    let mut act: poolhouse_node::gov::act::Act = serde_json::from_value(draft["act"].clone()).unwrap();
+    kit::gov::sign(&mut act, kit::govnode::ANN);
+    computer.ok("pool_submit", "", &computer.token, json!({"act": act}));
+    let member = computer.member(&moved.fp()).unwrap();
+    assert_eq!(member["role"], "guest", "{member}");
+    assert_eq!(member["trusted"], false, "{member}");
+    done(&pool.link());
+    refused(&pool.choose(&["link_write"]), "This is my device");
+    let writers = poolhouse_node::device_trust::writers(&mut computer.node.lock().unwrap(), "demo").unwrap();
+    let origin = moved.node.lock().unwrap().boards["demo"].board.origin().to_string();
+    assert!(!writers.trusted.contains(&origin));
+}
+
+#[test]
 fn choosing_nothing_takes_no_phones_place() {
     let pool = pool();
     let first = FakePhone::new("first");

@@ -109,6 +109,10 @@ impl Node {
     /// alone, and that only to a member someone vouched for.
     pub fn shares(&self, board: &str, fingerprint: &str) -> bool {
         let Some(device) = self.members.get(fingerprint).filter(|d| d.status == Status::Active) else { return false };
+        // the pool board names projects, sessions, approval requests and keys: no choice of anyone's gives a guest it
+        if board == POOL_BOARD && self.members.is_guest(fingerprint) {
+            return false;
+        }
         self.sharing.chosen(&self.members.id, fingerprint, board, self.members.is_guest(fingerprint)).unwrap_or(board == POOL_BOARD && device.by != UNVOUCHED)
     }
 
@@ -195,6 +199,9 @@ pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Valu
     }
     let pool = node.members.id.clone();
     let guest = node.members.is_guest(device);
+    if shared && guest && board == POOL_BOARD {
+        return Err(Error::Denied("That device is a guest, and a guest is never given the pool board.".into()));
+    }
     node.sharing.set(&pool, device, (!board.is_empty()).then_some(board), shared, guest)?;
     node.record_event(SHARE, device, &format!("{what} {} by {by}", if shared { "shared" } else { "withheld" }))?;
     if !shared {

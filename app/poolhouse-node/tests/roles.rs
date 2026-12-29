@@ -125,3 +125,31 @@ fn a_guest_is_never_marked_as_the_owners_device() {
     let pool = a.node.lock().unwrap().members.id.clone();
     assert!(!a.node.lock().unwrap().device_trust.devices(&pool).contains(&guest.fp()));
 }
+
+#[test]
+fn a_guest_is_never_given_the_pool_board() {
+    let (a, guest) = with_guest();
+    let boards = |d: &Dev| reach(d, &a).call(&json!({"op": "boards"})).unwrap()["boards"].clone();
+    assert_eq!(boards(&guest), json!([]), "the pool board names projects, sessions, requests and keys");
+    let origin = guest.node.lock().unwrap().boards["pool"].board.origin().to_string();
+    let pull = json!({"op": "pull", "board": "pool", "origin": origin, "vector": {}});
+    assert!(matches!(reach(&guest, &a).call(&pull), Err(Error::Denied(_))));
+
+    let named = a.call("board_share", "", &a.token, json!({"device": guest.fp(), "board": "pool", "shared": true}));
+    assert!(named["ok"] == false && named.to_string().contains("guest"), "{named}");
+    a.ok("board_share", "", &a.token, json!({"device": guest.fp(), "shared": true}));
+    a.share_demo(&guest);
+    guest.share_demo(&a);
+    assert_eq!(boards(&guest), json!(["demo"]), "every board is every project, never the pool's own");
+    assert!(!a.node.lock().unwrap().shares("pool", &guest.fp()));
+}
+
+#[test]
+fn a_guests_hello_gives_no_tailnet_address() {
+    let (a, guest) = with_guest();
+    let mut hello = json!({"op": "hello", "network": "", "tail": "100.64.0.9", "tails": {a.fp(): "100.64.0.10"}});
+    hello.as_object_mut().unwrap().extend(guest.node.lock().unwrap().build.json().as_object().cloned().unwrap());
+    reach(&guest, &a).call(&hello).unwrap();
+    let held = std::fs::read_to_string(a.dir.path().join("tailnet").join("peers.json")).unwrap_or_default();
+    assert!(!held.contains("100.64.0.9"), "{held}");
+}

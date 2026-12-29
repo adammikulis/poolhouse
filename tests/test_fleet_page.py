@@ -788,6 +788,7 @@ def test_the_page_says_a_pool_was_set_aside_and_the_device_is_in_none(node_binar
         status = api.pool.status()
         assert status.governance == "unfounded" and [m.this_device for m in status.members] == [True]
         assert "set aside" in status.set_aside and "add your devices again" in status.set_aside
+        assert "phone's approval lapse" in status.set_aside
         assert not service_pool.Pool(a.state).joined(), "so no member listener is opened"
         assert len(list((a.state / "pools-set-aside").iterdir())) == 1 and not list((a.state / "pools").iterdir())
 

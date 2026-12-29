@@ -18,6 +18,18 @@ use crate::node::Node;
 pub const KEPT: &str = "pools-set-aside";
 /// What was set aside and whether the device board says so yet.
 const NOTICE: &str = "set-aside.json";
+/// The file at the state root that says when a pool was last set aside: no grant entry that old or older counts.
+const FLOOR: &str = "grants_floor.json";
+
+/// The time, in milliseconds, at or before which no grant entry counts; 0 when no pool was ever set aside.
+pub(crate) fn grants_floor(root: &Path) -> Result<u64> {
+    match std::fs::read(root.join(FLOOR)) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|v| v["before_ms"].as_u64())
+            .ok_or_else(|| Error::Damaged(format!("{FLOOR} is unreadable"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e.into()),
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct Notice {
@@ -63,6 +75,9 @@ pub(crate) fn load(root: &Path) -> Result<Pool> {
     // said before the move, so a node stopped between the two still tells of it
     let said = Notice { pool, kept: kept.clone(), why: refused.to_string().chars().take(200).collect(), recorded: false };
     write_atomic(&root.join(NOTICE), &serde_json::to_vec(&said)?)?;
+    // raised before the move for the same reason, and it only rises: what took a grant back may go with the pool
+    let floor = grants_floor(root)?.max(crate::poolops::wall_ms());
+    write_atomic(&root.join(FLOOR), json!({"before_ms": floor}).to_string().as_bytes())?;
     std::fs::rename(&dir, root.join(&kept))?;
     Pool::load(root)
 }
@@ -81,7 +96,8 @@ impl Node {
         match notice(&self.dir) {
             Ok(Some(said)) if self.members.is_unfounded() => json!(format!(
                 "This device's pool could not be read by this version of Poolhouse. It was set aside, unchanged, in {}. \
-                 Make a pool again, or join one, then add your devices again.", self.dir.join(&said.kept).display())),
+                 Make a pool again, or join one, then add your devices again. \
+                 Permissions given before then no longer count, and choices to wait for your phone's approval lapse once you do: give and choose them again.", self.dir.join(&said.kept).display())),
             _ => json!(""),
         }
     }

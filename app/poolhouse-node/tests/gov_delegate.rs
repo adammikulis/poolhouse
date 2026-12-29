@@ -16,7 +16,8 @@ const MINUTE: i64 = 60_000;
 
 /// A device-signed admit of ``guest`` signed by the device made from ``signer``, with ``via``.
 fn device_admit(g: &mut GovPool, signer: u8, guest: &Identity, via: &str) -> Ingest {
-    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via, &g.id), wall_ms()).unwrap();
+    let person = if via == "segment" { "ee".repeat(16) } else { g.id.clone() };
+    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via, &person), wall_ms()).unwrap();
     device_sign(&mut act, signer);
     take(g, act)
 }
@@ -400,4 +401,32 @@ fn a_leave_is_signed_by_the_device_it_names_alone() {
     assert!(matches!(device_leave(&mut g, &goes, &[21, 22]), Ingest::Refused(_)), "nor does one add its signature");
     assert!(is_member(&g, &goes));
     assert_eq!(device_leave(&mut g, &goes, &[21]), Ingest::Accepted);
+}
+
+#[test]
+fn a_member_of_an_open_pool_admits_no_device_as_the_owners() {
+    let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Open);
+    put_admit(&mut g, &ident(20), &[A]);
+    let taken = ident(30);
+    let mut act = g.new_act("admit", admit_body(&taken, "mine", "open", "segment", &g.id), wall_ms()).unwrap();
+    device_sign(&mut act, 20);
+    take(&mut g, act);
+    assert!(!is_member(&g, &taken), "an admit by segment that names the owner lets nobody in");
+}
+
+#[test]
+fn an_admit_whose_certificate_is_not_spelled_as_it_is_saved_is_refused_and_the_pool_still_loads() {
+    let (d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Open);
+    put_admit(&mut g, &ident(20), &[A]);
+    let guest = ident(30);
+    let mut body = admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16));
+    body["cert"] = body["cert"].as_str().unwrap().to_uppercase().into();
+    let mut act = g.new_act("admit", body, wall_ms()).unwrap();
+    device_sign(&mut act, 20);
+    let taken = take(&mut g, act);
+    g.save().unwrap();
+    let dir = g.dir().to_path_buf();
+    drop(g);
+    GovPool::load(&dir).expect("the pool a member wrote to is still readable");
+    assert!(matches!(taken, Ingest::Refused(_)), "{taken:?}");
 }

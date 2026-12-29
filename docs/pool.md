@@ -45,8 +45,8 @@ performance are not claimed anywhere.
 - Every member is one of the owner's devices or a guest. `add-device` makes a guest's code; `--role owner`, the app's
   **Add my device**, is made by the person's own session. A guest calls the models a member serves (list, chat,
   messages, responses, token count) and nothing else: no jobs, files, studio, test shards or tailnet key; no slot,
-  cache or adapter field and no link in a call. It reads a board only when the person shares it, what it writes is not
-  taken, it admits nobody, and its own computer serves the pool nothing (`fleet/member_scope.py`, the node's
+  cache or adapter field and no link in a call. It reads a project's board only when the person shares it and never the
+  pool board, what it writes is not taken, it is never counted as the person's own device (so it decides no phone approval), it admits nobody, and its own computer serves the pool nothing (`fleet/member_scope.py`, the node's
   `membership.rs`, `sharing.rs`, `netsync.rs`). Refusals are immediate and recorded as `guest_refused`.
 
 ### 1.2 Signed logs

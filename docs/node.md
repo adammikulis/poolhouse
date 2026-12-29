@@ -642,7 +642,7 @@ A person may require their approval on their phone for actions they choose (`app
 `file_delete`, `link_read`, `link_write`, `link_remove`, `board_share` and `pool_leave`.
 
 - **Which phone.** On the computer's Pool page the person marks the phone **This is my device** (`device_trust`, refused to agents). Only a
-  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project.
+  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project, and a device admitted again as a guest loses the mark.
 - **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked). The bytes
   name the computer they are for. The computer's person session carries them; its daemon takes them only from that phone over the pool
   (`/agent-runs`, `agent_devices`), for a phone the computer gave a project. The first of the person's phones to choose something answers
@@ -1035,7 +1035,8 @@ pool, through admin keys; a device never does, and the one thing a member device
   the unfounded pool of one (no member listener, nothing admitted), writes `pool.set_aside` on the device board once, and `pool_status`
   carries `set_aside`, the sentence the app shows until a pool is made or joined again. A file that is missing or that the system will not
   let be read, and several pool directories, still stop the node with nothing moved. A charter of another version that is offered to
-  found a pool is refused.
+  found a pool is refused. The node writes `grants_floor.json` as it sets a pool aside, and no grant entry written at or before that
+  time counts again, since what took one back may have gone with the pool.
 - **An old-format pool is set aside, not refused.** A state directory with a `pool.json` makes the node rename it (never delete it) to
   `pool.json.old-format` (`.1`, `.2` ... when that name exists), print one line, "this device was in an old-format pool: it now starts
   unfounded; create a new pool", and start as the unfounded pool of one, whatever the file held (it is never read). Every board it

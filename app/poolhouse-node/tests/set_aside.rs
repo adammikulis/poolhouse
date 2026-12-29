@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 
 use kit::gov::person;
 use kit::govnode::{found, ANN};
+use kit::grants::Spec;
 use kit::netkit::*;
 use poolhouse_node::error::Error;
 use poolhouse_node::membership::Policy;
 use poolhouse_node::node::Node;
+use poolhouse_node::row::Kind;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -26,7 +28,7 @@ fn tree(at: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 fn copy(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
+    poolhouse_node::fsutil::private_dir(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         if entry.file_type().unwrap().is_dir() {
@@ -138,4 +140,28 @@ fn a_pool_file_without_read_permission_stops_the_node_and_nothing_is_moved() {
     }
     assert!(matches!(Node::open(state.path()), Err(Error::Io(_))));
     assert!(pool.is_dir() && kept(state.path()).is_empty());
+}
+
+/// A grant entry the pool never honoured (no approval on the admin's phone), written on the board.
+fn waiting_row(pool: &kit::pool::Founded, gid: &str) {
+    let mut row = pool.typed.issue_params("demo", gid, &Spec::session(&pool.name, "sync_now")).as_object().unwrap().clone();
+    row.insert("op".into(), json!("issue"));
+    row.insert("board".into(), json!("demo"));
+    pool.rig.node.lock().unwrap().host("demo").unwrap().board.append_person(Kind::Grant, &pool.name, Value::Object(row)).unwrap();
+}
+
+#[test]
+fn a_grant_entry_older_than_the_set_aside_counts_for_nothing_at_this_start_or_any_later_one() {
+    let pool = kit::pool::found();
+    let gid = "g-00000000000000e1";
+    waiting_row(&pool, gid);
+    assert_ne!(pool.state(gid).0, "live", "the pool did not honour it");
+    let dir = pool.pool_dir();
+    let reopened = pool.restarted(|_| std::fs::write(dir.join("charter.json"), "{").unwrap());
+    assert_eq!(reopened.state(gid).0, "absent", "{}", reopened.grants());
+    let again = reopened.restarted(|_| {});
+    assert_eq!(again.state(gid).0, "absent", "{}", again.grants());
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    waiting_row(&again, "g-00000000000000e2");
+    assert_eq!(again.state("g-00000000000000e2").0, "live", "what is written after it counts as on a device in no pool");
 }
