@@ -1,16 +1,12 @@
 """What a model card asks for, read out of prose -- and out of the file itself."""
 import json
-import struct
 
 import pytest
 
 from poolhouse.hub import advice
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.gguf_helpers import gguf
 from tests.kit.hub import _fresh_draft_notes  # noqa: F401  (a fixture: autouse)
-
-
-def gguf(size: int = 64) -> bytes:
-    return b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + b"\0" * size
 
 
 def test_advice_reads_the_settings_a_card_names():

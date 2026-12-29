@@ -1,7 +1,6 @@
 """The daily check for new Unsloth uploads, against a local Hub and a Hub cache in ``tmp_path``. Nothing is downloaded by it."""
 
 import json
-import struct
 
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401 - fixtures
@@ -11,14 +10,11 @@ from poolhouse.board import model_uploads
 from poolhouse.fleet.models import Models
 from poolhouse.hub import uploads
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.gguf_helpers import gguf
 
 REPO, OTHER = "unsloth/thing-GGUF", "maker/other-GGUF"
 HELD = ["thing-Q3.gguf", "MTP/mtp-thing-Q4_0.gguf"]
 DAY = 86400
-
-
-def gguf(size: int, mark: bytes = b"\0") -> bytes:
-    return b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + mark * size
 
 
 @pytest.fixture

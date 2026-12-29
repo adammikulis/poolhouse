@@ -25,10 +25,7 @@ from poolhouse.sentinel.store import (
     fingerprint,
     placeholder,
 )
-
-
-def grant(action: str, subject: str) -> Permit:
-    return permit.mint(action, subject, env={})
+from tests.kit.grant_helpers import grant
 
 
 @pytest.fixture

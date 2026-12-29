@@ -7,6 +7,7 @@ import pytest
 from poolhouse import hub, web
 from poolhouse.scrape.polite import Polite
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.gguf_helpers import gguf
 from tests.web_site import allow_all, serving
 
 HOSTILE = """<html><head><title>Kilns</title></head><body>
@@ -97,10 +98,6 @@ def test_a_pdf_read_gives_its_visible_text_fenced(lan, tmp_path):
     got = web.read(f"{lan.base}/ds.pdf")
     assert "ACME1234 buck converter" in got["text"] and "HIDDEN" not in got["text"]
     assert got["untrusted"] is True and got["pages"] == 1
-
-
-def gguf(size=64):
-    return b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + b"\0" * size
 
 
 def test_llama_server_is_never_handed_a_reference_to_download(monkeypatch, tmp_path):

@@ -24,15 +24,12 @@ from poolhouse.agent import Agent, Done, FunctionTools
 from poolhouse.agent.watched import Watch
 from poolhouse.client import Client
 from poolhouse.http import Options, ServerError, request_json
-from poolhouse.sentinel import State, permit, watch
+from poolhouse.sentinel import State, watch
 from poolhouse.serve import decoy
 from poolhouse.testing.canned import CannedServer, Turn
+from tests.kit.broker_helpers import release_permit
 
 REPO = Path(__file__).resolve().parent.parent
-
-
-def release_permit(record):
-    return permit.mint("release", record.id, env={})
 
 
 @pytest.fixture

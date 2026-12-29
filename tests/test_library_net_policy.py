@@ -11,14 +11,11 @@ import pytest
 
 from poolhouse import httpguard, net
 from poolhouse.net import pipeline as pipeline_module, policy
+from tests.kit.reached_helpers import Reached
 
 download_module = importlib.import_module("poolhouse.net.download")
 
 URL = "https://api.acme.example/v1/model.gguf"
-
-
-class Reached(Exception):
-    """The request got past the host policy and would have been made."""
 
 
 @pytest.fixture

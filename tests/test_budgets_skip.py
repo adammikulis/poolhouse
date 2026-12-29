@@ -6,11 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.reached_helpers import Reached
+
 HOOK = Path(__file__).resolve().parents[1] / "scripts" / "hooks" / "budgets"
-
-
-class Reached(Exception):
-    """The hook went past the override and began to look at the staged files."""
 
 
 @pytest.fixture
