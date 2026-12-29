@@ -11,23 +11,21 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.git_helpers import git
+
 REPO = Path(__file__).resolve().parent.parent
 PATCH = REPO / "docs" / "hooks-protected.patch"
 ZERO = "0" * 40
 
-
-def git(where: Path, *args: str) -> str:
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-    return subprocess.run(["git", "-C", str(where), *args], check=True, text=True,
-                          capture_output=True, env=env).stdout.strip()
+GIT_IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
 def commit(where: Path, name: str) -> str:
     (where / name).write_text(name)
-    git(where, "add", name)
-    git(where, "commit", "-q", "-m", name)
-    return git(where, "rev-parse", "HEAD")
+    git(where, "add", name, identity=GIT_IDENTITY)
+    git(where, "commit", "-q", "-m", name, identity=GIT_IDENTITY)
+    return git(where, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
 
 
 @pytest.fixture
@@ -51,8 +49,8 @@ def checkout(tmp_path):
 
 
 def push(hook: Path, where: Path, ref: str, sha: str, base: str) -> subprocess.CompletedProcess:
-    installed = Path(git(where, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "hooks" / "pre-push"
-    git(where, "config", "--local", "poolhouse.hooks.repository", str(installed.parent.parent.resolve()))
+    installed = Path(git(where, "rev-parse", "--path-format=absolute", "--git-common-dir", identity=GIT_IDENTITY, output=True)) / "hooks" / "pre-push"
+    git(where, "config", "--local", "poolhouse.hooks.repository", str(installed.parent.parent.resolve()), identity=GIT_IDENTITY)
     installed.write_text("#!/bin/sh\nexec sh " + shlex.quote(hook.as_posix()) + ' "$@"\n', encoding="utf-8")
     installed.chmod(installed.stat().st_mode | 0o111)
     source = installed.parent.parent / "push-input"
@@ -63,37 +61,37 @@ def push(hook: Path, where: Path, ref: str, sha: str, base: str) -> subprocess.C
 
 
 def test_an_existing_promote_branch_moves_forward(hooks, checkout):
-    first = git(checkout, "rev-parse", "HEAD")
+    first = git(checkout, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
     second = commit(checkout, "later.txt")
     done = push(hooks, checkout, "promote/2026-10-09", second, first)
     assert done.returncode == 0, done.stderr
 
 
 def test_a_rewrite_of_a_promote_branch_is_refused(hooks, checkout):
-    first = git(checkout, "rev-parse", "HEAD")
-    git(checkout, "checkout", "-q", "-b", "other")
+    first = git(checkout, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
+    git(checkout, "checkout", "-q", "-b", "other", identity=GIT_IDENTITY)
     other = commit(checkout, "diverged.txt")
-    git(checkout, "checkout", "-q", "0.9dev")
+    git(checkout, "checkout", "-q", "0.9dev", identity=GIT_IDENTITY)
     mine = commit(checkout, "mine.txt")
     assert first != other != mine
     assert push(hooks, checkout, "promote/2026-10-09", mine, other).returncode != 0
 
 
 def test_a_promote_branch_whose_remote_commit_is_unknown_here_is_refused(hooks, checkout):
-    assert push(hooks, checkout, "promote/x", git(checkout, "rev-parse", "HEAD"), "1" * 40).returncode != 0
+    assert push(hooks, checkout, "promote/x", git(checkout, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True), "1" * 40).returncode != 0
 
 
 def test_a_new_promote_branch_still_goes_through(hooks, checkout):
-    assert push(hooks, checkout, "promote/new", git(checkout, "rev-parse", "HEAD"), ZERO).returncode == 0
+    assert push(hooks, checkout, "promote/new", git(checkout, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True), ZERO).returncode == 0
 
 
 def test_main_stays_refused_and_a_work_branch_moves_forward_and_never_back(hooks, checkout):
     """Development takes work by pull request (79484be5b): the hook lets an agent push its own branch forward and keeps main to a reviewed commit."""
-    first = git(checkout, "rev-parse", "HEAD")
+    first = git(checkout, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
     second = commit(checkout, "later.txt")
     assert push(hooks, checkout, "main", second, first).returncode != 0
     assert push(hooks, checkout, "split-something", second, first).returncode == 0
     assert push(hooks, checkout, "work/promote/x", second, first).returncode == 0
-    git(checkout, "checkout", "-q", "-b", "other", first)
+    git(checkout, "checkout", "-q", "-b", "other", first, identity=GIT_IDENTITY)
     other = commit(checkout, "diverged.txt")
     assert push(hooks, checkout, "split-something", other, second).returncode != 0

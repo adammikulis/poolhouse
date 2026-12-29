@@ -18,23 +18,21 @@ from poolhouse.fleet import extension_routes, project_client
 from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.workspace import fleet_routes, job_routes
 from tests.kit.daemon import Serving
+from tests.kit.git_helpers import git
 
 pytest_plugins = ['node_kit', 'person_kit']
 
 READS = ('jobs', 'board/boards', 'board/head', 'board/wait')
 
-
-def git(root, *args):
-    subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', *args],
-                   check=True, capture_output=True)
+GIT_IDENTITY = {"user.name": "Fixture", "user.email": "fixture@example.invalid"}
 
 
 def repository(root, note):
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(['git', 'init', '-q', str(root)], check=True)
     (root / 'README.md').write_text(note)
-    git(root, 'add', 'README.md')
-    git(root, 'commit', '-q', '-m', note)
+    git(root, 'add', 'README.md', identity=GIT_IDENTITY)
+    git(root, 'commit', '-q', '-m', note, identity=GIT_IDENTITY)
     return root
 
 
@@ -148,7 +146,7 @@ def point_at_repository(app, root, victim):
 
 
 def point_at_anothers_worktree(app, root, victim):
-    git(victim, 'worktree', 'add', '-q', str(app.tmp / 'victim-tree'))
+    git(victim, 'worktree', 'add', '-q', str(app.tmp / 'victim-tree'), identity=GIT_IDENTITY)
     shutil.rmtree(root / '.git')
     (root / '.git').write_text(f'gitdir: {victim / ".git" / "worktrees" / "victim-tree"}\n')
 
@@ -200,7 +198,7 @@ def relative_pointers(main, tree):
 def test_a_linked_worktree_joins_the_repository_it_belongs_to(app, name, relative):
     main = repository(app.tmp / 'main', 'main')
     tree = app.tmp / name
-    git(main, 'worktree', 'add', '-q', '--detach', str(tree))
+    git(main, 'worktree', 'add', '-q', '--detach', str(tree), identity=GIT_IDENTITY)
     if relative:
         relative_pointers(main, tree)
     ident = app.choose(tree)
@@ -215,10 +213,10 @@ def test_a_stale_worktree_record_reached_through_a_link_joins_nothing(app):
     root = repository(app.tmp / 'chosen', 'chosen')
     victim = repository(app.tmp / 'private-clone', 'never chosen')
     for each in (root, victim):
-        git(each, 'remote', 'add', 'origin', origin)
+        git(each, 'remote', 'add', 'origin', origin, identity=GIT_IDENTITY)
     stale = app.tmp / 'writable' / 'stale'
     stale.parent.mkdir()
-    git(victim, 'worktree', 'add', '-q', str(stale))
+    git(victim, 'worktree', 'add', '-q', str(stale), identity=GIT_IDENTITY)
     shutil.rmtree(stale)
     ident = app.choose(root)
     shutil.rmtree(root / '.git')
@@ -319,12 +317,12 @@ def test_a_folder_inside_a_joined_project_neither_shows_nor_writes_its_board(app
         inner = repository(outer / 'vendor' / 'inner', 'inner')
     elif place_of == 'submodule':
         library = repository(app.tmp / 'library', 'library')
-        git(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(library), 'sub')
+        git(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(library), 'sub', identity=GIT_IDENTITY)
         inner = outer / 'sub'
     else:
         elsewhere = repository(app.tmp / 'elsewhere', 'elsewhere')
         inner = outer / 'trees' / 'elsewhere'
-        git(elsewhere, 'worktree', 'add', '-q', str(inner))
+        git(elsewhere, 'worktree', 'add', '-q', str(inner), identity=GIT_IDENTITY)
     ident = app.choose(inner)
     before = app.held()
     for status, body in (app.ask(ident), app.join(ident), app.ask(ident, method='POST', body={
@@ -365,7 +363,7 @@ def test_a_git_file_is_read_as_git_reads_it(app):
     root = repository(app.tmp / 'chosen', 'chosen')
     victim = repository(app.tmp / 'private-clone', 'never chosen')
     for each in (root, victim):
-        git(each, 'remote', 'add', 'origin', origin)
+        git(each, 'remote', 'add', 'origin', origin, identity=GIT_IDENTITY)
     ident = app.choose(root)
     forge_split_pointer(app, root, victim)
     before = app.held()
@@ -387,7 +385,7 @@ def test_a_git_selector_in_the_daemons_environment_selects_nothing(app, monkeypa
 def submodule_of(app):
     library = repository(app.tmp / 'library', 'library')
     parent = repository(app.tmp / 'parent', 'parent')
-    git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(library), 'one')
+    git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(library), 'one', identity=GIT_IDENTITY)
     return parent / 'one'
 
 
@@ -395,14 +393,14 @@ def separate_git_directory(app):
     root = app.tmp / 'separate'
     (app.tmp / 'kept').mkdir()
     subprocess.run(['git', 'init', '-q', '--separate-git-dir', str(app.tmp / 'kept' / 'separate.git'), str(root)], check=True)
-    git(root, 'commit', '-q', '--allow-empty', '-m', 'separate')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'separate', identity=GIT_IDENTITY)
     return root
 
 
 def worktree_of_a_bare_repository(app, kept='bare/repo.git', tree='bare-tree'):
     seed = repository(app.tmp / 'seed', 'seed')
     subprocess.run(['git', 'clone', '-q', '--bare', str(seed), str(app.tmp / kept)], check=True)
-    git(app.tmp / kept, 'worktree', 'add', '-q', '--detach', str(app.tmp / tree))
+    git(app.tmp / kept, 'worktree', 'add', '-q', '--detach', str(app.tmp / tree), identity=GIT_IDENTITY)
     return app.tmp / tree
 
 

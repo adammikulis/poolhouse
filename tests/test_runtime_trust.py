@@ -27,28 +27,24 @@ from poolhouse import (
 from poolhouse.activity import writer
 from poolhouse.activity.schema import Entry
 from poolhouse.board import client, place
+from tests.kit.git_helpers import git
 
 pytest_plugins = ["node_kit"]
 
 pty = importlib.import_module("pty") if sys.platform != "win32" else None
 ROOT = Path(__file__).resolve().parent
 SRC = str(ROOT.parent / "src")
-GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"}
-
-
-def git(repo, *words):
-    return subprocess.run(["git", "-C", str(repo), *words], capture_output=True, text=True, check=True,
-                          env={**os.environ, **GIT_ENV}).stdout.strip()
+GIT_IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"}
 
 
 def commit(repo, name, text="x"):
     path = repo / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-    git(repo, "add", name)
-    git(repo, "commit", "-q", "-m", f"chore: {name}")
-    return git(repo, "rev-parse", "HEAD")
+    git(repo, "add", name, identity=GIT_IDENTITY)
+    git(repo, "commit", "-q", "-m", f"chore: {name}", identity=GIT_IDENTITY)
+    return git(repo, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
 
 
 class World:
@@ -166,7 +162,7 @@ def test_the_floor_comes_from_the_development_tip_never_from_the_deployed_commit
 
 def test_a_worktree_is_only_a_source_of_objects(world):
     other = world.tmp / "worktree"
-    git(world.repo, "worktree", "add", "-q", "-b", "side", str(other), world.base)
+    git(world.repo, "worktree", "add", "-q", "-b", "side", str(other), world.base, identity=GIT_IDENTITY)
     assert runtime_git.main_worktree(other) == world.repo.resolve()
     done = world.cli("status", "--json", "--checkout", str(other))
     record = json.loads(done.stdout)
@@ -268,7 +264,7 @@ def test_a_process_no_agent_started_deploys_an_unmerged_commit_and_is_asked_noth
 
 def test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument(world):
     hostile = world.tmp / "w; touch pwn; $(touch pwn) `touch pwn`"
-    git(world.repo, "worktree", "add", "-q", "-b", "odd", str(hostile), world.base)
+    git(world.repo, "worktree", "add", "-q", "-b", "odd", str(hostile), world.base, identity=GIT_IDENTITY)
     for argv in (("status", "--json"), ("ensure", "--ref", world.evil)):
         done = world.cli(*argv, "--checkout", str(hostile))
         assert "pwn" not in done.stdout.replace(str(hostile), "")
@@ -295,7 +291,7 @@ def test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent(world
 
 def test_inherited_git_context_cannot_select_an_integration_commit(world, monkeypatch):
     integration = world.tmp / "integration"
-    git(world.repo, "worktree", "add", "--detach", str(integration), world.evil)
+    git(world.repo, "worktree", "add", "--detach", str(integration), world.evil, identity=GIT_IDENTITY)
     gitdir = integration.joinpath(".git").read_text().strip().split(": ", 1)[1]
     monkeypatch.setenv("GIT_DIR", gitdir)
     monkeypatch.setenv("GIT_WORK_TREE", str(integration))
@@ -309,14 +305,14 @@ def test_normal_source_must_be_published_on_origin(world):
     unpublished = commit(world.repo, "unpublished.txt")
     with pytest.raises(runtime_deploy.DeployError, match="published at origin"):
         runtime_deploy.admit(world.repo, unpublished)
-    git(world.repo, "update-ref", "-d", "refs/remotes/origin/dev")
+    git(world.repo, "update-ref", "-d", "refs/remotes/origin/dev", identity=GIT_IDENTITY)
     with pytest.raises(runtime_deploy.DeployError):
         runtime_deploy.admit(world.repo, world.base)
 
 
 def test_integration_checkout_cannot_supply_runtime_admission(world):
     integration = world.tmp / "integration"
-    git(world.repo, "worktree", "add", "--detach", str(integration), world.tip)
+    git(world.repo, "worktree", "add", "--detach", str(integration), world.tip, identity=GIT_IDENTITY)
     with pytest.raises(runtime_deploy.DeployError, match="primary source checkout"):
         runtime_deploy.admit(integration, world.tip)
 
@@ -331,7 +327,7 @@ def test_unmerged_boolean_never_bypasses_agent_review(world, monkeypatch):
 
 @pytest.mark.parametrize("branch", ["main", "master", "promote/snapshot"])
 def test_protected_or_integration_primary_branch_cannot_be_a_runtime_source(world, branch):
-    git(world.repo, "checkout", "-q", "-b", branch)
-    git(world.repo, "update-ref", f"refs/remotes/origin/{branch}", world.tip)
+    git(world.repo, "checkout", "-q", "-b", branch, identity=GIT_IDENTITY)
+    git(world.repo, "update-ref", f"refs/remotes/origin/{branch}", world.tip, identity=GIT_IDENTITY)
     with pytest.raises(runtime_deploy.DeployError, match="development branch"):
         runtime_deploy.admit(world.repo, world.tip)

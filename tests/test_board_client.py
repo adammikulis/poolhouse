@@ -8,7 +8,6 @@ import stat
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 import pytest
 from node_kit import BOARD
@@ -21,8 +20,11 @@ from poolhouse.board import (
     place,
     session,
 )
+from tests.kit.git_helpers import git
 
 pytest_plugins = ["node_kit"]
+
+GIT_IDENTITY = {"user.name": "Fixture", "user.email": "fixture@example.invalid", "commit.gpgsign": "false"}
 
 
 def alive(pid: int) -> bool:
@@ -31,11 +33,6 @@ def alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
-
-
-def git(*argv: str, cwd: Path) -> None:
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                    "-c", "commit.gpgsign=false", *argv], cwd=cwd, check=True, capture_output=True)
 
 
 def test_a_killed_node_is_started_again_and_keeps_every_token(workspace_node):
@@ -117,17 +114,17 @@ def test_a_repository_and_all_its_worktrees_are_one_board_and_a_stranger_directo
     monkeypatch.delenv("POOLHOUSE_BOARD")
     repo = tmp_path / "shop"
     repo.mkdir()
-    git("init", "-q", "-b", "main", cwd=repo)
-    git("commit", "-q", "--allow-empty", "-m", "start", cwd=repo)
+    git(repo, "init", "-q", "-b", "main", identity=GIT_IDENTITY)
+    git(repo, "commit", "-q", "--allow-empty", "-m", "start", identity=GIT_IDENTITY)
     linked = tmp_path / "shop-feature"
-    git("worktree", "add", "-q", str(linked), "-b", "feature", cwd=repo)
+    git(repo, "worktree", "add", "-q", str(linked), "-b", "feature", identity=GIT_IDENTITY)
     (repo / "src").mkdir()
     first = place.resolve(workspace_node.client, repo)
     assert first.startswith("shop-") and place.resolve(workspace_node.client, linked) == first
     assert place.resolve(workspace_node.client, repo / "src") == first
     other = tmp_path / "other"
     other.mkdir()
-    git("init", "-q", "-b", "main", cwd=other)
+    git(other, "init", "-q", "-b", "main", identity=GIT_IDENTITY)
     assert place.resolve(workspace_node.client, other) != first
     plain = tmp_path / "plain"
     plain.mkdir()
@@ -143,7 +140,7 @@ def test_a_project_is_added_by_a_session_of_its_own_board_and_never_inside_or_ar
     client = workspace_node.client
     repo = tmp_path / "shop"
     (repo / "src").mkdir(parents=True)
-    git("init", "-q", "-b", "main", cwd=repo)
+    git(repo, "init", "-q", "-b", "main", identity=GIT_IDENTITY)
     board = place.resolve(client, repo)
     reader = client.call("register", board, "", model="", harness="probe", session="p")["token"]
     placers = [a for a in client.call("agents", board, reader)["agents"] if a["harness"] == place.PLACER]

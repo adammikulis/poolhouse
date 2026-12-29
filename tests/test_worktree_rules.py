@@ -12,6 +12,7 @@ import pytest
 from git_template import copy_checkout
 
 from poolhouse import coding_policy, harnesshook, harnesspolicy, worktreerules
+from tests.kit.git_helpers import git
 
 HOOKS = Path(__file__).resolve().parent.parent / "scripts" / "hooks"
 BASH, EDIT = HOOKS / "claude-bash-guard", HOOKS / "claude-edit-guard"
@@ -20,10 +21,7 @@ BLOCKED, ALLOWED = 2, 0
 CLEAN = {k: v for k, v in os.environ.items()
          if k not in ("POOLHOUSE_GUARD", "CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")}
 
-
-def git(where: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                    *args], check=True, capture_output=True)
+GIT_IDENTITY = {"user.name": "t", "user.email": "t@example.invalid"}
 
 
 def _checkout(root):
@@ -32,10 +30,10 @@ def _checkout(root):
     (primary / "scripts" / "hooks" / "primary-only").write_text("", encoding="utf-8")
     (primary / "a.py").write_text("x = 1\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", "-b", "dev", str(primary)], check=True)
-    git(primary, "add", "-A")
-    git(primary, "commit", "-qm", "chore: start")
-    git(primary, "worktree", "add", "-q", "-b", "work", str(root / "work"))
-    git(primary, "worktree", "add", "-q", "-b", "nested", str(primary / ".claude" / "worktrees" / "inside"))
+    git(primary, "add", "-A", identity=GIT_IDENTITY)
+    git(primary, "commit", "-qm", "chore: start", identity=GIT_IDENTITY)
+    git(primary, "worktree", "add", "-q", "-b", "work", str(root / "work"), identity=GIT_IDENTITY)
+    git(primary, "worktree", "add", "-q", "-b", "nested", str(primary / ".claude" / "worktrees" / "inside"), identity=GIT_IDENTITY)
 
 
 @pytest.fixture
@@ -236,7 +234,7 @@ def test_an_agent_can_commit_in_the_primary_development_checkout(repo):
 def test_an_agent_cannot_commit_on_the_development_branch_in_another_tree(repo):
     _, work, _ = repo
     assert commit(work, CLAUDECODE="1").returncode == 0
-    git(work, "checkout", "-q", "--ignore-other-worktrees", "dev")
+    git(work, "checkout", "-q", "--ignore-other-worktrees", "dev", identity=GIT_IDENTITY)
     refused = commit(work, CLAUDECODE="1")
     assert refused.returncode == 1 and "the development branch" in refused.stderr
 
@@ -329,7 +327,7 @@ def test_read_only_stash_commands_are_allowed_in_the_primary_checkout(repo):
 
 def test_main_branch_edits_and_commits_are_refused(repo):
     primary, work, _ = repo
-    git(primary, "checkout", "-q", "-b", "main")
+    git(primary, "checkout", "-q", "-b", "main", identity=GIT_IDENTITY)
     assert worktreerules.edit_refusal([str(primary / "a.py")], str(primary))
     assert worktreerules.bash_refusal("git add a.py", str(primary))
     assert worktreerules.bash_refusal("git commit -m x", str(primary))
@@ -349,7 +347,7 @@ def test_primary_development_write_does_not_reserve_workspace_ownership(repo, mo
 
 def test_linked_main_checkout_edits_and_staging_are_refused(repo):
     primary, work, _ = repo
-    git(work, "checkout", "-q", "-b", "main")
+    git(work, "checkout", "-q", "-b", "main", identity=GIT_IDENTITY)
     assert worktreerules.edit_refusal([str(work / "a.py")], str(primary))
     assert worktreerules.bash_refusal(f"git -C {work} add a.py", str(primary))
     assert worktreerules.bash_refusal("git commit -m x", str(work))
@@ -360,8 +358,8 @@ def _published(repo):
     """The primary with `a.py` already published as `x = 2` at origin/dev, and its working copy holding exactly that."""
     primary, work, _ = repo
     (work / "a.py").write_text("x = 2\n", encoding="utf-8")
-    git(work, "commit", "-qam", "chore: published")
-    git(primary, "update-ref", "refs/remotes/origin/dev", "work")
+    git(work, "commit", "-qam", "chore: published", identity=GIT_IDENTITY)
+    git(primary, "update-ref", "refs/remotes/origin/dev", "work", identity=GIT_IDENTITY)
     (primary / "a.py").write_text("x = 2\n", encoding="utf-8")
     return primary
 
@@ -380,8 +378,8 @@ def test_the_primary_may_restore_a_file_that_holds_what_is_published(repo, comma
 def test_the_primary_may_restore_a_file_that_equals_the_published_one_and_not_head(repo):
     primary, work, _ = repo
     (work / "a.py").write_text("x = 3\n", encoding="utf-8")
-    git(work, "commit", "-qam", "chore: ahead")
-    git(primary, "update-ref", "refs/remotes/origin/dev", "work")
+    git(work, "commit", "-qam", "chore: ahead", identity=GIT_IDENTITY)
+    git(primary, "update-ref", "refs/remotes/origin/dev", "work", identity=GIT_IDENTITY)
     (primary / "a.py").write_text("x = 3\n", encoding="utf-8")
     assert worktreerules.bash_refusal("git restore -- a.py", str(primary)) == ""
     assert worktreerules.bash_refusal("git checkout -- a.py", str(primary)) == ""
@@ -398,7 +396,7 @@ def test_the_primary_may_not_restore_a_file_with_unpublished_changes(repo, comma
 def test_the_primary_may_not_restore_a_file_whose_staged_copy_is_unpublished(repo):
     primary = _published(repo)
     (primary / "a.py").write_text("x = 99\n", encoding="utf-8")
-    git(primary, "add", "a.py")
+    git(primary, "add", "a.py", identity=GIT_IDENTITY)
     (primary / "a.py").write_text("x = 2\n", encoding="utf-8")
     assert worktreerules.bash_refusal("git restore --staged --worktree -- a.py", str(primary))
 

@@ -1,15 +1,17 @@
 """Candidate Git reads and snapshot staging do not execute nested repository programs."""
 
 import os
-import subprocess
 import time
 from pathlib import Path
 
 import pytest
 
 from poolhouse import agent_job_candidate
+from tests.kit.git_helpers import git
 
 pytestmark = pytest.mark.redteam
+
+GIT_IDENTITY = {"user.name": "t", "user.email": "t@example.invalid", "commit.gpgsign": "false"}
 
 
 def posix_files(test):
@@ -21,18 +23,12 @@ def untried_on_windows(test):
                                                       "shell scripts that git has started only on POSIX systems here")(test)
 
 
-def git(where: Path, *words: str) -> str:
-    done = subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                           *words], check=True, capture_output=True, text=True)
-    return done.stdout.strip()
-
-
 def repository(root: Path) -> Path:
     root.mkdir(parents=True)
-    git(root, "init", "-q", "-b", "main")
+    git(root, "init", "-q", "-b", "main", identity=GIT_IDENTITY)
     (root / "a.txt").write_text("a\n")
-    git(root, "add", "a.txt")
-    git(root, "commit", "-q", "-m", "chore: seed")
+    git(root, "add", "a.txt", identity=GIT_IDENTITY)
+    git(root, "commit", "-q", "-m", "chore: seed", identity=GIT_IDENTITY)
     return root
 
 
@@ -50,8 +46,8 @@ class Trap:
 def linked(root: Path, name: str = "nested") -> Path:
     """A repository at ``root / name`` that the commit of ``root`` holds as a nested repository."""
     inner = repository(root / name)
-    git(root, "--literal-pathspecs", "add", "--", name)
-    git(root, "commit", "-q", "-m", "chore: link")
+    git(root, "--literal-pathspecs", "add", "--", name, identity=GIT_IDENTITY)
+    git(root, "commit", "-q", "-m", "chore: link", identity=GIT_IDENTITY)
     return inner
 
 
@@ -61,7 +57,7 @@ def armed(inner: Path, folder: Path, *keys: str) -> dict[str, Trap]:
     traps = {}
     for key in keys:
         traps[key] = Trap(folder / key)
-        git(inner, "config", key, str(traps[key].program))
+        git(inner, "config", key, str(traps[key].program), identity=GIT_IDENTITY)
     (inner / ".git" / "info").mkdir(exist_ok=True)
     (inner / ".git" / "info" / "attributes").write_text("* filter=x diff=x\n")
     time.sleep(1.1)   # past the second the index was written in, so git reads the rewritten file's content
@@ -81,10 +77,10 @@ def test_an_agent_jobs_reader_runs_nothing_a_nested_repository_configures(tmp_pa
     root = repository(tmp_path / "project")
     inner = repository(root / "nested")
     (root / ".gitmodules").write_text('[submodule "nested"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n')
-    git(root, "add", "nested", ".gitmodules")
-    git(root, "commit", "-q", "-m", "chore: link")
+    git(root, "add", "nested", ".gitmodules", identity=GIT_IDENTITY)
+    git(root, "commit", "-q", "-m", "chore: link", identity=GIT_IDENTITY)
     trap = Trap(tmp_path / "trap")
-    git(inner, "config", key, str(trap.program))
+    git(inner, "config", key, str(trap.program), identity=GIT_IDENTITY)
     (inner / ".git" / "info").mkdir(exist_ok=True)
     (inner / ".git" / "info" / "attributes").write_text("* filter=x\n")
     time.sleep(1.1)   # past the second the index was written in, so git reads the rewritten file's content
@@ -98,24 +94,24 @@ def test_an_agent_jobs_reader_runs_nothing_a_nested_repository_configures(tmp_pa
 def test_an_agent_jobs_diff_of_a_moved_nested_repository_opens_nothing_in_it(tmp_path, setting):
     root = repository(tmp_path / "project")
     inner = linked(root)
-    git(root, "config", "diff.submodule", setting)
+    git(root, "config", "diff.submodule", setting, identity=GIT_IDENTITY)
     (inner / "a.txt").write_text("moved\n")
-    git(inner, "commit", "-q", "-am", "feat: moved")
+    git(inner, "commit", "-q", "-am", "feat: moved", identity=GIT_IDENTITY)
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "diff.external", "diff.x.textconv", "diff.x.command")
     patch = agent_job_candidate.git(root, "diff", "--binary", "HEAD", "--", "nested")
     assert ran(traps) == set()
-    assert f"+Subproject commit {git(inner, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')}".encode() in patch
+    assert f"+Subproject commit {git(inner, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD', identity=GIT_IDENTITY, output=True)}".encode() in patch
 
 
 @untried_on_windows
 def test_diff_options_cannot_enable_external_programs(tmp_path):
     root = repository(tmp_path / "project")
     (root / ".gitattributes").write_text("* diff=x\n")
-    git(root, "add", ".gitattributes")
-    git(root, "commit", "-q", "-m", "configure attributes")
+    git(root, "add", ".gitattributes", identity=GIT_IDENTITY)
+    git(root, "commit", "-q", "-m", "configure attributes", identity=GIT_IDENTITY)
     trap = Trap(tmp_path / "trap")
-    git(root, "config", "diff.external", str(trap.program))
-    git(root, "config", "diff.x.textconv", str(trap.program))
+    git(root, "config", "diff.external", str(trap.program), identity=GIT_IDENTITY)
+    git(root, "config", "diff.x.textconv", str(trap.program), identity=GIT_IDENTITY)
     (root / "a.txt").write_text("changed\n")
     result = agent_job_candidate.git(root, "diff", "--ext-diff", "--textconv", "HEAD", "--", "a.txt")
     assert b"+changed" in result
@@ -164,8 +160,8 @@ def test_snapshot_stages_changed_nested_commit_without_running_nested_config(tmp
     inner = linked(root)
     index = private_index(root, tmp_path)
     (inner / "a.txt").write_text("moved\n")
-    git(inner, "commit", "-q", "-am", "feat: moved")
-    expected = git(inner, "rev-parse", "HEAD")
+    git(inner, "commit", "-q", "-am", "feat: moved", identity=GIT_IDENTITY)
+    expected = git(inner, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
     agent_job_candidate.stage(root, "nested", index)
     row = agent_job_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
@@ -178,7 +174,7 @@ def test_snapshot_stages_new_nested_repository_without_running_its_config(tmp_pa
     root = repository(tmp_path / "project")
     inner = repository(root / "nested")
     index = private_index(root, tmp_path)
-    expected = git(inner, "rev-parse", "HEAD")
+    expected = git(inner, "rev-parse", "HEAD", identity=GIT_IDENTITY, output=True)
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
     agent_job_candidate.stage(root, "nested", index)
     row = agent_job_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
