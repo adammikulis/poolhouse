@@ -23,7 +23,8 @@ def test_an_agent_asks_and_has_the_decision_at_once_with_nothing_to_wait_for(wor
     assert len(ask.grants) == 1 and ask.message() == "It was approved, so the grants exist."
     held = grants.listing(team.session(team.members["lead"]))
     assert [(g.action, g.status, g.carried_by) for g in held.grants] == [("add_device", "live", "node")]
-    assert not {"wait", "cancel", "refresh", "code", "deduplicated", "expires_ms"} & set(dir(ask)), "a decided request has no handle to wait on, withdraw or read again"
+    assert ask.code == "", "nothing waits unless the person chose it, so there is no number to show anyone"
+    assert not {"wait", "cancel", "refresh", "deduplicated", "expires_ms"} & set(dir(ask)), "a decided request has no handle to wait on, withdraw or read again"
     assert not {"approval", "approvals", "blocked_sessions", "lift_block", "offer_phone"} & set(dir(board)), "and the board has nothing to read it back with"
     assert team.session(team.members["lead"]).call("approval_pending")["approvals"] == []
 

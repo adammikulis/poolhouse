@@ -23,6 +23,7 @@ from poolhouse import (
     backlog_ledger,
     backlog_run,
     paths,
+    runtime_store,
     schedule_record as record,
 )
 from poolhouse.hub import discover
@@ -41,11 +42,13 @@ def _ago(now: float, then: float) -> str:
 
 
 def _projects() -> list[Path]:
-    """The projects whose job queue this device keeps: each one with a ledger, and the source checkout this runs from if it holds jobs."""
+    """The projects whose job queue this device keeps: each one with a ledger, the source checkout this runs from, and the one the
+    installed runtime was built from (an installed job runs from no checkout), each if it holds jobs."""
     found = backlog_ledger.known()
-    source = paths.source_checkout()
-    if source is not None and (source / backlog.FOLDER).is_dir() and source.resolve() not in {each.resolve() for each in found}:
-        found.append(source)
+    built = runtime_store.read_state().get("checkout")
+    for source in (paths.source_checkout(), Path(built) if built else None):
+        if source is not None and (source / backlog.FOLDER).is_dir() and source.resolve() not in {each.resolve() for each in found}:
+            found.append(source)
     return found
 
 

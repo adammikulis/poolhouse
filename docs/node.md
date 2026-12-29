@@ -262,6 +262,7 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `grants`, `grant_log` | board, token | `limit` (log) | every grant with its state, the entries that name none that count, the registry / the newest grant entries |
 | `person_enroll`, `person_unenroll`, `person_keys` | token (enrol, unenrol), none (keys) | `public, about, at_ms, proof` and `secret` (the first key) or `by, approval, approved_ms, nonce, anchor`; `fingerprint, at_ms, by, nonce, anchor, sig` | `{fingerprint, keys}` / the enrolled person keys, each with its `alg` (`ed25519` or `p256`) |
 | `approval_request`, `approval_status`, `approval_cancel`, `approvals` | board, token | `asks` (one to eight of `{action, resource, lasts_ms, uses, review}`), `note`, `task`, `ttl_s`, `expect_policy` / `id` / `id` / `state` | the request with its plain-words `text` and `challenge` / its state and the grants it wrote / the request / the session's own requests |
+| `approval_waits`, `approval_waits_set` | token (any session to read; the person's own to carry) | `device, public, actions, at_ms, sig` | the actions that wait for a phone and which phone ("Actions that wait for a phone") |
 | `approval_pending`, `approval_decide` | token (any registered session; a session only carries a decision) | `key, sig, at_ms` / `id, decision (approve, approve_repeat, deny, block), key, sig, text_sha256, pick` | the session's own waiting requests, or every one with the signature of an enrolled key made in the last thirty seconds / the request decided, once, by the signature of an enrolled key |
 
 No method of the node asks for a grant: every method needs a registered session of this device and no more (test shards need none either: membership is the only rule, docs/test-farm.md). The network methods
@@ -635,6 +636,33 @@ says such a grant matches nobody. A project is added by a session of its own boa
 a git repository, 256 to a node, never in or around another project's place, never the user's home or a
 directory around it, and a person's approval of a git project is not asked ("Boards, projects, links"; "Limits"). The trust ledger (levels from outcomes, suspension on forgery signals, credit to a
 model-and-version account) is not built; a grant is the only thing that widens what a session may do.
+
+## Actions that wait for a phone
+
+A person may require their approval on their phone for actions they choose (`approvals/waits.rs`). Every choice starts off. The actions are
+`file_delete`, `link_read`, `link_write`, `link_remove`, `board_share` and `pool_leave`.
+
+- **Which phone.** On the computer's Pool page the person marks the phone **This is my device** (`device_trust`, refused to agents). Only a
+  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project.
+- **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked). The bytes
+  name the computer they are for. The computer's person session carries them; its daemon takes them only from that phone over the pool
+  (`/agent-runs`, `agent_devices`), for a phone the computer gave a project. The first of the person's phones to choose something answers
+  from then on (choosing nothing takes no phone's place). Its key alone changes the choices (an older signature is not taken again) and
+  `person_unenroll` does not remove it. It lapses when the pool removes the phone or the person stops marking it theirs, which is how a
+  lost phone is replaced.
+- **Waiting.** A chosen action is refused (`denied`, no `grant` hint, so no client signs one by itself) unless a live grant covers it
+  that an approval signed by the phone's key wrote for exactly that: the file, the link's two boards and direction, the board and the
+  device it is shared with. A grant of `*` or a prefix covers nothing that waits (leaving the pool has no target). The refusal prints the
+  `approval request` to make, and the text the phone signs names the same boards, device and direction. A link's approval covers
+  whichever channels the link names. A grant signed by any other key counts for nothing while the choice stands, `grant_issue` refuses the
+  action, and only the phone decides its requests, signing only a request that names the computer that sent it. The phone's grant is read
+  by this wait and nothing else: it is no pool admin's and counts for nothing once the action stops waiting. `approval request` leaves
+  such a request pending; `approval status ID` reads it. A request nobody answers expires and nothing happens. Every other check of the
+  act still applies: an approval never overrides a protection.
+- **What it does not stop.** A program of the same account that can write the node's state directory can delete `waits.json`. A program
+  outside the sandbox that reads the person's secret can mark a device and sign the first choice with a key of its own before a phone
+  does; the phone is then told another phone answers. Among the person's own devices the computer cannot tell a phone's hardware key from
+  another P-256 key: attestation is not built.
 
 ## Limits
 

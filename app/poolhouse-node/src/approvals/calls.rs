@@ -4,13 +4,13 @@
 use serde_json::{json, Map, Value};
 
 use crate::approvals::decide::{agent_view, audit, decide, sweep, view, Decision};
-use crate::approvals::{challenge, request, Approval, CANCELLED, DEFAULT_TTL_MS, MAX_TTL_MS, MIN_TTL_MS};
+use crate::approvals::{challenge, request, waits, Approval, CANCELLED, DEFAULT_TTL_MS, MAX_TTL_MS, MIN_TTL_MS};
 use crate::error::{Error, Result};
 use crate::grants::authority::Authority;
 use crate::grants::spec::{check_resource, grantable};
 use crate::node::Node;
 
-pub const METHODS: [&str; 9] = ["approval_request", "approval_status", "approval_cancel", "approvals", "approval_pending", "approval_decide", "approval_blocks", "approval_lift_draft", "approval_lift_commit"];
+pub const METHODS: [&str; 11] = ["approval_waits", "approval_waits_set", "approval_request", "approval_status", "approval_cancel", "approvals", "approval_pending", "approval_decide", "approval_blocks", "approval_lift_draft", "approval_lift_commit"];
 const MOST_USES: u64 = 1000;
 const MAX_LASTS_MS: u64 = 30 * 24 * 3600 * 1000;
 const MIN_LASTS_MS: u64 = 60 * 1000;
@@ -25,7 +25,8 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "approvals" => &["state"],
         "approval_pending" => &["key", "sig", "at_ms"],
         "approval_decide" => &["id", "decision", "key", "sig", "text_sha256", "pick"],
-        "approval_blocks" => &[],
+        "approval_blocks" | "approval_waits" => &[],
+        "approval_waits_set" => &["device", "public", "actions", "at_ms", "sig"],
         "approval_lift_draft" => &["who"],
         "approval_lift_commit" => &["nonce", "ticket"],
         _ => return None,
@@ -34,7 +35,7 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
 
 /// The methods that name no board: they carry a signature or read what is pending.
 pub fn boardless(method: &str) -> bool {
-    matches!(method, "approval_pending" | "approval_decide" | "approval_blocks" | "approval_lift_draft" | "approval_lift_commit")
+    matches!(method, "approval_waits" | "approval_waits_set" | "approval_pending" | "approval_decide" | "approval_blocks" | "approval_lift_draft" | "approval_lift_commit")
 }
 
 fn computer_asker(node: &mut Node, token: &str) -> Result<String> {
@@ -192,6 +193,15 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             let source = node.cert.fingerprint();
             request::request_from(node, &source, board, token, p)
         }
+        "approval_waits" => {
+            node.tokens.resolve(token).ok_or_else(|| Error::Denied("A registered session reads which actions wait.".into()))?;
+            Ok(waits::shown(node))
+        }
+        "approval_waits_set" => {
+            let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("A registered session carries a phone's choices.".into()))?;
+            let person = crate::presence::person_session(node, &holder);
+            waits::set(node, person, p)
+        }
         "approval_cancel" => cancel(node, board, token, text(p, "id")?),
         "approval_status" => {
             let access = node.access(token, board, false)?;
@@ -213,6 +223,11 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             sweep(node)?;
             let key = text(p, "key")?;
             if key.is_empty() {
+                // The person's own session reads what waits for their phone, so its daemon can show it there.
+                if crate::presence::person_session(node, &holder) {
+                    let waiting: Vec<Value> = node.approvals.all().iter().filter(|a| a.pending() && a.phone(node).is_some()).map(|a| view(node, a)).collect();
+                    return Ok(json!({"approvals": waiting}));
+                }
                 // A session reads its own requests and nobody else's: what another asked, its note and its number are not for it.
                 let mine: Vec<Value> = node.approvals.all().iter().filter(|a| a.pending() && a.board == holder.board && a.session == holder.name).map(|a| agent_view(node, a)).collect();
                 return Ok(json!({"approvals": mine}));

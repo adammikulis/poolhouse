@@ -88,8 +88,17 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     sweep(node)?;
     let Checked { asks, note, job, ttl } = check(node, p)?;
     let authority = Authority::of(node);
-    if authority.governed() && !authority.any() {
+    let waiting = asks.iter().filter(|a| node.waits.key_for(node, &a.action).is_some()).count();
+    if waiting > 0 && waiting < asks.len() {
+        return Err(Error::Invalid("An action that waits for the person's phone is asked for apart from actions that do not wait.".into()));
+    }
+    if waiting == 0 && authority.governed() && !authority.any() {
         return Err(Error::Denied("No admin key of this pool is held on this device, so there is nobody here to ask.".into()));
+    }
+    // What waits is described here, from what the node knows: the text the phone signs names the real boards, device and direction.
+    let mut said = Vec::new();
+    for a in asks.iter().filter(|_| waiting > 0) {
+        said.push(crate::approvals::waits::describe(node, &a.action, &a.resource)?);
     }
     let scopes: Vec<(&str, &str)> = asks.iter().map(|a| (a.action.as_str(), a.resource.as_str())).collect();
     let same = same(board, &name, &scopes);
@@ -130,7 +139,7 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     let expires_ms = now + ttl;
     let draft = Draft {
         who: Who { name: &name, model: &model, harness: &harness, verified, parent: &parent, board, device: &device },
-        lines: asks.iter().map(|a| Line { action: &a.action, resource: &a.resource, lasts_ms: a.lasts_ms, uses: a.uses, review: a.review }).collect(),
+        lines: asks.iter().enumerate().map(|(i, a)| Line { action: &a.action, resource: &a.resource, said: said.get(i).cloned(), lasts_ms: a.lasts_ms, uses: a.uses, review: a.review }).collect(),
         policy, flags, notes: found.notes, ctx: &ctx, note: &note, job: &job, job_known: !unknown, created_ms: now, expires_ms,
     };
     let (title, text, risk) = grants_text(&draft);

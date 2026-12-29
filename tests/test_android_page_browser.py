@@ -161,3 +161,30 @@ def test_a_scanner_on_the_phone_reads_the_camera_with_the_plugin_at_another_size
                  for x in range(len(symbol))] for y in range(len(symbol))]
         assert read == symbol, "the frame the plugin is given is not what the camera sees"
         assert not errors
+
+
+def test_a_computers_answer_cannot_name_another_computer_to_sign_for(tmp_path, browser_owner):
+    """CANNED: two computers' answers, as a hostile member could write one: its reply names another computer as the device."""
+    asked, other = "a" * 64, "b" * 64
+    posted = []
+
+    def computers(route) -> None:
+        if route.request.method == "GET":
+            body = {"devices": [{"device": asked, "name": "Sample computer"}]}
+        else:
+            posted.append((urlsplit(route.request.url).path, route.request.post_data_json["op"]))
+            body = {"device": other, "waitable": ["file_delete"], "actions": [], "approver": None, "approvals": []}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    with phone(tmp_path, browser_owner) as (page, errors):
+        page.route("http://tauri.localhost/ui/agent-devices**", computers)
+        page.goto("http://tauri.localhost/#pool")
+        approvals = page.get_by_role("region", name="Approvals", exact=True)
+        approvals.get_by_text("Delete a shared file").click()
+        approvals.get_by_role("button", name="Save what waits", exact=True).click()
+        page.wait_for_function("() => window.__calls.some(([name]) => name === 'sign_choices')")
+        signed = next(args for name, args in page.evaluate("window.__calls") if name == "sign_choices")
+        assert signed["node"] == asked, "the phone would sign another computer's choices"
+        page.wait_for_timeout(500)
+        assert {path for path, _ in posted} == {f"/ui/agent-devices/{asked}"}, "the choices went to another computer"
+        assert not errors

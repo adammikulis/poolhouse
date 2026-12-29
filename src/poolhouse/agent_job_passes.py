@@ -141,12 +141,14 @@ def warning(chosen: str, folder: str) -> str:
 
 
 @contextlib.contextmanager
-def leased(model: str, say: Callable[[str], None], adopt_only: bool = False) -> Iterator[tuple[str, Any, str]]:
+def leased(model: str, say: Callable[[str], None], adopt_only: bool = False,
+           min_window: int = harnessing.MIN_WINDOW) -> Iterator[tuple[str, Any, str]]:
     """The model served for the run (a server already up is taken as it stands), as ``(base URL, serving config, model file)``; a device that cannot
     hold the model refuses with the reason, and a stop (`SystemExit` with the stop signal set) passes through. With ``adopt_only`` (a session
-    job's agent) no server is ever started: ValueError where none up can be taken."""
+    job's agent, or one started `--served`) no server is ever started: ValueError where none up can be taken. ``min_window`` is the tokens a
+    slot of a server up must hold to be taken."""
     try:
-        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "agent") as served:
+        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only, min_window=min_window), say, "agent") as served:
             yield served
     except SystemExit as ended:
         if ended.code == 2:   # `serving` ends with 2 when the device cannot hold the model; the stop signal ends with 143
@@ -264,7 +266,9 @@ def converse(rec: agent_job_record.AgentJob, bridge: Any, mine: Any, say: Callab
     what the run had come to. ``mine`` is the agent's own session."""
     binary = harnessing.binary_for("opencode", pinned=True) or pinned_tool.ensure(opencode_install.tool())
     agent_job_record.set_phase(rec.name, "loading", rec.model)
-    only_up = {"adopt_only": True} if rec.spec else {}   # a job's agent never starts a server, at its start or when it is broken off
+    only_up: dict[str, Any] = {"adopt_only": True} if rec.spec or rec.served else {}   # such an agent never starts a server, at its start or later
+    if rec.served:
+        only_up["min_window"] = harnessing.PROMPT_WINDOW
     taken = agent_job_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))
     with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-job-check-") as scratch:
         return _Passes(rec, binary, model, say, Path(scratch).resolve()).run()

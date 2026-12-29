@@ -165,6 +165,8 @@ class AgentJob:
     """The branch of the worktree it edits, which is then ``workdir`` (`agent_job_tree`); empty for one that edits no worktree of its own."""
     spec: str = ""
     """The backlog job it works (`poolhouse.backlog`); empty for an agent of no job."""
+    served: bool = False
+    """Whether it takes a server already up as it stands and starts none (`poolhouse job start --served`)."""
     memory: bool = False
     """Whether it has its project's memory: the `recall` and `remember` tools (`agent_job_memory`)."""
     recalled: str = ""
