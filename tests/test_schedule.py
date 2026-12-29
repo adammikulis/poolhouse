@@ -378,6 +378,18 @@ def test_keeping_jobs_looks_at_once_and_goes_on_after_a_failure(monkeypatch):
     assert len(looked) == 2
 
 
+def test_a_host_of_temporary_state_installs_no_daily_checks(monkeypatch):
+    """A test's or an experiment's daemon left a process per daily check behind when it was stopped."""
+    installs = []
+    monkeypatch.setattr(spawn, "ensure", lambda: [])
+    monkeypatch.setattr(keeper, "install", lambda: installs.append(1))
+    keeper.keep(every=0.01, rounds=1).join(10)
+    assert installs == []
+    monkeypatch.setattr(keeper, "is_temporary", lambda _path: False, raising=False)
+    keeper.keep(every=0.01, rounds=1).join(10)
+    assert installs == [1]
+
+
 # -- a job that can be run ------------------------------------------------------------------
 
 def installed(tmp_path: Path, name: str, *, schedules: bool) -> runtime.Runtime:
