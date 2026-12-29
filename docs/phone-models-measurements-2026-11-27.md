@@ -63,6 +63,9 @@ A 36868-token prompt at 32000 fails with `Input token ids are too long`. 32000 i
   app's storage was its CPU weight cache (788 MB). The file reports draft model support, and the engine started with the
   drafter on the CPU at 4096.
 - Replies cannot be measured there: the runtime's CPU code stops with an illegal instruction on the emulator's processor.
+  Rechecked 2026-12-28 with the Tauri app: a model the app downloaded loads on the emulator's CPU (its GPU cannot load it)
+  and answers a question. `python app/android/phone_check.py --out <folder> install models download chat` runs that.
+  Loading from the shared folder was not rechecked, and its speed says nothing about a phone.
 
 ## Not measured
 

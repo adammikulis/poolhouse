@@ -226,7 +226,10 @@ class TestTheSplitBetweenTheFitComponents:
             expect(page.locator('training-view > section.workspace')).to_be_visible()
             page.screenshot(path=str(tmp_path / 'training-shell.png'), full_page=True)
             page.set_viewport_size({'width':390,'height':844})
-            page.locator('#nav-guide').click()
+            expect(page.locator('#nav-guide')).to_be_hidden()  # a phone's bottom bar has room for the places alone
+            page.locator('#nav-settings').click()
+            page.locator('#settings-explore').click()
+            expect(page.locator('#nav-demo')).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.locator('#demo-close').click()
         finally:

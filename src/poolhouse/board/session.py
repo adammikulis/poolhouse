@@ -509,6 +509,8 @@ def _subagent(node: Client, where: str, native: str, agent: str) -> Session:
         name = str(node.call("session_lookup", where, harness=SUBAGENT_HARNESS, session=native)["name"])
     except Denied:
         name = ""
+    if not name and (why := os.environ.get("POOLHOUSE_NO_IDENTITY", "")):
+        raise Denied("denied", f"this shell has no workspace identity ({why}), so a workspace command in it is refused: run it again")
     if not name:
         raise Denied("denied", "this subagent has no name on the board, and a workspace command would run as the session "
                      "that started it: hand the result back in the final message")

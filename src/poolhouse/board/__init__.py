@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 import types
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
 from poolhouse import lazy
@@ -42,7 +43,15 @@ _HOME = {
 
 __all__ = ["Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "PostedJob", "connect", "register"]
 
-__getattr__, __dir__ = lazy.exports(__name__, globals(), _HOME)
+_export, __dir__ = lazy.exports(__name__, globals(), _HOME)
+
+
+def __getattr__(name: str) -> Any:
+    """An exported name, or a submodule: callers read `board.client` and `board.session` after importing only the
+    package, and a module below the client relies on reading them late (importing one at its top is a cycle)."""
+    if find_spec(f"{__name__}.{name}") is not None:
+        return lazy.load(f"{__name__}.{name}")
+    return _export(name)
 
 
 class _CallableBoard(types.ModuleType):

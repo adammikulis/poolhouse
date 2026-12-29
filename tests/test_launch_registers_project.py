@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, node_health, sentinel
+from poolhouse import authority, sentinel
 from poolhouse.caller import AgentRefused
 from poolhouse.isolation import (
     Arguments,
@@ -29,44 +29,13 @@ from poolhouse.isolation import (
 from poolhouse.isolation.refusals import sentence
 from poolhouse.workspace import cli
 from tests.confined_kit import repository
-from tests.isolation_kit import person_home, registered_project
 from tests.isolation_world import git
 
 pytest_plugins = ["node_kit"]
-MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "POOLHOUSE_SESSION_ID")
 REGISTERED = "isolation.project_registered"
 REFUSED = r"not a registered project|finds no session above it"
 NOW = 15.0
 """The longest any decision of this file may take: a few git and node calls, never a wait."""
-
-
-@pytest.fixture
-def terminal(tmp_path, monkeypatch, workspace_node):
-    """A process outside any agent on a real node, with a git project the node holds and a home with credential folders."""
-    for name in (*MARKERS, "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_SUBAGENT", authority.FLOOR_ENV):
-        monkeypatch.delenv(name, raising=False)
-    person_home(tmp_path, monkeypatch)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
-    monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
-    return registered_project(tmp_path, workspace_node)
-
-
-@pytest.fixture
-def lead(terminal, workspace_node, monkeypatch):
-    """The live main agent session of the node, marked and named, in whose process tree this test runs."""
-    actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    return actor
-
-
-@pytest.fixture
-def subagent(lead, workspace_node, monkeypatch):
-    """A helper of the lead, as a subagent runs the launcher in its own shell."""
-    kid = workspace_node.member("kid", parent=lead)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", kid.name)
-    return kid
 
 
 def fresh(tmp_path: Path, name: str = "accept-repo") -> str:

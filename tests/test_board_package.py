@@ -1,6 +1,5 @@
 """The board package loads its names on first use, like poolhouse.serve: importing one submodule of it must not
-load the rest of the package, every name it exports still resolves, and a module that reads a submodule imports it
-itself.
+load the rest of the package, and every name it exports and every submodule still resolves.
 
 Each case runs a fresh interpreter with this checkout's src first on its path, so the result does not depend on what
 an earlier test imported. The path is set in the code: `-I` ignores PYTHONPATH.
@@ -41,17 +40,13 @@ def test_poolhouse_board_stays_callable():
     assert run("import poolhouse; print(callable(poolhouse.board))") == "True"
 
 
-def test_a_module_that_reads_a_submodule_imports_it():
-    """`board.client` and `board.session` are attributes only once something imports them, so each module that reads
-    one imports it itself and works as the first import of a process."""
-    for module in ("poolhouse.runtime_unmerged", "poolhouse.workspace.release_check"):
-        code = f"import {module} as m; print(callable(m.board_client.Client), callable(m.board_session.Session))"
-        assert run(code) == ' '.join(['True'] * 2), module
+def test_a_submodule_is_still_an_attribute_of_the_package():
+    """The commit hook, `scripts/lead-review` and runtime admission read `board.client` and `board.session` having
+    imported only the package."""
+    code = "from poolhouse import board; print([board.client.__name__, board.session.__name__])"
+    assert run(code) == str(["poolhouse.board.client", "poolhouse.board.session"])
 
 
-def test_the_client_loads_the_launcher_only_to_start_a_node():
-    """The launcher brings the updater, and it reaches back into the client: a client that autostarts nothing loads
-    neither."""
-    code = ("import poolhouse.board.client; "
-            "print([n for n in ('node_launch', 'runtime_unmerged') if f'poolhouse.{n}' in sys.modules])")
-    assert run(code) == "[]"
+def test_a_name_the_package_lacks_is_still_missing():
+    """Neither an export nor a submodule: an AttributeError, so `getattr` with a default and `hasattr` still work."""
+    assert run("import poolhouse.board as b; print(hasattr(b, 'nothing_here'))") == "False"

@@ -107,6 +107,8 @@ class DaemonOptions:
     fetch_slots: int = 2
     web: bool = True
     setup_from_lan: bool = False
+    signed_only: bool = False
+    """A phone's daemon (`UI.signed_only`): every app on the phone reaches its port."""
     initial_setup: bool = False
     busy_hours: Iterable[str] = ()
     free_hours: Iterable[str] = ()
@@ -146,6 +148,7 @@ class DaemonRuntime:
         self.fetch_slots = options.fetch_slots
         self.web = options.web
         self.setup_from_lan = options.setup_from_lan
+        self.signed_only = options.signed_only
         self.initial_setup = options.initial_setup
         self.busy_hours = options.busy_hours
         self.free_hours = options.free_hours
@@ -231,11 +234,11 @@ class DaemonRuntime:
                 setup_token=self.setup_token,
                 pool=self.members,
             )
+            self.interface.signed_only = self.signed_only
             self.interface.launch = LaunchSecret(self.root, self.port)
         self.base_report = self.device_report or partial(default_report, environment=self.environment)
         self.labels = sorted({s.strip() for s in self.labels if s and s.strip()})
         self.heard: list[str] = []
-        threading.Thread(target=self.probe_speech, name="speech-probe", daemon=True).start()
 
     def initialize_listener(self) -> None:
         self.projects = ProjectRegistry(self.root, self.bench_host.machine)
@@ -333,7 +336,6 @@ class DaemonRuntime:
             say(f"  NOT TAKING WORK -- {self.state['unavailable_because']}")
         if self.labels:
             say(f"  labels {' '.join(self.labels)}")
-        say(f"  device {json.dumps(self.report())}")
         if self.slots > 1:
             say(
                 f"  {self.slots} jobs will run at once. Correct for CPU work; on a GPU box this makes every job slower."
@@ -362,6 +364,7 @@ class DaemonRuntime:
         if self.compute_service is not None and self.listening != LOOPBACK:
             keeper = self.compute_service(self.members.state, self.identity, self.service_endpoint)
             keeper.start()
+        threading.Thread(target=self.probe_device, name="device-probe", daemon=True).start()
         try:
             self.httpd.serve_forever()
         except KeyboardInterrupt:
@@ -407,8 +410,11 @@ class DaemonRuntime:
 
     may_start = managed_alignment.may_start
 
-    def probe_speech(self) -> None:
+    def probe_device(self) -> None:
+        """Say what this machine has, on a thread started as the daemon begins to serve: the probes import the speech and array
+        libraries and sample the card, for seconds, and no request waits for them."""
         self.heard[:] = speech.working()
+        say(f"  device {json.dumps(self.report())}", flush=True)
 
     def report(self) -> dict[str, Any]:
         return {

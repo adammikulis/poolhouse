@@ -1,5 +1,5 @@
 <style>
-data-view .page-shell:not([hidden]) {height:calc(100dvh - var(--header-height));display:flex;flex-direction:column;gap:12px;overflow:hidden}
+data-view .page-shell:not([hidden]) {height:calc(var(--app-height,100dvh) - var(--header-height));display:flex;flex-direction:column;gap:12px;overflow:hidden}
 data-view #local-datasets:not([hidden]),data-view #discover-datasets:not([hidden]) {display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 data-view .data-head { display:flex; justify-content:space-between; gap:20px; align-items:center; margin-bottom:0;flex:0 0 auto; }
 data-view .data-head .data-tabs {margin:0;flex-wrap:wrap}

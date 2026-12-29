@@ -5,8 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import authority
-from poolhouse.board import client as board_client, session as board_session
+from poolhouse import authority, board
 from poolhouse.runtime_git import COMMIT, DeployError, git
 from poolhouse.workspace import landing
 
@@ -28,15 +27,15 @@ class Approval:
         validate(self, primary, commit)
 
 
-def current_actor(primary: Path, client: board_client.Client | None = None):
+def current_actor(primary: Path, client: board.client.Client | None = None):
     """The authenticated main agent of this exact source project, without starting a node."""
     try:
-        return authority.current_agent(cwd=primary, client=client or board_client.Client(autostart=False))
+        return authority.current_agent(cwd=primary, client=client or board.client.Client(autostart=False))
     except (OSError, ValueError):
         raise DeployError("reviewed runtime admission is unavailable for a live lead agent") from None
 
 
-def reviewed_branch(own: board_session.Session, primary: Path, commit: str) -> str:
+def reviewed_branch(own: board.session.Session, primary: Path, commit: str) -> str:
     """Find a still-current local branch from the commit's standing independent reviews."""
     found = landing.accepts(own, commit)
     if landing.rejected(own, found):
@@ -57,7 +56,7 @@ def validate(approval: Approval, primary: Path, commit: str) -> None:
     if approval.primary != primary.resolve() or approval.commit != commit or not COMMIT.fullmatch(commit):
         raise DeployError("the runtime approval does not match this exact source commit")
     try:
-        client = board_client.Client(autostart=False)
+        client = board.client.Client(autostart=False)
         caller = current_actor(primary, client)
         if approval.board != caller.session.board:
             raise DeployError("the runtime approval belongs to another project")
@@ -70,7 +69,7 @@ def validate(approval: Approval, primary: Path, commit: str) -> None:
             raise DeployError("the reviewed runtime branch changed")
         if landing.standing(caller.session, landing.accepts(caller.session, commit, approval.branch)):
             raise DeployError("the runtime commit has no standing independent approval")
-    except (board_client.NodeError, OSError, KeyError, TypeError, ValueError) as exc:
+    except (board.client.NodeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise DeployError(f"reviewed runtime admission is unavailable: {exc}") from exc
 
 
@@ -80,7 +79,7 @@ def approve(primary: Path, commit: str, branch: str = "") -> Approval:
         caller = current_actor(primary)
         if not branch:
             branch = reviewed_branch(caller.session, primary, commit)
-    except (board_client.NodeError, OSError, KeyError, TypeError, ValueError) as exc:
+    except (board.client.NodeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise DeployError(f"reviewed runtime admission is unavailable: {exc}") from exc
     approval = Approval(primary.resolve(), commit, caller.session.board, branch, caller.name)
     validate(approval, primary, commit)

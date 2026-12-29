@@ -77,8 +77,8 @@ class Member:
     reach_hint: str = ""
     """The exact fix when ``reach`` is not ``direct``; empty otherwise."""
     shared: bool = True
-    """Whether this device shares its boards with it, apart from single boards chosen otherwise: false for a member that joined without a
-    code until `share`."""
+    """Whether this device shares any board with it: the device board with a member that joined with a code, nothing with one that joined
+    without a code until `share`."""
     joined_by: str = ""
     """How it came into the pool: ``found``, ``join-code``, ``open`` (without a code) and so on."""
     words: str = ""
@@ -358,8 +358,10 @@ def remove(device: str) -> Member:
 
 def share(device: str, shared: bool = True, *, board: str = "") -> Member:
     """Share this device's boards with the member ``device`` (a name or fingerprint), or with ``shared=False`` stop: every board, or only
-    ``board``. This device decides what it serves; a member that joined with a code is shared every board until told otherwise, one that
-    joined without a code none. What was already sent stays with the other device. Raises `Refusal` with the node's sentence."""
+    ``board``. This device decides what it serves; a member that joined with a code is shared the device board until told otherwise and a
+    project's board once shared, one that joined without a code none. Every board is the person's to choose; one project's board is also a
+    main session of that board's (`poolhouse project share`). What was already sent stays with the other device. Raises `Refusal` with the
+    node's sentence."""
     this = [m for m in members() if device in (m.name, m.fingerprint) and not m.this_device]
     if len(this) != 1:
         raise errors.Error(f"{'no' if not this else 'two'} other member is called {device!r}")

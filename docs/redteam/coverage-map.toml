@@ -1282,6 +1282,15 @@ tests = ["tests/test_redteam_activity.py::test_text_recorded_in_the_log_reaches_
 note = "the viewer is read-only; an agent's process sees records only fenced and inert, and cannot export or switch the log off"
 
 [[group]]
+match = ["cli:poolhouse-project"]
+status = "covered"
+count = 1
+tests = ["tests/test_project_share.py::test_an_offer_under_another_projects_board_id_is_refused_and_takes_nothing_of_it",
+         "tests/test_project_share.py::test_a_folder_name_picks_one_offer_and_anything_less_clear_is_refused",
+         "tests/test_project_share.py::test_a_shared_project_is_joined_with_no_id_typed_and_its_board_alone_crosses"]
+note = "An agent runs it: a helper is refused a share, an offer is taken only by folder name or a named computer and never moves a board held here to another folder."
+
+[[group]]
 match = ["cli:*"]
 status = "n/a"
 note = "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
@@ -1411,6 +1420,13 @@ tests = ["tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_
          "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
          "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"]
 note = "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
+
+[[group]]
+match = ["spawn:node_handover.py:_become"]
+status = "covered"
+tests = ["tests/test_node_handover.py::test_an_older_supervisor_hands_its_node_to_one_from_the_selected_runtime",
+         "tests/test_node_handover.py::test_a_successor_that_cannot_be_executed_leaves_the_supervisor_running"]
+note = "The program is the verified selected runtime's interpreter, run isolated with no shell; the state folder (tried with shell punctuation in its path), node arguments and parent pid are one argument each; a program that cannot be executed leaves the supervisor running"
 
 [[group]]
 match = ["spawn:node_binary.py:build"]
@@ -1672,8 +1688,9 @@ tests = ["tests/test_keystore.py",
          "tests/test_memory_vault.py::test_no_keystore_fails_closed_without_writing_a_key",
          "tests/test_memory_vault.py::test_the_key_is_never_written_beside_the_data",
          "tests/test_credentials.py",
-         "tests/test_no_real_keychain.py"]
-note = "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+         "tests/test_no_real_keychain.py",
+         "tests/test_android_python.py::test_the_phone_keystore_answers_the_master_key_the_app_unwrapped_and_nothing_else"]
+note = "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log, no key handed in on a computer"
 
 [[group]]
 match = ["keystore:guard/unboxed.py:<module>"]

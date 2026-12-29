@@ -120,9 +120,11 @@ def test_swift_toolchain_trust_and_environment(tmp_path):
     #[test] fn child_process_receives_no_compiler_overrides() {{
         std::env::set_var("TOOLCHAINS","hostile"); std::env::set_var("SWIFTFLAGS","hostile");
         std::env::set_var("CPATH","hostile"); std::env::set_var("PATH","hostile");
+        std::env::set_var("EXECPATH","kept");
         let output=system_tool("/usr/bin/env",&[]);
         let env=String::from_utf8(output.stdout).unwrap();
-        for name in ["TOOLCHAINS=","SWIFTFLAGS=","CPATH="] {{ assert!(!env.contains(name)); }}
+        for name in ["TOOLCHAINS=","SWIFTFLAGS=","CPATH="] {{ assert!(!env.lines().any(|line| line.starts_with(name)),"{{name}}"); }}
+        assert!(env.lines().any(|line| line=="EXECPATH=kept"), "a variable whose name only ends in a scrubbed one is kept");
         assert!(env.lines().any(|line| line=="PATH=/usr/bin:/bin:/usr/sbin:/sbin"));
     }}
 }}
@@ -134,5 +136,5 @@ fn main() {{}}
     checked = subprocess.run([testnode.tool('cargo'), 'test', '--offline', '--quiet', '--manifest-path', str(crate / 'Cargo.toml'),
                               '--', '--test-threads=1'],
                              env=environment, capture_output=True, text=True, timeout=RUN_S)
-    assert checked.returncode == 0, checked.stderr
+    assert checked.returncode == 0, checked.stdout + checked.stderr   # which of the five failed is on stdout
     assert '5 passed' in checked.stdout

@@ -36,7 +36,7 @@ from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
 from poolhouse.ownership import recorded_servers
-from poolhouse.serve import admission, holding, public
+from poolhouse.serve import admission, holding, public, suggest
 from poolhouse.serve.matching import model_matches
 
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "unserve",
@@ -53,7 +53,8 @@ JOB_MODEL = modelid.STANDARD_MODEL
 """The model jobs are written for: any quant of it a server holds."""
 JOB_SERVE = {"model": modelid.STANDARD_BUILD, "context": 1_048_576, "parallel": 1, "ahead": 2}
 """What the runner asks the broker for when no server of `JOB_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
-the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
+the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model).
+A device that cannot hold this is asked for what it can (`shape`)."""
 
 
 HOLD_IDLE_S = 15 * 60.0
@@ -61,12 +62,34 @@ HOLD_IDLE_S = 15 * 60.0
 NOTICE_KIND = "task"
 
 
+def shape() -> dict[str, Any] | None:
+    """`JOB_SERVE` as this device can hold it, or None with no quant of `JOB_MODEL` installed that it holds: the owner's quant when it is installed
+    and fits, else the largest installed quant that does, with the longest context up to `JOB_SERVE`'s that the memory holds."""
+    others = sorted(hub.installed_find(JOB_MODEL, hub.discover(formats=("gguf",))), key=lambda one: one.size_bytes, reverse=True)
+    for name in dict.fromkeys([str(JOB_SERVE["model"]), *(one.filename for one in others)]):
+        path = hub.located(name)
+        if not path:
+            continue
+        try:
+            fit = suggest.largest_fit(path)
+        except (OSError, ValueError):
+            if name != JOB_SERVE["model"]:
+                continue
+            return dict(JOB_SERVE)   # a header nothing can size: ask for the owner's shape and let the broker decide
+        if fit.verdict != "red" and fit.context > 0:
+            return {**JOB_SERVE, "model": name, "context": min(int(JOB_SERVE["context"]), fit.context)}
+    return None
+
+
 def window() -> int:
     """The tokens one slot of the job model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
-    the window the runner asks the broker for (`JOB_SERVE`). A job is sized, and a run judged, by this and never by a number of its own."""
+    the window the runner asks the broker for (`shape`). A job is sized, and a run judged, by this and never by a number of its own."""
     held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
             if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), JOB_MODEL) and admission.live(entry)]
-    return max(held, default=0) or int(JOB_SERVE["context"]) // max(1, int(JOB_SERVE["parallel"]))
+    if held:
+        return max(held)
+    asked = shape() or JOB_SERVE
+    return int(asked["context"]) // max(1, int(asked["parallel"]))
 
 
 def code() -> str:
@@ -105,18 +128,18 @@ def _served_file() -> Path:
 
 
 def serve() -> str:
-    """Ask this device's broker for a server of the job model in the owner's shape (`JOB_SERVE`, whatever quant or window of it was seen up),
+    """Ask this device's broker for a server of the job model in the owner's shape as this device holds it (`shape`, whatever was seen up),
     held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
     memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
     (`holding.Terms.sole`): a `poolhouse serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
     it; with the job model not installed, one sentence saying so, and nothing is downloaded or asked."""
-    shape = JOB_SERVE
-    if not hub.located(str(shape["model"])):
-        return f"the job model is not installed: {shape['model']}"
+    asked = shape()
+    if not asked:
+        return f"the job model is not installed in a size this device holds: {JOB_SERVE['model']}"
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
                           reason="the backlog runner: a job is ready and nobody else asks for the device")
-    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,
-                       ahead=int(shape.get("ahead") or 0) or None)
+    made = public.held(str(asked["model"]), (int(asked.get("context") or 0), int(asked.get("parallel") or 0)), terms,
+                       ahead=int(asked.get("ahead") or 0) or None)
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
     return f"asked the broker for {made.model}: {made.state}"
 

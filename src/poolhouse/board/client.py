@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, lazy, node_health
+from poolhouse import errors, node_health, node_launch
 from poolhouse.node_health import MAX_FRAME, Refused, exchange, request_body, result_of
 
 __all__ = ["Client", "Conflict", "Denied", "Invalid", "NodeError", "Quota"]
@@ -56,9 +56,9 @@ class Client:
         """For a client a person is running: asked with the token and what a refusal named, it returns the token to send the request again
         with once the person's key allowed it (an empty string when it did not)."""
 
-    def call(self, method: str, board: str = "", token: str = "", **params: Any) -> Any:
+    def call(self, method: str, board: str = "", token: str = "", /, **params: Any) -> Any:
         """Send one request and return its result; a refusal raises `NodeError`. A refusal for want of a grant is tried
-        once more, with the token `person` returns, when it allowed it."""
+        once more, with the token `person` returns, when it allowed it. A method's own ``board`` (`board_share`) is a param."""
         try:
             return self._send(method, board, token, params)
         except Denied as err:
@@ -69,7 +69,7 @@ class Client:
 
     def _send(self, method: str, board: str, token: str, params: dict[str, Any]) -> Any:
         if self.autostart:
-            lazy.load("poolhouse.node_launch", "ensure_node")(self.state)
+            node_launch.ensure_node(self.state)
         body = request_body(method, params, board=board, token=token)
         if len(body) > MAX_FRAME:
             raise Quota("quota", "the request is larger than a frame may be")

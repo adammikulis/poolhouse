@@ -14,8 +14,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, runtime_git
-from poolhouse.board import client as board_client, session as board_session
+from poolhouse import board, caller, runtime_git
 from poolhouse.workspace import landing
 
 __all__ = ["REVIEW_STATUS", "pull_request", "refusal"]
@@ -57,10 +56,10 @@ def refusal(cwd: str, environ: dict[str, str] | None = None, commit: str = "") -
     if status.stdout.strip():
         return f"the checkout has uncommitted changes, so {head[:7]} is not what would be published"
     try:
-        client = board_client.Client(autostart=False)
-        session = board_session.connect(cwd=Path(where), client=client)
+        client = board.client.Client(autostart=False)
+        session = board.session.connect(cwd=Path(where), client=client)
         found = landing.accepts(session, head)
         why = landing.standing(session, found)
-    except (board_client.NodeError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (board.client.NodeError, OSError, ValueError, KeyError, TypeError) as exc:
         return f"no land-review for {head[:7]} could be read ({type(exc).__name__}: {exc}); a reviewer's accept is what releases it"
     return f"{head[:7]}: {why}" if why else ""
