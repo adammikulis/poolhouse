@@ -239,6 +239,12 @@ withheld a `cancel` does not make a joiner's view final. The order of a device's
 key that is not in the cut is void on every device, whenever it arrives. A stolen key cannot keep a signed act in a drawer and
 release it after the key is removed.
 
+**The removed device is told.** A removed device is never synced with again and every member refuses its certificate at the
+handshake, so a member that holds the removal hands it over (`app/poolhouse-node/src/net/removed.rs`): over the connection the device
+keeps, else by dialing it, again after a backoff (at most ten minutes) until it holds it. It is handed the acts that remove it and the
+admin-set acts they are checked by, one page at most, and nothing it sends is taken. It then lists itself as removed and takes no more
+calls from former pool mates. A device that no member can dial and that keeps no connection to one does not learn of it.
+
 **Removing a device carries a log cut.** A `remove` lists, for each log of boards that the removed device wrote and the removing
 admin's device holds, the board, the origin and how many entries of it stand (at most 256 logs; the node fills it in and ignores
 what a caller sent). Every device that learns of the removal cuts those logs there and takes no later entry of them, from the removed

@@ -700,6 +700,16 @@ impl GovPool {
         (pages.get(page).cloned().unwrap_or_default(), more)
     }
 
+    /// What a device this pool removed (``fingerprint``) is handed, of what ``have`` does not name: the acts that remove it and the
+    /// admin-set acts they are checked by, one page at most; with the tokens of the acts that remove it.
+    pub fn removal_of(&self, fingerprint: &str, have: &BTreeSet<String>) -> (Vec<Act>, Vec<String>) {
+        let removes = |a: &Act| a.kind == "remove" && a.body["fingerprint"] == fingerprint;
+        let mut lacked: Vec<(&String, &Act)> = self.acts.iter().filter(|(id, a)| (a.is_chain() || removes(a)) && !have.contains(&GovPool::token(id, a))).collect();
+        lacked.sort_by_key(|(id, a)| (a.epoch, !a.is_chain(), a.at_ms, (*id).clone()));
+        let removals = self.acts.iter().filter(|(_, a)| removes(a)).map(|(id, a)| GovPool::token(id, a)).collect();
+        (lacked.into_iter().take(PAGE_ACTS).map(|(_, a)| a.clone()).collect(), removals)
+    }
+
     /// What a device that joins (``joiner``, by the fingerprint of its certificate) is handed: the founding act, the admin-set acts
     /// that are in effect here (their holds were over before it arrived), the acts of the admission signers that are live here (which run
     /// from the moment the joiner first sees them), the act that admitted the joiner and the other acts that stand, as many as fit

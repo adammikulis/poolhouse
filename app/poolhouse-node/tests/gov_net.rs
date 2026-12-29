@@ -124,6 +124,69 @@ fn three_nodes_converge_on_the_same_members_and_a_removal_reaches_the_third_thro
     assert!(PeerClient::connect(&c.net.me, a.addr(), Some(&a.fp())).and_then(|mut l| l.call(&json!({"op": "boards"}))).is_err());
 }
 
+/// Whether ``dev`` comes to list itself as removed within ten seconds, with nobody asking it to sync.
+fn hears_it_is_out(dev: &Dev) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        if dev.member(&dev.fp()).is_some_and(|m| m["status"] == "revoked") {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+/// ``of`` is recorded at an address where nothing listens, on ``by``.
+fn lose_the_address(by: &Dev, of: &Dev) {
+    by.node.lock().unwrap().facts.set_addr(&of.fp(), "127.0.0.1:1").unwrap();
+}
+
+#[test]
+fn a_removed_device_is_told_of_its_removal_by_the_device_that_holds_it() {
+    let (a, _, c) = pool_of_three();
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    assert!(hears_it_is_out(&c), "c is never synced with again, so it would count itself a member for good");
+}
+
+#[test]
+fn a_removed_device_that_could_not_be_dialed_is_told_over_the_connection_it_keeps() {
+    let (a, _, c) = pool_of_three();
+    let kept = c.net.attach(&a.fp(), a.addr());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !a.node.lock().unwrap().facts.peers.get(&c.fp()).is_some_and(|f| f.channel) {
+        assert!(std::time::Instant::now() < until, "c keeps no connection to a ({})", kept.is_some());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    lose_the_address(&a, &c);
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": c.fp()}));
+    assert!(hears_it_is_out(&c), "a device behind NAT is reached over its own connection or not at all");
+}
+
+/// The device whose state is ``dir``, running again on a new port, with the person's session it had.
+fn run_again(dir: tempfile::TempDir, token: String) -> Dev {
+    let node = std::sync::Arc::new(std::sync::Mutex::new(kit::node(dir.path())));
+    let net = Net::start(node.clone(), config(None)).unwrap();
+    Dev { dir, node, net, token }
+}
+
+#[test]
+fn a_removed_device_that_was_away_is_told_by_a_later_sync() {
+    let (a, _, c) = pool_of_three();
+    let (gone, a_token, c_token) = (c.fp(), a.token.clone(), c.token.clone());
+    // both restart, so that no connection is left between them, and c stays off while a removes it
+    let a_dir = a.stop();
+    let c_dir = c.stop();
+    let a = run_again(a_dir, a_token);
+    a.node.lock().unwrap().set_signer(person(ANN, "ann"));
+    a.ok("member_remove", "", &a.token, json!({"fingerprint": gone}));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let c = run_again(c_dir, c_token);
+    assert_eq!(c.member(&gone).unwrap()["status"], "active", "it has heard nothing yet");
+    a.node.lock().unwrap().facts.set_addr(&gone, &c.addr().to_string()).unwrap();
+    sync(&a);
+    assert!(hears_it_is_out(&c), "a sync asked for tries every removed device that has not heard");
+}
+
 #[test]
 fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     let (a, b, _) = pool_of_three();
