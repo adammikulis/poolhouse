@@ -100,11 +100,11 @@ fn the_secret_is_never_in_a_file_and_only_the_session_that_asked_reads_it() {
 }
 
 #[test]
-fn no_session_but_the_persons_own_asks_the_person_for_a_first_key_or_phone() {
+fn no_session_but_the_persons_own_asks_the_person_for_a_first_key() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let (_, agent_token) = session(&mut n, "demo", "an-agent");
-    for purpose in ["key", "phone"] {
+    for purpose in ["key"] {
         let asked = req(&mut n, "presence_ask", "", &agent_token, json!({"purpose": purpose, "public": person().public(), "terminal": ""}));
         assert_eq!(code(&asked), "denied", "{purpose}: {asked}");
         assert!(asked["error"]["message"].as_str().unwrap().contains("person's own session"), "{asked}");

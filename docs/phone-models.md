@@ -1,6 +1,6 @@
 # Models on the phone
 
-The Android app runs a language model on the phone, with no computer linked and no network after the download
+The Android app runs a language model on the phone, with no computer and no network after the download
 (`app/android/llm`). Chat takes text and pictures, streams the reply, can be stopped, and shows the context used and the
 speed. Measurements are in [phone-models-measurements-2026-11-27.md](phone-models-measurements-2026-11-27.md).
 
@@ -49,9 +49,3 @@ AICore offers Gemma 4 as the system's shared model on the Galaxy S26 series thro
 use it: the Prompt API takes under 4000 tokens of input
 ([get started](https://developers.google.com/ml-kit/genai/prompt/android/get-started)), answers only while the app is in
 front and under a quota ([overview](https://developers.google.com/ml-kit/genai)), and offers no control of precision.
-
-## Lending the model to the pool
-
-Off by default, with one switch ([phone-api.md](phone-api.md), section 5). Off listens for nothing. On, the phone answers
-pool requests and a node on the same phone, pauses when hot, in battery saver or low on charge, and puts the person's own
-questions first. A request and its answer stay in memory only.

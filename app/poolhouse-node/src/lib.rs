@@ -54,7 +54,6 @@ pub mod notes;
 pub mod notice;
 pub mod join_code;
 pub mod peer;
-pub mod phone;
 pub mod poolapi;
 pub mod poolops;
 pub mod presence;

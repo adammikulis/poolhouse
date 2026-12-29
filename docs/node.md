@@ -261,9 +261,8 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `grant_distrust` | none, any session (it only carries the request) | `key, since, pool, person, at_ms, reason, sig`: the signed distrust, see "Standing grants" | `{key, distrusted, entry}` |
 | `grants`, `grant_log` | board, token | `limit` (log) | every grant with its state, the entries that name none that count, the registry / the newest grant entries |
 | `person_enroll`, `person_unenroll`, `person_keys` | token (enrol, unenrol), none (keys) | `public, about, at_ms, proof` and `secret` (the first key) or `by, approval, approved_ms, nonce, anchor`; `fingerprint, at_ms, by, nonce, anchor, sig` | `{fingerprint, keys}` / the enrolled person keys, each with its `alg` (`ed25519` or `p256`) |
-| `approval_request`, `approval_status`, `approval_cancel`, `approvals` | board, token | `asks` (one to eight of `{action, resource, lasts_ms, uses, review}`), `note`, `task`, `ttl_s`, `expect_policy` / `id` / `id` / `state` | the request with its plain-words `text` and `challenge` / its state and the grants it wrote / the request / the session's own requests; docs/phone-approval.md |
+| `approval_request`, `approval_status`, `approval_cancel`, `approvals` | board, token | `asks` (one to eight of `{action, resource, lasts_ms, uses, review}`), `note`, `task`, `ttl_s`, `expect_policy` / `id` / `id` / `state` | the request with its plain-words `text` and `challenge` / its state and the grants it wrote / the request / the session's own requests |
 | `approval_pending`, `approval_decide` | token (any registered session; a session only carries a decision) | `key, sig, at_ms` / `id, decision (approve, approve_repeat, deny, block), key, sig, text_sha256, pick` | the session's own waiting requests, or every one with the signature of an enrolled key made in the last thirty seconds / the request decided, once, by the signature of an enrolled key |
-| `phone_info`, `phone_offer`, `phones` | none, token, token | `secret` / / | where phones reach this node and its pinned certificate / a code for a further phone (once a person key exists); in a pool its link also carries `admit`, the terms a phone accepts being listed under / the phones held |
 
 No method of the node asks for a grant: every method needs a registered session of this device and no more (test shards need none either: membership is the only rule, docs/test-farm.md). The network methods
 (`add_device`, `join_pool`, `sync_now`) run without the node's lock held, so a slow peer blocks no
@@ -481,7 +480,7 @@ kept where it is spent.
 action decides. A device-local action (`link_read`, `link_remove`, `source_add`, `quarantine_release`, `pool_leave`: everything it does stays in this
 device's own state) is granted by any key enrolled here, as before. Every other action, including one added later, reaches beyond the device and counts
 only from an approval a pool admin key signed: the key is listed in the charter in force with the admin role and strength strong, its own acceptance
-verifies, and this device knows it as a phone's key (the mark a phone's own enrolment puts in `persons.json`). `grant_issue` for such an action is
+verifies, and this device knows it as a phone's key (`claim` in `persons.json`). `grant_issue` for such an action is
 refused ("In a pool your phone gives standing grants: ask for one and tap approve."), and an `issue` row that carries no approval, or that a key outside
 that set signed, is listed `ignored` with the reason. The approval row carries the decision (`approve` or `approve_repeat`) the signature was made
 for. A revocation of a grant of the pool counts from any admin-role key the pool listed in any epoch, strong or weak, checked against the charter and
@@ -489,11 +488,9 @@ never against `persons.json`; a revocation of a device-local grant also counts f
 from such an admin key. `grants` reports `governance` (`governed` or `unfounded`), `authority` (the admin keys that count now), `may_issue`,
 `may_revoke` and `registry.device_local`, and `poolhouse-workspace grant` and `grants-setup` refuse in a pool before they ask for a typed `yes`.
 
-**Who is added, told and shown requests in a pool.** A phone whose key the charter in force lists as a strong admin key joins with the one-time code
-and the proof of its key and needs no approval: a device that holds only a typed-yes key gets the admin's phone with one scan. Any other phone waits for
-an admin phone to approve it. Pushes, `list`, `get`, `wait` and `approval_pending` go only to an admin phone (an admin key this device knows as a
-phone's, not distrusted); another phone is shown no request. `person_unenroll`, a phone removal and its request refuse a key the charter lists ("it
-leaves through an admin removal") before a nonce is spent. `approval_request` is refused while this device holds no admin phone. Every request ticks
+**Who decides in a pool.** `approval_pending` goes only to an admin key this device knows as a phone's, not distrusted.
+`person_unenroll` refuses a key the charter lists ("it
+leaves through an admin removal") before a nonce is spent. `approval_request` is refused while this device holds no such key. Every request ticks
 the pool once before it is served, so a removal whose hold has run counts at once. A `distrust` row (`grant_distrust`) is signed by an admin-role key
 of the charter in force, names a key the charter lists and the epoch it was listed at, and the pool's id; it stops that key counting as an authority
 key (grants, decisions, pushes, reads) on every board at once and ends only when the key leaves the charter or is listed again. It can only narrow:
@@ -563,19 +560,11 @@ a program that can stop the node and write its state directory can plant a key, 
 pool's charter then lists with that claim (it counts as a computer, and the pool holds every governance act seven days); the operating-system sandbox of agents (slice S0 of
 `docs/compromised-agents.md`) is what closes it, not the node.
 
-**A phone is a person key too.** An ECDSA P-256 key made in a phone's Keystore is enrolled in `persons.json` with `alg: p256` and `phone: true` (its fingerprint is the SHA-256 of its 65-byte
-public point) and signs only approvals (docs/phone-approval.md): an agent asks (`approval_request`), the node writes the question in plain words, the phone's key
-signs a challenge that binds the text, the node and the request, and an approved request writes ordinary `grant` entries whose body carries that approval instead
-of a signature over the grant, so they count wherever a grant a person typed `yes` for counts. The phone endpoint (`--phone ADDR`, or the address in
-`phone.json` in the state directory) is HTTPS on one P-256 certificate (`phone.cert`, pinned by the code a person scans); `phones.json` holds each phone, its token's hash
-and its push address; `approvals.json` the requests; `answered.json` the scopes a person declined and the sessions they blocked, which hold no request back (docs/phone-approval.md, "A request is never held back"); `phone_offer.json` the hash of the one-time code a person's command (or the node, once a key exists) left for the next
-phone. The first phone is enrolled by that code alone; every later phone waits for a key the node holds to approve it. On a device in a pool a phone the charter
-lists as a strong admin key is enrolled by the code alone; any other phone sends, with its `add`, its `acceptance` of being listed as an admin key of the person
-the code is for (the terms are in the link's `admit`: pool, charter hash, epoch and person, which the node reads from its own state again), and the request an
-admin phone is shown carries the unsigned `admin_add` act. That phone approves with two signatures, `sig` on the request and `act_sig` on the act; the node hands
-the act to the pool at that tap, so the hold begins there, and the new phone is an admin key when the hold has run. The person is the one whose admin phone the
-code was made for (the one person whose admin phones the device holds, or the person of the phone that made it), and only a phone of that person approves. A
-device with no admin phone refuses a phone the charter does not list before its code is spent.
+**A phone links by joining the pool.** There is no separate phone endpoint, port, token or code of its own: a phone is a device of the pool, joined
+by the pool's join code. An approval request (`approval_request`) is answered through the node's local API (`approval_pending`, `approval_decide`)
+by a key the node holds in `persons.json` (`alg: p256` for a P-256 keystore key); an approved request writes ordinary `grant` entries whose body
+carries that approval. `approvals.json` holds the requests and `answered.json` the scopes a person declined and the sessions they blocked,
+which hold no request back.
 
 **Recovery.** When the only key is lost or no longer trusted, the owner stops the node, deletes `persons.json` in the node's state directory, starts the node and runs `grants-setup` again. It is an offline step at a terminal: with
 the node stopped no session can ask for it, and every grant the deleted key signed reads as ignored until the new key signs new ones.
@@ -596,9 +585,7 @@ terminal of its own and goes through the commands. It does not stop a process of
 pseudo-terminal it types `yes` into), imports the key code directly, injects keystrokes into the person's terminal, or reads the
 key file and its passphrase or the keychain item, and signs without being asked. Real protection needs something a process of the
 user cannot answer: a per-use operating-system user-presence prompt (Touch ID) or a hardware key that signs only on a touch, or a
-signing helper process under a different operating-system identity that holds the key and puts the question itself. A phone's key is the first of these
-(docs/phone-approval.md): its signature needs the person's fingerprint on another device, which no process on the computer can answer. The
-other two are planned and not built. The person's screen (the UI daemon) has no terminal, so a refusal there names the grant and the person runs the
+signing helper process under a different operating-system identity that holds the key and puts the question itself. None of them is built into a phone path. The person's screen (the UI daemon) has no terminal, so a refusal there names the grant and the person runs the
 command at a terminal; an approval dialog in the screen is planned.
 
 What a signature is good for once it is made: a grant names the board, the session, the action, the device and its end, and is a
@@ -664,11 +651,9 @@ phone and a pool's asks. `docs/limits.md` lists every limit with its value, file
 | boards a node hosts; boards one process tree made | 256; 32 (a board that holds only the ends of its sessions is removed to make room, once it has been quiet for an hour) | `quota` |
 | links a board has open | 64 | `quota` |
 | projects a node holds | 256 | `quota` |
-| person keys a node holds, phones included | 8 | `quota` |
+| person keys a node holds | 8 | `quota` |
 | requests waiting on a node; waiting from one session; requests one session makes | 64; 8; 6 in ten minutes | `quota` |
 | a request's asks, its text, its note | 8, 6000 bytes, 160 characters | `invalid` |
-| codes for a phone the node makes | 3 an hour | `quota` |
-| connections the phone endpoint holds; a request body | 48; 64 KiB | the connection closes |
 | used signature nonces remembered | 256, each for ten minutes, across restarts | `denied` |
 | a frame | 1 MiB | the connection closes |
 | direct messages unread in a session's inbox | 500, and 100 from one sender | `quota` |

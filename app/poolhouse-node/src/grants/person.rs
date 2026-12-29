@@ -200,13 +200,7 @@ impl Persons {
         self.enrol(alg, public, label, at_ms, Claim::keystore_typed())
     }
 
-    /// Enrol the key ``public`` of algorithm ``alg`` as a phone's. A key already held keeps how it was enrolled.
-    pub fn add_phone_key(&mut self, alg: &str, public: &str, label: &str, at_ms: u64) -> Result<String> {
-        self.enrol(alg, public, label, at_ms, Claim::phone_keystore())
-    }
-
-    /// Enrol the key ``public`` with ``claim``, which the caller derived from the evidence of how the key was made: the phone's enrolment
-    /// derives `phone-keystore`, the operating system's prompt `keystore-prompt`. A key already held keeps the claim it was enrolled with.
+    /// Enrol the key ``public`` with ``claim``, which the caller derived from the evidence of how the key was made: the operating system's prompt `keystore-prompt`. A key already held keeps the claim it was enrolled with.
     pub fn add_claimed_key(&mut self, alg: &str, public: &str, label: &str, at_ms: u64, claim: Claim) -> Result<String> {
         self.enrol(alg, public, label, at_ms, claim)
     }
@@ -288,10 +282,10 @@ mod tests {
         let path = dir.path().join("persons.json");
         let mut persons = Persons::open(&path).unwrap();
         std::fs::create_dir(path.with_extension("tmp")).unwrap();
-        assert!(persons.add_phone_key(ED25519, &public(7), "key", 1).is_err());
+        assert!(persons.add_claimed_key(ED25519, &public(7), "key", 1, Claim::phone_keystore()).is_err());
         assert!(persons.claim_of(&public(7)).is_none());
         std::fs::remove_dir(path.with_extension("tmp")).unwrap();
-        persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
+        persons.add_claimed_key(ED25519, &public(7), "key", 1, Claim::phone_keystore()).unwrap();
         assert_eq!(Persons::open(&path).unwrap().claim_of(&public(7)), Some(Claim::phone_keystore()));
     }
 
@@ -307,7 +301,7 @@ mod tests {
         assert!(failed.is_err());
         assert!(persons.claim_of(&public(7)).is_none());
         assert_eq!(Persons::open(&path).unwrap().claim_of(&public(7)), Some(Claim::phone_keystore()));
-        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        persons.add_claimed_key(ED25519, &public(8), "other", 2, Claim::phone_keystore()).unwrap();
         let reopened = Persons::open(&path).unwrap();
         assert_eq!(reopened.claim_of(&public(7)), Some(Claim::phone_keystore()));
         assert_eq!(reopened.claim_of(&public(8)), Some(Claim::phone_keystore()));
@@ -318,15 +312,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("persons.json");
         let mut persons = Persons::open(&path).unwrap();
-        let revoked = persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
-        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        let revoked = persons.add_claimed_key(ED25519, &public(7), "key", 1, Claim::phone_keystore()).unwrap();
+        persons.add_claimed_key(ED25519, &public(8), "other", 2, Claim::phone_keystore()).unwrap();
         let removed = BTreeMap::from([(revoked.clone(), 3_u64)]);
         write_atomic(&path.with_file_name(REMOVED_FILE), &serde_json::to_vec(&removed).unwrap()).unwrap();
         let mut reopened = Persons::open(&path).unwrap();
         assert!(reopened.claim_of(&public(7)).is_none());
         assert!(!reopened.signed(&revoked, b"message", ""));
         assert!(reopened.claim_of(&public(8)).is_some());
-        assert!(reopened.add_phone_key(ED25519, &public(7), "key", 4).is_err());
+        assert!(reopened.add_claimed_key(ED25519, &public(7), "key", 4, Claim::phone_keystore()).is_err());
     }
 
     #[test]
@@ -334,8 +328,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("persons.json");
         let mut persons = Persons::open(&path).unwrap();
-        let revoked = persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
-        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        let revoked = persons.add_claimed_key(ED25519, &public(7), "key", 1, Claim::phone_keystore()).unwrap();
+        persons.add_claimed_key(ED25519, &public(8), "other", 2, Claim::phone_keystore()).unwrap();
         let mut calls = 0;
         let failed = persons.remove_with(&revoked, 3, |path, bytes| {
             calls += 1;
@@ -344,7 +338,7 @@ mod tests {
         });
         assert!(failed.is_err());
         assert!(persons.claim_of(&public(7)).is_none());
-        persons.add_phone_key(ED25519, &public(9), "new", 4).unwrap();
+        persons.add_claimed_key(ED25519, &public(9), "new", 4, Claim::phone_keystore()).unwrap();
         let reopened = Persons::open(&path).unwrap();
         assert!(reopened.claim_of(&public(7)).is_none());
         assert!(reopened.claim_of(&public(8)).is_some());
@@ -357,9 +351,9 @@ mod tests {
         let path = dir.path().join("persons.json");
         let mut persons = Persons::open(&path).unwrap();
         persons.add(&public(1), "typed", 1).unwrap();
-        persons.add_phone_key(ED25519, &public(2), "phone", 2).unwrap();
+        persons.add_claimed_key(ED25519, &public(2), "phone", 2, Claim::phone_keystore()).unwrap();
         assert_eq!((persons.claim_of(&public(1)), persons.claim_of(&public(2)), persons.claim_of(&public(3))), (Some(Claim::keystore_typed()), Some(Claim::phone_keystore()), None));
-        persons.add_phone_key(ED25519, &public(1), "phone", 3).unwrap();
+        persons.add_claimed_key(ED25519, &public(1), "phone", 3, Claim::phone_keystore()).unwrap();
         persons.add(&public(2), "typed", 4).unwrap();
         assert_eq!(persons.claim_of(&public(1)), Some(Claim::keystore_typed()), "a key held as a typed yes made it does not become a phone's");
         assert_eq!(persons.claim_of(&public(2)), Some(Claim::phone_keystore()), "nor does a phone's key stop being one");

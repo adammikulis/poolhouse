@@ -350,7 +350,7 @@ fn a_charter_of_another_version_founds_nothing_and_says_so_in_one_sentence() {
 
 /// Enrol the P-256 key of ``phone`` on the node of ``dev`` the way a phone's own enrolment does, which is what makes a key count at the phone level there.
 fn enrol_phone(dev: &Dev, phone: &PhoneKey) {
-    dev.node.lock().unwrap().persons.add_phone_key("p256", &phone.public, "ann's phone", wall_ms()).unwrap();
+    dev.node.lock().unwrap().persons.add_claimed_key("p256", &phone.public, "ann's phone", wall_ms(), poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
 }
 
 #[test]

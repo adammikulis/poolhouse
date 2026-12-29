@@ -39,7 +39,7 @@ impl Nearby {
     pub fn list(&self) -> Value {
         let Ok(all) = self.0.lock() else { return json!([]) };
         all.iter().filter(|(_, h)| h.at.elapsed() < LISTED_FOR)
-            .map(|(fp, h)| json!({"fingerprint": fp, "words": crate::phone::words(fp), "pool": h.pool, "host": h.addr.ip().to_string(), "port": h.addr.port()}))
+            .map(|(fp, h)| json!({"fingerprint": fp, "words": crate::cert::words(fp), "pool": h.pool, "host": h.addr.ip().to_string(), "port": h.addr.port()}))
             .collect()
     }
 }

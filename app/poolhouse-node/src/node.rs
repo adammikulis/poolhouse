@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 use std::time::Instant;
 
 use ed25519_dalek::SigningKey;
@@ -98,18 +98,8 @@ pub struct Node {
     /// What keeps a request that is made again and again from wearing the person down, and what the node knows of what the person said.
     pub answered: crate::approvals::answered::Answered,
     pub evidence: Box<dyn crate::approvals::context::Evidence>,
-    pub phones: crate::phone::Phones,
-    /// The certificate of the endpoint a phone talks to, and the port it listens on (0 while it does not).
-    pub phone_cert: crate::phone::cert::Endpoint,
-    pub phone_port: u16,
-    /// The exact local server owning this node; absent for library-only nodes.
-    pub(crate) local_server: Weak<Mutex<Node>>,
-    /// The prompt of the operating system that the first key and the first phone need, and the one-time secret it makes (never a file).
+    /// The prompt of the operating system that the first key needs, and the one-time secret it makes (never a file).
     pub firsts: crate::presence::Firsts,
-    /// The one-time code for a further phone that is waiting to be scanned, in memory only.
-    pub offer: Option<crate::phone::enrol::Offer>,
-    /// Where a sealed notification goes.
-    pub pusher: Box<dyn crate::phone::push::Pusher>,
     /// The other devices whose board entries this device counts; empty by default.
     pub device_trust: DeviceTrust,
     /// With which members this device shares each board.
@@ -258,8 +248,8 @@ impl Node {
         let mut node = Node {
             dir: dir.into(), pool: String::new(), cert, members, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
             approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
-            evidence: Box::new(crate::approvals::context::Unrecorded), phones: crate::phone::Phones::open(&dir.join("phones.json"))?,
-            phone_cert: crate::phone::cert::load_or_create(dir)?, phone_port: 0, local_server: Weak::new(), firsts: crate::presence::Firsts::new(crate::presence::default_presence()), offer: None, pusher: Box::new(crate::phone::push::NoPusher), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
+            evidence: Box::new(crate::approvals::context::Unrecorded),
+            firsts: crate::presence::Firsts::new(crate::presence::default_presence()), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
             tokens: Tokens::open(&dir.join("tokens.json"))?, links: Links::open(&dir.join("links.json"))?,
             projects: Projects::open(&dir.join("projects.json"))?, leases: Leases::open(dir, activity.clone())?, rates: Rates::default(), board_grace_ms: writes.board_grace_s * 1000, writes, log_bounds: crate::logbounds::Bounds::default(), log_rotate_percent: crate::logbounds::ROTATE_PERCENT, asking: Asking::default(),
             stop: Arc::new(AtomicBool::new(false)), started: Instant::now(), folds: 0,
