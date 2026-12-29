@@ -306,7 +306,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
     }
 
     drawPool(pool, error) {
-      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing, pool.owner_claim,
+      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing, pool.owner_claim, pool.set_aside,
         pool.members.map(m => [m.fingerprint, m.name, m.active, m.connected, m.shared])]]);
       if (signature === this.poolSignature) return;
       this.poolSignature = signature;
@@ -324,6 +324,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
         el("div", { class: "hint" }, pool?.governance === "governed" ? "The pool this device is in, and the devices in it."
           : "This device is in no founded pool yet. Found a new pool here, or join one another device shows you."),
         ...M.kids(error ? el("div", { class: "err", role: "alert" }, error) : null),
+        ...M.kids(pool?.set_aside ? el("div", { id: "pool-set-aside", class: "err", role: "alert" }, pool.set_aside) : null),
         ...(pool ? [el("div", { class: "pool-entry" },
           el("div", { class: "row" },
             el("span", {}, el("b", {}, pool.name || "A pool of one"),

@@ -10,6 +10,9 @@ the models, the conversations and the measurements are invented in ``tmp_path``.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from extras import optional
 
@@ -752,3 +755,50 @@ class TestClosingTheWindow:
         assert "part of your pool" in page.locator("#close-why").inner_text()
         assert "Leaves the pool" in page.locator("#close-quit-d").inner_text()
         assert not errors
+
+
+def old_build_pool(state: Path) -> None:
+    """The saved admits of the node in ``state`` made as the build before roles wrote them: naming no person."""
+    [pool] = (state / "pools").iterdir()
+    held = json.loads((pool / "acts.json").read_text(encoding="utf-8"))
+    admits = [act for act in held["acts"] if act["kind"] == "admit"]
+    assert admits, held
+    for act in admits:
+        del act["body"]["person"]
+    (pool / "acts.json").write_text(json.dumps(held), encoding="utf-8")
+
+
+def test_the_page_says_a_pool_was_set_aside_and_the_device_is_in_none(node_binary, monkeypatch, tmp_path, open_page):
+    from poolhouse import api, node_launch
+    from poolhouse.fleet import service_pool
+
+    with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
+        a.use()
+        api.pool.found("home")
+        made = api.pool.add_device(role="owner")
+        b.use()
+        api.pool.join(made["addresses"][0], made["code"])
+        a.use()
+        assert service_pool.Pool(a.state).joined()
+
+        node_launch.stop_node(a.state)
+        old_build_pool(a.state)
+        node_launch.ensure_node(a.state, extra=["--listen", "127.0.0.1:0", "--allow-loopback"])
+
+        status = api.pool.status()
+        assert status.governance == "unfounded" and [m.this_device for m in status.members] == [True]
+        assert "set aside" in status.set_aside and "add your devices again" in status.set_aside
+        assert not service_pool.Pool(a.state).joined(), "so no member listener is opened"
+        assert len(list((a.state / "pools-set-aside").iterdir())) == 1 and not list((a.state / "pools").iterdir())
+
+        served = gated(Serving(tmp_path))
+        try:
+            served.cookie = sign_in(served)
+            served.ui.setup_finished()
+            page, errors = open_page(served, cookie=served.cookie)
+            connections(page)
+            page.locator("#pool-set-aside").wait_for()
+            assert page.locator("#pool-set-aside").inner_text() == status.set_aside
+            assert not errors
+        finally:
+            served.close()

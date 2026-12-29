@@ -127,7 +127,7 @@ impl crate::node::Node {
         }).collect();
         json!({
             "pool": self.members.id, "project": self.members.project, "policy": self.members.policy.name(), "fingerprint": me, "device_key": self.custody.status(), "listen": self.facts.listen, "listen_error": self.facts.listen_error, "tailnet": self.facts.tailnet, "tailnet_error": self.facts.tailnet_error,
-            "governance": self.gov_view(),
+            "governance": self.gov_view(), "set_aside": self.set_aside_say(),
             "waiting": self.waiting(now),
             "beacon": self.facts.beacon, "join_code_open": self.facts.join_code_until_ms > now,
             "join_code_expires_in_s": self.facts.join_code_until_ms.saturating_sub(now) / 1000, "members": members, "build": self.build_status(),

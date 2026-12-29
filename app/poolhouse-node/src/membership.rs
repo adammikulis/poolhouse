@@ -23,7 +23,7 @@ use crate::gov::pool::GovPool;
 
 /// The directories under `pools/` that hold a pool. A directory that holds some of a pool's files but not its charter is damage, never
 /// the absence of a pool.
-fn held_pools(root: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn held_pools(root: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(root.join("pools")) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -186,7 +186,7 @@ impl Pool {
     pub(crate) fn record_for_test(&mut self, device: Device) { self.devices.insert(device.fingerprint.clone(), device); }
 
     /// Open the pool of the state directory ``root``: the governed pool kept under `pools/`, or the unfounded pool of one when there
-    /// is none. A pool this build cannot read stops the node.
+    /// is none. A pool this build cannot read is an error here; a starting node sets aside one that fails for its content (`set_aside`).
     pub fn load(root: &Path) -> Result<Pool> {
         let mut held = held_pools(root)?;
         match held.len() {

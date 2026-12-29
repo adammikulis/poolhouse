@@ -242,7 +242,7 @@ impl Node {
         identity::ensure_person_secret(dir)?;
         crate::root_auth::ensure(dir)?;
         let cert = cert::load_or_create(dir, &key)?;
-        let members = Pool::load(dir)?;
+        let members = crate::set_aside::load(dir)?;
         let facts = Facts::open(&dir.join("peers.json"))?;
         let writes = crate::writes::WriteLimits::open(dir)?;
         let activity = update_activity::Registry::new();
@@ -277,6 +277,7 @@ impl Node {
             node.leases.holders.note(&lease, &tree, node.leases.now())?;
         }
         node.enrol_self();
+        node.record_set_aside()?;
         Ok(node)
     }
 

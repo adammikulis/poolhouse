@@ -145,6 +145,8 @@ class Pool:
     """Why it is not, when joining the tailnet failed."""
     tailnet_setup: bool = False
     """True where the founder's Tailscale client is stored (`set_up_tailscale`)."""
+    set_aside: str = ""
+    """What to tell the person while this device is in no pool because this version could not read the one it had; empty otherwise."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +206,7 @@ def status() -> Pool:
                 tuple(_member(m) for m in raw.get("members", [])), "governed" if gov.get("mode") == "governed" else "unfounded",
                 str(gov.get("name") or ""), _missing(gov), _words(str(raw["fingerprint"])),
                 tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""), str(raw.get("tailnet") or ""), str(raw.get("tailnet_error") or ""),
-                pool_tailscale.configured())
+                pool_tailscale.configured(), str(raw.get("set_aside") or ""))
 
 
 def _words(fingerprint: str) -> str:

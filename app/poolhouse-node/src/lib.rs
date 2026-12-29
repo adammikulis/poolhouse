@@ -71,6 +71,7 @@ pub mod rules;
 pub mod scratch;
 pub mod sessions;
 pub mod server;
+pub mod set_aside;
 pub mod services;
 pub mod shard;
 pub mod sharing;

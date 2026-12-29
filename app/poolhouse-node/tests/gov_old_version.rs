@@ -1,5 +1,5 @@
-//! A pool directory of another charter version stops the node with one plain sentence and is never read, moved or converted: the node
-//! does not start beside it as an unfounded device, and the files of the old pool are the bytes they were.
+//! A pool directory of another charter version is never read or converted: opening the pool says so in one plain sentence, and the node sets
+//! the directory aside, byte for byte what it was, and starts in no pool (`set_aside`).
 //!
 //! The pool is made by this build (a real founded pool of the test kit) and then made over into a pool of charter version 3 in two ways:
 //! only its version number changed, and a whole version 3 charter (`strength` for `claim`, no `floors`, no `first.admission_signer`) whose pool
@@ -9,8 +9,6 @@ mod kit;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use kit::gov::*;
 use poolhouse_node::error::Error;
@@ -89,66 +87,28 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     out
 }
 
-fn refusal_of(state: &Path) -> Error {
-    match Node::open(state) {
-        Err(error) => error,
-        Ok(_) => panic!("a node opened beside a pool of another charter version"),
-    }
-}
-
-/// The real `poolhouse-node run` on ``state``: how it ended, and what it said.
-fn run_node(state: &Path) -> (std::process::ExitStatus, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_poolhouse-node"))
-        .args(["run", "--state"]).arg(state)
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("a node beside a pool of another charter version is still running: it started");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let mut said = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut said).unwrap();
-    (status, said)
-}
-
-/// The sentence a person is told, whatever way the node meets the pool.
-fn assert_plain(said: &str) {
-    assert!(said.contains(OTHER_VERSION), "{said}");
-    assert!(said.contains("another version of Poolhouse") && said.contains("cannot be used") && said.contains("make a new pool"), "{said}");
-    assert!(!said.contains("damaged") && !said.contains("charter.json") && !said.contains("not a charter"), "a pool of another version is not said to be damaged: {said}");
-}
-
 #[test]
-fn a_pool_of_charter_version_three_stops_the_node_with_one_plain_sentence_and_is_left_as_it_was() {
+fn a_pool_of_charter_version_three_is_set_aside_as_it_was_and_the_node_starts_in_no_pool() {
     for (what, make) in [("only its version number changed", only_the_version as fn(&Path)), ("a whole version 3 charter", |dir: &Path| drop(whole_version_three(dir)))] {
         let (state, dir) = founded();
         make(&dir);
         let before = tree(&state.path().join("pools"));
         assert_eq!(before.keys().filter(|p| p.components().count() == 1).count(), 1, "{what}: one pool directory is planted");
-
-        let error = refusal_of(state.path());
-        assert!(matches!(error, Error::Invalid(_)), "{what}: a pool of another version is refused, not damaged: {error}");
-        assert_eq!(error.to_string(), format!("invalid: {OTHER_VERSION}"), "{what}");
         assert!(matches!(Pool::load(state.path()), Err(Error::Invalid(ref m)) if m.as_str() == OTHER_VERSION), "{what}: the pool is not read as no pool");
 
-        let (status, said) = run_node(state.path());
-        assert!(!status.success(), "{what}: the node ran on and exited well: {said}");
-        assert_plain(&said);
-        assert_eq!(said.trim().lines().count(), 1, "{what}: one sentence, said once: {said}");
+        let node = Node::open(state.path()).unwrap_or_else(|e| panic!("{what}: the node does not start: {e}"));
+        assert!(node.members.is_unfounded(), "{what}: it is in no pool");
+        let say = node.pool_status()["set_aside"].as_str().unwrap().to_string();
+        assert!(say.contains("another version of Poolhouse") || say.contains("this version of Poolhouse"), "{what}: {say}");
+        drop(node);
 
-        assert_eq!(tree(&state.path().join("pools")), before, "{what}: the old pool is byte for byte what it was");
-        assert!(std::fs::read_dir(state.path().join("pool-scratch")).unwrap().next().is_none(), "{what}: nothing of the pool was rebuilt in the scratch directory");
-        for aside in ["pools-old-format", "pool.json", "pool.json.old-format", "grants_floor.json"] {
-            assert!(!state.path().join(aside).exists(), "{what}: {aside} was made: an old pool is neither moved nor converted");
-        }
-        assert_eq!(std::fs::read_dir(state.path().join("pools")).unwrap().count(), 1, "{what}: and no pool was made beside it");
+        let aside: Vec<PathBuf> = std::fs::read_dir(state.path().join("pools-set-aside")).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(aside.len(), 1, "{what}");
+        let kept = tree(&aside[0]);
+        let (name, _) = before.iter().find(|(p, _)| p.components().count() == 1).unwrap();
+        let was: BTreeMap<PathBuf, Option<Vec<u8>>> = before.iter().filter_map(|(p, b)| p.strip_prefix(name).ok().filter(|r| !r.as_os_str().is_empty()).map(|r| (r.to_path_buf(), b.clone()))).collect();
+        assert_eq!(kept, was, "{what}: the old pool is byte for byte what it was, neither converted nor rebuilt");
+        assert_eq!(std::fs::read_dir(state.path().join("pools")).unwrap().count(), 0, "{what}: and no pool was made beside it");
     }
 }
 
