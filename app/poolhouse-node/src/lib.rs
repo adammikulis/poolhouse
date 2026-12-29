@@ -79,6 +79,7 @@ pub mod subs;
 pub mod sync;
 pub mod jobs;
 pub mod sys;
+pub mod tail;
 pub mod tally;
 pub mod tls;
 mod unattended;
