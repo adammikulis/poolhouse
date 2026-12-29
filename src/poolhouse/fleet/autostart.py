@@ -20,12 +20,11 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from poolhouse import home, jobs, runtime, runtime_identity
 from poolhouse.log import say, warn
 
-from . import autostart_cli, autostart_keystore, wsl_startup
+from . import autostart_cli, autostart_keystore
 from .autostart_backends import NEEDS_ROOT
 from .autostart_models import (
     ADOPTED,
@@ -239,7 +238,7 @@ def _windows_task_named(name: str) -> bool:
     return done.returncode == 0
 
 
-def _windows_install(mode: str, argv: list[str], log_dir: Path, *, start_now: bool = True) -> Autostart:
+def _windows_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
     if mode == "boot":
         return Autostart(mode, installed=False, note=NEEDS_ROOT)
 
@@ -257,9 +256,8 @@ def _windows_install(mode: str, argv: list[str], log_dir: Path, *, start_now: bo
     if not refused:
         # Start it now as well: a logon trigger fires at the next logon, and "starts when
         # you log in" that does nothing until tomorrow reads as broken.
-        if start_now:
-            subprocess.run(["schtasks", "/Run", "/TN", LOGIN_TASK],
-                           capture_output=True, check=False)
+        subprocess.run(["schtasks", "/Run", "/TN", LOGIN_TASK],
+                       capture_output=True, check=False)
         return Autostart(mode, installed=True, path=wrapper,
                          note=f"scheduled task {LOGIN_TASK!r} runs it at logon; "
                               f"log at {daemon_log(log_dir)}")
@@ -283,15 +281,11 @@ def plan(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
     return _executable() + _args(slots, labels, report)
 
 
-def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),  # noqa: PLR0913 - the choices of one install
-            report: str = "", log_dir: Path | str | None = None, start_now: bool = True) -> Autostart:
-    """Arrange for the daemon to start, or explain what a human must run. ``start_now=False`` leaves it for the next login where the
-    system lets that be chosen (Windows)."""
+def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
+            report: str = "", log_dir: Path | str | None = None) -> Autostart:
+    """Arrange for the daemon to start, or explain what a human must run."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
-    if wsl_startup.guest():
-        result = wsl_startup.call("configure", mode=mode, slots=slots, labels=list(labels), report=report)
-        return Autostart(mode, installed=bool(result.get("installed")), note=str(result.get("note", "")))
     uninstall()
     if mode == "manual":
         left = _left_behind()
@@ -316,7 +310,7 @@ def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),  # noqa:
             return Autostart(mode, installed=False, command=" ".join(argv), note=problem)
         return _mac_install(mode, argv, logs)
     if sys.platform == "win32":
-        return _windows_install(mode, argv, logs, start_now=start_now)
+        return _windows_install(mode, argv, logs)
     return _systemd_install(mode, argv, logs)
 
 
@@ -529,8 +523,6 @@ def _left_behind() -> str:
 
 
 def status() -> dict[str, object]:
-    if wsl_startup.guest():
-        return wsl_startup.call("status")
     """Which mode, if any, is currently installed on this machine."""
     out: dict[str, object] = {"platform": sys.platform, "mode": "manual", "paths": []}
     checks = {
@@ -585,17 +577,6 @@ def _install_system(user: str, home_dir: str, *, only_print: bool = False) -> in
     return 0
 
 
-
-def _windows_owner(request: dict[str, Any]) -> dict[str, object]:
-    mode = request["mode"]
-    subprocess.run(["schtasks", "/Delete", "/F", "/TN", LOGIN_TASK], capture_output=True, check=False)
-    _windows_startup().unlink(missing_ok=True)
-    if mode == "manual":
-        return {"installed": True, "note": "Windows login startup removed; the running launcher remains active."}
-    argv = plan(mode, slots=request["slots"], labels=tuple(request["labels"]), report=request["report"])
-    got = _windows_install(mode, argv, home.home(), start_now=False)
-    return {"installed": got.installed, "note": got.note}
-
 def main(argv: list[str] | None = None) -> int:
     """What ``packaging/install.sh`` calls rather than writing any of it in shell.
 
@@ -606,9 +587,6 @@ def main(argv: list[str] | None = None) -> int:
     """
     import argparse
     import json as _json
-
-    if (argv or sys.argv[1:]) == ["windows-owner"]:
-        return wsl_startup.answer(status, _windows_owner)
 
     ap = argparse.ArgumentParser(prog="python -m poolhouse.fleet.autostart",
                                  description="what the installer asks about this machine")

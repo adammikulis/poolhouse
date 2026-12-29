@@ -35,8 +35,8 @@ THE_UNITS = started_as("--port=8770")
 THE_UNITS_WITH_OPTIONS = ["--port=8770", "--slots=2", "--label=gpu", "--report=a short line"]
 
 
-def replaced(launch=THE_UNITS, port=8770, root=None, flags=None):
-    return Replaced(port, root or default_root(), launch, flags)
+def replaced(launch=THE_UNITS, port=8770, root=None):
+    return Replaced(port, root or default_root(), launch)
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +106,7 @@ def test_the_unit_owns_only_the_daemon_it_starts(tmp_path):
 def test_a_home_that_installed_no_unit_owns_none_and_asks_no_manager():
     manager = Manager()
     assert daemon_service.unit_for(replaced(), platform="darwin", runner=manager) is None
-    assert daemon_service.unit_for(replaced(None, flags=["--port=8770"]), platform="win32", runner=manager) is None
+    assert daemon_service.unit_for(replaced(), platform="win32", runner=manager) is None
     assert manager.commands == [], "another home's unit is never probed, so a test never reaches the real service"
 
 
@@ -122,15 +122,15 @@ def test_a_unit_that_passes_slots_labels_and_a_report_owns_the_daemon_it_started
         assert asked.commands == []
 
 
-def test_on_windows_the_logon_task_the_ledger_names_owns_it_when_the_replacement_has_its_options():
+def test_on_windows_the_logon_task_the_ledger_names_owns_the_daemon_it_started():
     installed("win32", "--slots=2")
     manager = Manager()
-    found = daemon_service.unit_for(replaced(None, flags=["--port=8770", "--slots=2"]), platform="win32", runner=manager)
+    found = daemon_service.unit_for(replaced(started_as("--port=8770", "--slots=2")), platform="win32", runner=manager)
     assert found is not None and found.label == LABEL
     assert found.start()
     assert manager.starts() == [["schtasks", "/Run", "/TN", LABEL]]
-    for flags in (["--port=8770"], ["--port=8770", "--slots=2", "--lan"], None):
-        assert daemon_service.unit_for(replaced(None, flags=flags), platform="win32", runner=Manager()) is None
+    for record in (THE_UNITS, started_as("--port=8770", "--slots=2", "--lan"), None):
+        assert daemon_service.unit_for(replaced(record), platform="win32", runner=Manager()) is None
 
 
 @pytest.mark.parametrize("launch_record", [
@@ -190,45 +190,13 @@ def test_the_unit_is_looked_up_before_the_daemon_is_told_to_stop(monkeypatch):
     events, answers = [], []
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(launch, "launch_of", lambda root, port: events.append("record") or THE_UNITS)
-    monkeypatch.setattr(launch, "unit_for", lambda found: events.append(("unit", found.launch, found.flags)) or "the unit")
+    monkeypatch.setattr(launch, "unit_for", lambda found: events.append(("unit", found.launch)) or "the unit")
     monkeypatch.setattr(launch, "request_replacement", lambda *a, **k: events.append("stop") or {})
     monkeypatch.setattr(launch, "_wait_for_exit", lambda port: True)
     monkeypatch.setattr(launch, "finish", lambda arguments, previous, probe, release, service: answers.append(service) or 0)
     known = argparse.Namespace(port=8770, no_browser=True, restart=True)
     assert launch._replace(known, [], {}, "", lambda: None) == 0
-    assert events == ["record", ("unit", THE_UNITS, None), "stop"] and answers == ["the unit"]
-
-
-def test_on_windows_the_unit_is_looked_up_with_the_options_the_replacement_starts_with(monkeypatch):
-    events = []
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(launch, "launch_of", lambda root, port: None)
-    monkeypatch.setattr(launch, "unit_for", lambda found: events.append(("unit", found.launch, found.flags)) or None)
-    monkeypatch.setattr(launch, "replace_running", lambda *a, **k: events.append("stop"))
-    monkeypatch.setattr(launch, "_wait_for_exit", lambda port: True)
-    known = argparse.Namespace(port=8770, no_browser=True, restart=True)
-    assert launch._replace(known, ["--slots=2"], {}, "", lambda: None) is None
-    assert events == [("unit", None, ["--port=8770", "--slots=2"]), "stop"]
-
-
-def test_on_windows_a_task_whose_daemon_keeps_ending_leaves_the_start_to_this_launcher(monkeypatch):
-    """The Windows launcher is the one that has the daemon's arguments: a task that cannot run it is no reason to leave nothing."""
-    manager = Manager(crashes=True)
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(launch, "launch_of", lambda root, port: None)
-    monkeypatch.setattr(launch, "unit_for", lambda found: service_on(manager, "win32"))
-    monkeypatch.setattr(launch, "replace_running", lambda *a, **k: None)
-    monkeypatch.setattr(launch, "_wait_for_exit", lambda port: True)
-    monkeypatch.setattr(launch, "_health", lambda port, timeout=5.0: None)
-    known = argparse.Namespace(port=8770, no_browser=True, restart=True)
-    assert launch._replace(known, [], {}, "", lambda: None) is None, "None: main starts the daemon here"
-    assert len(manager.starts()) >= 3 and all(c[:2] == ["schtasks", "/Run"] for c in manager.starts())
-
-
-def test_on_windows_a_task_whose_daemon_is_slow_is_waited_for_and_not_started_over(monkeypatch):
-    manager = Manager(running=True)
-    monkeypatch.setattr(launch, "_health", lambda port, timeout=5.0: None)
-    assert launch._handed_back(service_on(manager, "win32"), 8770) == 1
+    assert events == ["record", ("unit", THE_UNITS), "stop"] and answers == ["the unit"]
 
 
 def test_the_manager_starts_the_replacement_and_the_launcher_does_not(monkeypatch):
@@ -306,15 +274,6 @@ def test_what_the_manager_says_about_the_unit_is_read_the_same_in_every_language
     assert task('"H","\\\\t","N/A","Ready","x","1/2/2026","1"').running() is False
     assert task("garbage").running() is None
     assert daemon_service.Service(backend_for("win32", "user", lambda argv: (1, "")), LABEL).running() is None
-
-
-def test_on_windows_the_logon_task_starts_the_replacement(monkeypatch):
-    manager = Manager()
-    monkeypatch.setattr(launch, "_health", lambda port, timeout=5.0: {"commit": "d" * 40} if manager.starts() else None)
-    assert launch._handed_back(service_on(manager, "win32"), 8770) == 0
-    assert manager.starts() == [["schtasks", "/Run", "/TN", LABEL]]
-    assert launch._handed_back(None, 8770) is None, "no task: the launcher that replaced it starts the daemon here"
-    assert launch._handed_back(service_on(Manager(accept=False), "win32"), 8770) is None
 
 
 def test_a_timeout_is_a_timeout_and_an_exit_is_an_exit():

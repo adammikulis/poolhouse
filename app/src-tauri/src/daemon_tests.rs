@@ -131,7 +131,6 @@ fn a_process_that_outlives_the_grace_is_reported_still_there() {
     assert!(!gone && started.elapsed() >= std::time::Duration::from_millis(60));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
     let root = scratch("slow");

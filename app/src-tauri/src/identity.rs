@@ -18,12 +18,9 @@ const BLOCK: usize = 64;
 const SECRET_BYTES: usize = 32;
 const CHALLENGE_BYTES: usize = 16;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-/// How long a daemon that accepted the connection has to answer. On macOS, and on a phone, the first `/health` after a
-/// start reads the device, and on a loaded Mac has taken 17 s; giving up sooner starts a second daemon on a port that is already taken.
-#[cfg(any(target_os = "macos", target_os = "android"))]
+/// How long a daemon that accepted the connection has to answer. The first `/health` after a start reads the device, which on a
+/// loaded Mac has taken 17 s and on a loaded Windows PC 6 s; giving up sooner starts a second daemon on a port that is already taken.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(any(target_os = "macos", target_os = "android")))]
-const ANSWER_TIMEOUT: Duration = CONNECT_TIMEOUT;
 const HEALTH_BYTES: u64 = 1024 * 1024;
 
 /// A fresh unpredictable challenge, as lowercase hex.

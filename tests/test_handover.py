@@ -19,8 +19,9 @@ import psutil
 import pytest
 
 from poolhouse import jobs, spawned
-from poolhouse.fleet import daemon_control, handover
+from poolhouse.fleet import daemon_control, handover, launch_health, launch_secret
 from poolhouse.fleet.launch import already_running
+from poolhouse.http import Options, request_json
 from poolhouse.platform import exit_said
 from tests.kit.ports import free_port
 
@@ -89,6 +90,23 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def test_the_launcher_serves_from_this_computer_what_the_window_reads_and_a_second_open_reuses_it(world):
+    first, _ = world.launch("--host", "127.0.0.1")
+    said = world.up(first)
+
+    assert daemon_control.launch_of(world.root, world.port)[0] == sys.executable, "the daemon is a process of this system"
+    assert launch_health.authenticated(world.port, world.root) is not None, "it proves itself with the identity kept here"
+    record = launch_secret.read(world.root)
+    assert record["port"] == world.port
+    ticket = request_json(f"http://127.0.0.1:{world.port}/ui/launch/ticket", payload={}, method="POST",
+                          options=Options(headers={"X-Poolhouse-UI": "1", launch_secret.HEADER: str(record["secret"])}, timeout=30))
+    assert ticket["ticket"], "the launch secret kept here signs the window in"
+
+    again, log = world.launch("--host", "127.0.0.1")
+    assert again.wait(timeout=UP_S) == 0 and "already running" in _text(log), _text(log)[-1500:]
+    assert world.answering()["launcher_control"] == said["launcher_control"]
+
+
 def test_a_restart_whose_successor_cannot_start_leaves_the_previous_daemon_answering(world):
     first, _ = world.launch()
     before = world.up(first)
@@ -104,7 +122,7 @@ def test_a_restart_whose_successor_cannot_start_leaves_the_previous_daemon_answe
 
 
 @pytest.mark.skipif(os.name != "nt", reason="elsewhere the launcher starts the daemon itself, as the tests around this one do")
-def test_a_restart_on_windows_replaces_a_daemon_run_natively_not_the_wsl_one(world):
+def test_a_restart_on_windows_replaces_a_daemon_started_by_the_daemon_command(world):
     with (world.base / "daemon.log").open("ab") as out:
         first = subprocess.Popen([sys.executable, "-m", "poolhouse.cli.daemon", "--port", str(world.port), "--root", str(world.root)],
                                  env=world.env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
