@@ -36,6 +36,7 @@ from poolhouse.speech.protocols import ProviderError
 from poolhouse.speech.service import as_json, transcribe
 
 from . import (
+    agent_devices,
     app_identity,
     callers,
     commands,
@@ -513,6 +514,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if body is None:
                 return
             if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_box) or studio_library.answer(self, ui, self.path.split("?")[0], body):
+                return
+            if agent_devices.answer(self, self.path.split("?")[0], body):
                 return
             try:
                 self._route_post(body or b"{}")

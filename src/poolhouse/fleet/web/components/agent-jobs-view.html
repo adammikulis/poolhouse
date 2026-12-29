@@ -18,6 +18,7 @@ agent-jobs-view .agent-tests { margin:0 0 12px; color:var(--muted); overflow-wra
 agent-jobs-view .agent-why { margin:0 0 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 agent-jobs-view .agent-empty { color:var(--muted); }
 agent-jobs-view .agent-steer { display:grid; gap:8px; margin:0 0 14px; } agent-jobs-view .agent-steer[hidden] { display:none; }
+agent-jobs-view .agent-steer select { max-width:100%; font-size:max(16px,1rem); }
 agent-jobs-view .agent-steer textarea { box-sizing:border-box; width:100%; font-size:max(16px,1rem); resize:vertical; }
 agent-jobs-view .agent-steer button { justify-self:start; margin:0; } agent-jobs-view .agent-steer p { margin:0; }
 agent-jobs-view .agent-backlog { margin-bottom:18px; overflow-wrap:anywhere; } agent-jobs-view .agent-backlog summary { cursor:pointer; }
@@ -39,9 +40,20 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
 </style>
 <template>
 <section class="workspace page-shell" hidden>
-  <header class="agents-heading page-heading"><div><h1>Agent jobs</h1><p class="intro">Tasks handed to a local model on this computer: what each is doing now and everything it has done.</p></div></header>
+  <header class="agents-heading page-heading"><div><h1>Agent jobs</h1><p class="intro">Tasks handed to a local model, on this device and on the pool devices that gave it a project: what each is doing now and everything it has done.</p></div></header>
   <p class="status" id="agents-status" role="status">Loading agent runs…</p>
   <details class="workspace-card agent-backlog" id="agent-backlog" hidden><summary id="agent-backlog-said"></summary><ul id="agent-backlog-list"></ul></details>
+  <details class="workspace-card agent-backlog" id="agent-start" hidden><summary>Start an agent</summary>
+    <form class="agent-steer" id="agent-start-form">
+      <label for="agent-place">Project</label>
+      <select id="agent-place"></select>
+      <label for="agent-task">Task</label>
+      <textarea id="agent-task" rows="3" maxlength="4000" required></textarea>
+      <label><input type="checkbox" id="agent-edit"> Let it change the project, on a branch of its own</label>
+      <button type="submit" id="agent-begin">Start</button>
+      <p class="status" id="agent-start-status" role="status"></p>
+    </form>
+  </details>
   <div class="agent-layout">
     <div class="agent-list" id="agent-list" aria-label="AgentJob runs">
       <details id="agent-history" hidden><summary></summary><div class="agent-list" id="agent-past"></div></details>
@@ -57,6 +69,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
         <button type="submit" id="agent-send">Send</button>
         <p class="status" id="agent-send-status" role="status"></p>
       </form>
+      <button type="button" id="agent-stop" hidden>Stop this agent</button>
       <p class="agent-empty" id="agent-ended" hidden>This run has ended and cannot be steered.</p>
       <details id="agent-about"><summary>Task and settings</summary><dl id="agent-facts"></dl></details>
       <h3>Timeline</h3>
@@ -108,7 +121,9 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
    this.seen=kept();this.facts=find('agent-facts');this.timeline=find('agent-timeline');this.buttons=new Map();this.selected='';this.next=0;
    this.why=find('agent-why');this.empty=find('agent-empty');this.about=find('agent-about');
    this.form=find('agent-steer');this.message=find('agent-message');this.sendStatus=find('agent-send-status');this.ended=find('agent-ended');
-   this.sent=new Map();this.drafts=new Map();
+   this.sent=new Map();this.drafts=new Map();this.local=[];this.remote=[];this.mine=[];this.devices=[];this.asked=0;
+   this.stopper=find('agent-stop');this.stopper.addEventListener('click',()=>this.stop());
+   this.starting=find('agent-start-form');this.places=find('agent-place');this.starting.addEventListener('submit',event=>{event.preventDefault();this.begin();});
    this.form.addEventListener('submit',event=>{event.preventDefault();this.steer();});
    W.route(this.host,'agent-jobs',()=>this.load());
    this.timer=setInterval(()=>{if(!this.host.hidden&&!document.hidden)this.load();},2000);
@@ -117,34 +132,78 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   async load(){
    if(this.loading){this.again=true;return;}this.loading=true;
    try{
-    const found=await W.api('/ui/agent-jobs');this.paintList(found.runs||[]);this.paintBacklog(found.jobs||{});
-    const first=(found.runs||[]).find(run=>this.current(run));if(!this.selected&&first){this.choose(first.name);this.paintList(found.runs);}
+    const found=await W.api('/ui/agent-jobs');this.local=(found.runs||[]).map(run=>({...run,id:run.name}));this.mine=found.projects||[];
+    this.others();this.paintAll();this.paintBacklog(found.jobs||{});
+    const first=this.runs.find(run=>this.current(run));if(!this.selected&&first){this.choose(first.id);this.paintList(this.runs);}
     await this.follow();
-    this.note.textContent=found.runs?.length?'':'No agent has run on this computer yet.';
    }catch(error){W.status(this.note,error);}
    finally{this.loading=false;if(this.again){this.again=false;this.load();}}
   }
+  paintAll(){
+   this.paintList([...this.local,...this.remote].sort((a,b)=>Number(!!b.live)-Number(!!a.live)));this.paintPlaces();
+   const refused=this.devices.filter(each=>each.error).map(each=>`${each.name}: ${each.error}`);
+   this.note.textContent=refused.join(' · ')||(this.runs.length?'':'No agent has run yet.');
+  }
+  /** The runs of the pool's other devices, asked less often than this one's and never holding its list up. */
+  async others(){
+   if(this.asking||Date.now()-this.asked<6000)return;this.asking=true;
+   try{
+    this.devices=(await W.api('/ui/agent-devices')).devices||[];
+    this.remote=this.devices.flatMap(each=>(each.runs||[]).map(run=>({...run,id:`${each.device}/${run.name}`,device:each.device,on:each.name})));
+    this.paintAll();
+   }catch(error){this.devices=[];this.remote=[];}
+   finally{this.asking=false;this.asked=Date.now();}
+  }
+  /** Where an agent can be started: a project of this device, or one another device gave this one. */
+  paintPlaces(){
+   const found=[...this.mine.map(each=>({value:`/${each.board}`,label:each.name})),
+    ...this.devices.flatMap(each=>(each.projects||[]).map(project=>({value:`${each.device}/${project.board}`,label:`${project.name} on ${each.name}`})))];
+   this.querySelector('#agent-start').hidden=!found.length;
+   const key=JSON.stringify(found);if(key===this.placesKey)return;this.placesKey=key;
+   const was=this.places.value;this.places.replaceChildren(...found.map(each=>E('option',{value:each.value},each.label)));
+   if(found.some(each=>each.value===was))this.places.value=was;
+  }
+  /** One thing done to a run: here by its own route, on another device by the question this device carries to it. */
+  send(run,op,body){
+   return run.device?W.post(`/ui/agent-devices/${run.device}`,{op,name:run.name,...body}):W.post(`/ui/agent-jobs/${encodeURIComponent(run.name)}`,body);
+  }
+  async begin(){
+   const [device,project]=this.places.value.split('/'),task=this.querySelector('#agent-task'),button=this.querySelector('#agent-begin'),status=this.querySelector('#agent-start-status');
+   if(!project||!task.value.trim()||button.disabled)return;
+   button.disabled=true;status.textContent='Starting…';
+   const body={project,task:task.value.trim(),edit:this.querySelector('#agent-edit').checked};
+   try{await W.post(device?`/ui/agent-devices/${device}`:'/ui/agent-jobs',device?{op:'start',...body}:body);task.value='';status.textContent='Started.';this.asked=0;this.load();}
+   catch(error){W.status(status,error);}
+   finally{button.disabled=false;}
+  }
+  async stop(){
+   const run=this.runs?.find(each=>each.id===this.selected);if(!run||this.stopper.disabled)return;
+   this.stopper.disabled=true;
+   try{await this.send(run,'stop',{stop:true});this.asked=0;this.load();}
+   catch(error){W.status(this.sendStatus,error);}
+   finally{this.stopper.disabled=false;}
+  }
   badged(node,run){node.textContent=run.state;node.dataset.live=String(!!run.live);node.dataset.bad=String(BAD.includes(run.state));}
   /** A running run, or a result that ended lately and was not yet looked at and left. */
-  current(run){return !!run.live||(!this.seen.has(run.name)&&Date.now()/1000-(run.ended||run.started)<UNREAD_S);}
+  current(run){return !!run.live||(!this.seen.has(run.id)&&Date.now()/1000-(run.ended||run.started)<UNREAD_S);}
   paintList(runs){
    this.runs=runs;
-   const seen=new Set(runs.map(run=>run.name));
+   const seen=new Set(runs.map(run=>run.id));
    for(const [name,button] of this.buttons)if(!seen.has(name)){button.node.remove();this.buttons.delete(name);}
    const past=this.querySelector('#agent-past'),history=this.querySelector('#agent-history'),at={now:0,past:0};
    runs.forEach(run=>{
-    let held=this.buttons.get(run.name);
+    let held=this.buttons.get(run.id);
     if(!held){
      const state=E('span',{class:'agent-state'}),task=E('small'),doing=E('small'),tests=E('small');
      const model=run.model||(run.requested_model?`Requested: ${run.requested_model}`:'Model unknown');
-     const node=E('button',{type:'button',class:'agent-run',onclick:()=>{this.choose(run.name);this.load();}},E('span',{class:'agent-top'},E('strong',{},run.name),state),E('small',{},model),task,doing,tests);
-     held={node,state,task,doing,tests};this.buttons.set(run.name,held);
+     const node=E('button',{type:'button',class:'agent-run',onclick:()=>{this.choose(run.id);this.load();}},E('span',{class:'agent-top'},E('strong',{},run.name),state),E('small',{},run.on?`${model} · on ${run.on}`:model),task,doing,tests);
+     held={node,state,task,doing,tests};this.buttons.set(run.id,held);
     }
     this.badged(held.state,run);
     held.task.textContent=run.task.length>120?run.task.slice(0,120)+'…':run.task;
     const outcome=run.tests_said||(run.live||run.state==='done'?'':run.detail.length>160?run.detail.slice(0,160)+'…':run.detail);
     held.doing.textContent=run.doing;held.tests.textContent=outcome;held.tests.hidden=!outcome;
-    held.node.setAttribute('aria-pressed',String(run.name===this.selected));
+    held.node.setAttribute('aria-pressed',String(run.id===this.selected));
     const now=this.current(run),box=now?this.list:past,index=at[now?'now':'past']++;
     if(box.children[index]!==held.node)box.insertBefore(held.node,box.children[index]||null);
    });
@@ -164,8 +223,8 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   }
   choose(name){
    if(name===this.selected)return;
-   const left=this.runs?.find(run=>run.name===this.selected);
-   if(left&&!left.live){this.seen.add(left.name);try{localStorage.setItem(SEEN,JSON.stringify([...this.seen].slice(-500)));}catch{}}
+   const left=this.runs?.find(run=>run.id===this.selected);
+   if(left&&!left.live){this.seen.add(left.id);try{localStorage.setItem(SEEN,JSON.stringify([...this.seen].slice(-500)));}catch{}}
    this.drafts.set(this.selected,this.message.value);this.message.value=this.drafts.get(name)||'';this.sendStatus.textContent='';this.sent.clear();
    this.selected=name;this.next=0;this.timeline.replaceChildren();this.card.hidden=true;this.factsKey='';
    this.empty.hidden=true;this.about.open=false;this.unrecorded=false;
@@ -174,8 +233,8 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   async follow(){
    let more=true;
    while(more&&this.selected){
-    const name=this.selected,after=this.next;
-    const found=await W.api(`/ui/agent-jobs/${encodeURIComponent(name)}?after=${after}`);
+    const name=this.selected,after=this.next,run=this.runs.find(each=>each.id===name);if(!run)return;
+    const found=run.device?await W.post(`/ui/agent-devices/${run.device}`,{op:'read',name:run.name,after}):await W.api(`/ui/agent-jobs/${encodeURIComponent(run.name)}?after=${after}`);
     if(name!==this.selected||after!==this.next)return;
     this.paintRun(found.run);
     const atEnd=this.next>0&&window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-40;
@@ -189,9 +248,10 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   }
   async steer(){
    const name=this.selected,text=this.message.value.trim(),button=this.querySelector('#agent-send');
-   if(!text||button.disabled)return;
+   const run=this.runs?.find(each=>each.id===name);
+   if(!run||!text||button.disabled)return;
    button.disabled=true;this.sendStatus.textContent='Sending…';
-   try{await W.post(`/ui/agent-jobs/${encodeURIComponent(name)}`,{text});this.drafts.delete(name);if(name===this.selected){this.message.value='';this.sendStatus.textContent='';}this.load();}
+   try{await this.send(run,'steer',{text});this.drafts.delete(name);if(name===this.selected){this.message.value='';this.sendStatus.textContent='';}this.load();}
    catch(error){W.status(this.sendStatus,error);}
    finally{button.disabled=false;}
   }
@@ -211,7 +271,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
    if(!run.live&&!this.unrecorded){this.unrecorded=true;this.about.open=true;}
   }
   paintRun(run){
-   this.form.hidden=!run.live;this.ended.hidden=!!run.live;
+   this.form.hidden=!run.live;this.ended.hidden=!!run.live;this.stopper.hidden=!run.live;
    this.card.hidden=false;this.heading.textContent=run.name;this.badged(this.badge,run);
    this.now.textContent=run.live?`Now: ${run.doing}`:`${run.doing.charAt(0).toUpperCase()}${run.doing.slice(1)}, after ${span(run.seconds)}`;
    this.tests.textContent=run.tests_said||(run.live?'No test run yet.':'No test run recorded.');

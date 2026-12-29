@@ -15,10 +15,11 @@ from poolhouse.errors import Denied
 __all__ = ["from_person", "steer"]
 
 
-def from_person(name: str, text: str) -> str:
-    """Send the owner's ``text`` to running agent ``name``; for the app's signed-in page only. The tag its delivery is known by."""
+def from_person(name: str, text: str, *, owner: bool = True) -> str:
+    """Send a person's ``text`` to running agent ``name``; for the app's signed-in page only. ``owner=False`` is a person on a pool device this
+    one does not trust (`fleet.agent_devices`): it is delivered without the owner's label. The tag its delivery is known by."""
     board = str(agent_job_record.held(name, agent_job_record.RECORD)["board"])
-    return _send(name, text, person.session(agent_job_record.folder(name), board=board), owner=True)
+    return _send(name, text, person.session(agent_job_record.folder(name), board=board), owner=owner)
 
 
 def steer(name: str, text: str, sender: Session) -> str:
