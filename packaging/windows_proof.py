@@ -1,10 +1,11 @@
-"""Installs the Windows setup this build made and uses it, on a CI machine that is thrown away.
+"""Installs the Windows setup this build made and uses it, on a CI machine where Poolhouse has never been.
 
     python packaging/windows_proof.py dist/bundle
 
 A silent install, the `poolhouse` command, the app's own window (driven over its WebView2 debugging port) signed in to the daemon it
 started, first run and every screen, a pool founded, an install over the running copy that keeps the pool, and uninstall. It changes
-the machine it runs on (programs, the user's state folder), so it runs only where CI is set.
+the machine it runs on (programs, the user's state folder), so it runs only where CI is set and neither the state folder nor the
+installed app is there yet: it removes no state, whoever made it.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +31,7 @@ PORT = 8770
 DEBUG_PORT = 9333
 STARTS_S = 300.0
 STATE = Path.home() / ".poolhouse"
+EARLIER = "poolhouse-build"   # under RUNNER_TEMP, where the release build keeps the state of its steps before this one
 
 
 def step(what: str) -> None:
@@ -86,6 +87,13 @@ def install_over(setup: Path, folder: Path) -> Path:
 def healthy() -> bool:
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5) as answer:   # fixed loopback http
         return bool(json.loads(answer.read()).get("ok"))
+
+
+def never_been_here(*folders: Path) -> None:
+    """Refuses a machine that has Poolhouse, before anything on it is ended, installed or removed."""
+    found = [f"{folder} holding {sorted(one.name for one in folder.iterdir())[:20]}" for folder in folders if folder.exists()]
+    if found:
+        raise SystemExit(f"Poolhouse is already here, so nothing was done: {'; '.join(found)}")
 
 
 def install(setup: Path, folder: Path) -> Path:
@@ -174,14 +182,16 @@ def main() -> int:
     args = ap.parse_args()
     if sys.platform != "win32" or os.environ.get("CI") != "true":
         raise SystemExit("this installs programs: it runs only on a CI Windows machine")
-    os.environ.pop("PYTHONPATH", None)   # this script's own imports are done: the installed app gets a person's environment
+    for name in ("PYTHONPATH", "POOLHOUSE_HOME"):   # this script's imports are done: the installed app gets a person's environment
+        os.environ.pop(name, None)
     setup, = args.bundle.resolve().glob("*-setup.exe")
     folder = Path(os.environ["LOCALAPPDATA"]) / "Poolhouse"
     shots = args.bundle.resolve().parent
+    never_been_here(STATE, folder)
+    runner = os.environ.get("RUNNER_TEMP")
     try:
-        step("a clean machine: what the earlier steps started from the bundle and its state is ended, and the state removed")
-        end_what_runs_from(args.bundle.resolve(), STATE)
-        shutil.rmtree(STATE, ignore_errors=True)
+        step("what the earlier steps started from the bundle and their own state is ended")
+        end_what_runs_from(args.bundle.resolve(), *([Path(runner) / EARLIER] if runner else []))
         step(f"silent install of {setup.name}")
         app = install(setup, folder)
         step("the installed poolhouse command")
