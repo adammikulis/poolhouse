@@ -191,6 +191,20 @@ def target_triple() -> str:
     raise SystemExit("rustc could not say what it builds for; install Rust")
 
 
+def tauri_cli() -> Path:
+    """The pinned Tauri command line that bundles the window, the one the phone's build fetches (`app/android/android_tools.py`),
+    kept in the build's own folder and fetched the first time."""
+    sys.path[:0] = [str(ROOT / "src"), str(ROOT / "app" / "android")]
+    import android_tools
+
+    from poolhouse import provision
+
+    try:
+        return android_tools.provide_tauri_cli(ROOT / ".build-work" / "tauri-cli", provision.download_refusal)
+    except android_tools.Missing as missing:
+        raise SystemExit(str(missing)) from None
+
+
 def window(frozen: Path) -> list[Path]:
     """Build the window around the frozen daemon. Returns what landed in dist/bundle."""
     binaries = APP / "src-tauri" / "binaries"
@@ -200,11 +214,7 @@ def window(frozen: Path) -> list[Path]:
     shutil.copy2(frozen, beside)
     beside.chmod(beside.stat().st_mode | 0o111)
 
-    npm = shutil.which("npm")
-    if npm is None:
-        raise SystemExit("the window is built with node and npm; neither is installed")
-    run([npm, "ci", "--silent"], cwd=APP)
-    run([npm, "run", "--silent", "build"], cwd=APP)
+    run([str(tauri_cli()), "build"], cwd=APP)
 
     artifacts = _artifacts(APP / "target" / "release" / "bundle")
     if not artifacts:

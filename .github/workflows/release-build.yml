@@ -77,9 +77,6 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
       - name: what the window needs on Linux
         if: runner.os == 'Linux'
@@ -169,6 +166,24 @@ jobs:
           curl -sf -o /tmp/serving -H "$U" -H "Cookie: $C" $B/ui/serving
           grep -q '"can_serve": true' /tmp/serving \
             || { echo "the bundle cannot run a model: poolhouse.serve is missing"; exit 1; }
+
+      # The installer, on a runner that is thrown away: installed silently, used through its window and its `poolhouse`
+      # command, installed over and uninstalled (packaging/windows_proof.py).
+      - name: the Windows installer installs an app that works
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONPATH: src   # smoke.py's screens, as the step above walks them
+        run: |
+          python packaging/windows_proof.py dist/bundle
+          if ($LASTEXITCODE -ne 0) { throw "the installed app did not work" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-app-screens
+          path: dist/windows-*.png
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Python rather than zip(1): Windows runners have no zip in bash.
       # The name carries the tag, or the commit for a build off a branch, so two

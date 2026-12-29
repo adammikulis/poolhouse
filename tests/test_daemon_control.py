@@ -22,15 +22,9 @@ from poolhouse.fleet.daemon_control import (
 )
 from poolhouse.http import Options, Server, ServerError, request_json
 from poolhouse.lock import Busy, only_one
+from tests.kit.until_helpers import until
 
 SOURCE = Path(__file__).resolve().parent.parent / 'src'
-
-
-def until(predicate, seconds=10.0):
-    deadline = time.monotonic() + seconds
-    while not predicate() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    return predicate()
 
 
 @pytest.fixture
