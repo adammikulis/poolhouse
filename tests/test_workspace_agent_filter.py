@@ -12,7 +12,7 @@ Each test asserts a specific behaviour and uses real values only.
 import pytest
 
 from poolhouse.errors import Denied
-from poolhouse.workspace.agent_filter import narrow, mentions, resolve
+from poolhouse.workspace.agent_filter import mentions, narrow, resolve
 
 
 class AgentList:
@@ -241,7 +241,7 @@ def test_narrow_object_without_rows_attribute_returned_as_is():
     # Use a simple class that doesn't have rows
     class PlainObject:
         pass
-    
+
     obj = PlainObject()
     result = narrow(obj, "agent-one")
     assert result is obj
