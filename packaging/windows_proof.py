@@ -84,10 +84,10 @@ def install(setup: Path, folder: Path) -> Path:
 
 
 def debuggable(app: Path) -> dict[str, str]:
-    """The environment under which ``app``'s window listens for a debugger. WebView2 is told in the environment and in its per-program
-    setting, since a runner's elevated session is not given every override."""
+    """The environment under which ``app``'s window listens for a debugger. An elevated program, as every one on a runner is, takes its
+    webview's extra arguments from the machine's setting and not from its environment or the user's."""
     asked = f"--remote-debugging-port={DEBUG_PORT}"
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as key:
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as key:
         winreg.SetValueEx(key, app.name, 0, winreg.REG_SZ, asked)
     return {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": asked}
 
