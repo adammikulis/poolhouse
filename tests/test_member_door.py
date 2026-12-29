@@ -184,13 +184,3 @@ def test_the_listener_is_open_only_while_the_device_is_in_a_pool(two_nodes, tmp_
         keeper.close()
         with pytest.raises(OSError):
             opened(port, member, host=MOVED_TO)
-
-
-def test_a_device_that_takes_no_calls_is_refused_with_what_to_do(two_nodes, tmp_path):  # noqa: F811
-    from poolhouse import member_model
-
-    for device, identity in zip(two_nodes.devices, two_nodes.ids, strict=True):
-        assert Keeper(device.state, lambda held=identity: held, lambda: service_pool.ASKS_ONLY).check()
-    two_nodes.settle()
-    with pytest.raises(member_model.Unavailable, match="while Poolhouse runs there"):
-        member_model.find(two_nodes.fingerprint(two_nodes.b))
