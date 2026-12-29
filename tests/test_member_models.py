@@ -97,8 +97,14 @@ def serving(nodes, tmp_path, index, *, bound=True):
                 continue
             endpoint = f"https://127.0.0.1:{server.server_port if number == index else 9}"
             assert Keeper(device.state, lambda held=held: held, lambda endpoint=endpoint: endpoint).check() is True
-        if bound:   # else the test binds this device itself, and waits for the pool after that
+        if bound:
             nodes.settle()
+        else:   # the test binds this device itself: only the serving device's service is waited for here
+            def listed():
+                nodes.a.call("sync_now", token=nodes.a.token)
+                return any(row.fingerprint == identity.fingerprint for row in service_pool.Pool(nodes.a.state).services())
+
+            assert until(listed)
         [name] = [row.name for row in service_pool.Pool(nodes.a.state).services() if row.fingerprint == identity.fingerprint]
         other = 1 - index
         consumer = {"pool": service_pool.Pool(nodes.devices[other].state), "identity": nodes.ids[other]}
