@@ -21,8 +21,11 @@ from contextlib import suppress
 from pathlib import Path
 
 import psutil
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Error, Page, sync_playwright
 from smoke import every_screen, first_run, watch
+
+if sys.platform == "win32":
+    import winreg
 
 PORT = 8770
 DEBUG_PORT = 9333
@@ -80,14 +83,25 @@ def install(setup: Path, folder: Path) -> Path:
     return apps[0]
 
 
+def debuggable(app: Path) -> dict[str, str]:
+    """The environment under which ``app``'s window listens for a debugger. WebView2 is told in the environment and in its per-program
+    setting, since a runner's elevated session is not given every override."""
+    asked = f"--remote-debugging-port={DEBUG_PORT}"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as key:
+        winreg.SetValueEx(key, app.name, 0, winreg.REG_SZ, asked)
+    return {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": asked}
+
+
 def opened(app: Path, playwright) -> tuple[subprocess.Popen, Browser, Page]:
     """The installed app, started, with its window's page once it shows the daemon it started."""
-    env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG_PORT}"}
-    window = subprocess.Popen([str(app)], env=env)
+    window = subprocess.Popen([str(app)], env=debuggable(app))
     wait("daemon answering", healthy, window)
 
     def attach():
-        browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}")
+        try:
+            browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}")
+        except Error:   # the webview is still starting
+            return None
         for page in (p for context in browser.contexts for p in context.pages):
             if page.url.startswith(f"http://127.0.0.1:{PORT}/"):
                 return browser, page
@@ -118,6 +132,9 @@ def close(window: subprocess.Popen, browser: Browser) -> None:
 
 
 def logs() -> None:
+    for process in psutil.process_iter(["name", "cmdline"]):   # what the window's webview was started with
+        if process.info["name"] == "msedgewebview2.exe" and "--type=" not in " ".join(process.info["cmdline"] or []):
+            print("webview:", " ".join(process.info["cmdline"] or []), flush=True)
     for found in (path for name in ("traind.log", "node.log", "supervisor.log") for path in STATE.rglob(name)):
         print(f"\n---- {found}\n{found.read_text(encoding='utf-8', errors='replace')[-6000:]}", flush=True)
 
