@@ -64,6 +64,7 @@ def test_warm_hands_an_agent_job_the_trivial_task_and_nothing_else(monkeypatch):
     monkeypatch.setattr(agent_jobs, "start", lambda args: seen.append(args) or 0)
     assert agent_jobs.warm(argparse.Namespace(model="", edit=False)) == 0
     assert seen[0].task == agent_jobs.WARM_TASK and not hasattr(seen[0], "max_turns") and not seen[0].edit and not seen[0].project
+    assert not seen[0].in_place, "`warm --edit` in a checkout would hand the model the checkout itself"
 
 
 @pytest.fixture

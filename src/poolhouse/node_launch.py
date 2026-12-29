@@ -115,8 +115,14 @@ def provide(state: Path) -> None:
     chosen is gone or no longer matches its checksum (a cargo clean, a rebuild, a removed worktree): the node is built from this checkout
     (`SOURCE`) and chosen as the built-here node, which a runtime selected later replaces. A selected runtime's node is never built over; where
     a binary may not be built (installing at need is off, this install holds no source, Rust is not here and Poolhouse never installs it) the
-    refusal of `resolve` stands, with the reason, on one line. A bundle chooses the node it carries (`_keep_shipped`)."""
+    refusal of `resolve` stands, with the reason, on one line. A bundle chooses the node it carries (`_keep_shipped`) and keeps the
+    Tailscale library it carries, here while no node has one loaded."""
     _keep_shipped(state)
+    if carried := node_binary.shipped_library():
+        try:
+            node_binary.keep_library(carried, state)
+        except OSError as exc:  # the node runs without it; only the tailnet is missing
+            warn(f"poolhouse: the Tailscale library was not kept: {exc}")
     try:
         node_supervise.resolve(state)
         return
@@ -172,7 +178,7 @@ def _presence(extra: list[str] | None) -> list[str]:
 
 def _start_supervisor(state: Path, extra: list[str]) -> spawned.Child:
     parent = "" if state == health.default_state() else os.environ.get(node_supervise.PARENT_ENV, "")
-    argv = ["supervise", "--state", str(state), *(f"--arg={word}" for word in extra), *(["--parent-pid", parent] if parent.isdigit() else [])]
+    argv = node_supervise.supervisor_words(state, extra, int(parent) if parent.isdigit() else 0)
     return spawned.child_of(jobs.detach("poolhouse.node_launch", argv, log=state / "supervisor.log"))
 
 
@@ -464,10 +470,12 @@ GROUP.add("ensure", _command(lambda state, args: ensure_node(state, extra=args.a
 GROUP.add("status", _command(lambda state, args: status(state)), help="the node's health", options=STATE)
 GROUP.add("stop", _command(lambda state, args: {"stopped": stop_node(state)}), help="stop the node and its supervisor", options=STATE)
 GROUP.add("swap", _command(lambda state, args: swap(state)), help="move the node onto the selected runtime's binary", options=STATE)
-GROUP.add("supervise", lambda args: node_supervise.supervise(Path(args.state) if args.state else health.default_state(), args.arg, args.parent_pid),
+GROUP.add("supervise", lambda args: node_supervise.supervise(Path(args.state) if args.state else health.default_state(), args.arg,
+                                                            args.parent_pid, args.succeed),
           help="keep the node running (what `ensure` starts)",
           options=[*STATE, flag("--arg", action="append", default=[], help="an argument for `poolhouse-node run`"),
-                   flag("--parent-pid", type=int, default=0, help="stop when this process has exited")])
+                   flag("--parent-pid", type=int, default=0, help="stop when this process has exited"),
+                   flag("--succeed", default="", help="the token of the older supervisor this one takes over from (it passes it)")])
 
 main = GROUP.run
 

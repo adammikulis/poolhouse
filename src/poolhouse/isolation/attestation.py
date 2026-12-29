@@ -2,8 +2,8 @@
 
 The check is the operating system's own report about the process, never anything the process says (docs/design-isolated-launcher.md,
 10.3). macOS asks the kernel whether a sandbox applies to the pid (VERIFIED for a `sandbox-exec` child). Linux compares the namespaces of
-the pid with the launcher's and reads its capability and privilege facts (PREDICTED: no Linux device ran it). Windows asks for an
-AppContainer token and a job, and is not built (the backend refuses to start anything).
+the pid with the launcher's and reads its capability and privilege facts (PREDICTED: no Linux device ran it). Windows reads the restricting
+SIDs of the tokens below the pid, which is the box's own program: a process of the box holds the launch's SID (VERIFIED).
 """
 
 from __future__ import annotations
@@ -13,6 +13,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
+from poolhouse.sandbox import windows
 from poolhouse.sandbox.confinement import seatbelt_state
 
 __all__ = ["Attestation", "attest"]
@@ -69,8 +72,22 @@ def _namespaces(pid: int) -> Attestation:
     return Attestation(pid, True, "own namespaces, no capability, no new privileges")
 
 
-def attest(pid: int) -> Attestation:
-    """The operating system's report on the live process ``pid``. Where the check cannot be made the process is not attested."""
+def _restricted(pid: int, box: str) -> Attestation:
+    """``pid`` is the program that started the box: it is attested when a process below it holds the box's SID."""
+    try:
+        below = psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        return Attestation(pid, False, "no such process")
+    if box and any(windows.holds(each.pid, box) for each in below):
+        return Attestation(pid, True, "a process of the box holds the launch's own restricting identity")
+    return Attestation(pid, False, "no process below holds the launch's restricting identity")
+
+
+def attest(pid: int, box: str = "") -> Attestation:
+    """The operating system's report on the live process ``pid``; ``box`` is the SID of a Windows launch's box. Where the check cannot be made
+    the process is not attested."""
+    if sys.platform == "win32":
+        return _restricted(pid, box)
     if sys.platform == "darwin":
         return _seatbelt(pid)
     if sys.platform.startswith("linux"):

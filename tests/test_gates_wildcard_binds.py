@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 from gates import wildcard_binds
 
+from tests.kit.found_helpers import found
+
 REPO = Path(__file__).resolve().parent.parent
-
-
-def _found(tmp_path: Path, source: str, name: str = "one.py") -> list[str]:
-    where = tmp_path / "src" / "poolhouse" / name
-    where.parent.mkdir(parents=True, exist_ok=True)
-    where.write_text(source, encoding="utf-8")
-    return [f.detail for f in wildcard_binds.find(tmp_path)]
 
 
 @pytest.mark.parametrize("line", [
@@ -33,7 +29,7 @@ def _found(tmp_path: Path, source: str, name: str = "one.py") -> list[str]:
     "ap.add_argument('--host', default='0.0.0.0')",
 ])
 def test_a_listener_beyond_loopback_is_found(tmp_path, line: str) -> None:
-    assert _found(tmp_path, line + "\n")
+    assert found(tmp_path, line + "\n", wildcard_binds.find)
 
 
 @pytest.mark.parametrize("line", [
@@ -50,7 +46,7 @@ def test_a_listener_beyond_loopback_is_found(tmp_path, line: str) -> None:
     "ap.add_argument('--host', default='127.0.0.1')",
 ])
 def test_loopback_and_plain_data_are_left_alone(tmp_path, line: str) -> None:
-    assert not _found(tmp_path, line + "\n")
+    assert not found(tmp_path, line + "\n", wildcard_binds.find)
 
 
 def test_the_code_that_is_the_lan_may_name_the_wildcard(tmp_path) -> None:
@@ -101,3 +97,11 @@ def test_every_lan_entry_is_still_needed() -> None:
 
 def test_development_and_test_code_binds_loopback_only() -> None:
     assert [(f.path, f.line, f.detail) for f in wildcard_binds.find(REPO)] == []
+
+
+def test_the_nodes_lan_addresses_are_not_offered_to_files_the_gate_does_not_allow() -> None:
+    """Exported, they would let any file under `app/` open a wildcard listener while spelling no address for the gate to see."""
+    source = (REPO / "app/poolhouse-node/src/beacon.rs").read_text(encoding="utf-8")
+    declared = re.findall(r"^(pub\S*) +(?:const|fn) +(LAN_LISTEN|LAN_BEACON_PORT|lan_beacon_bind)\b", source, re.M)
+    assert declared == [("pub(crate)", "LAN_LISTEN"), ("pub(crate)", "LAN_BEACON_PORT"), ("pub(crate)", "lan_beacon_bind")]
+

@@ -130,7 +130,7 @@ def promote_new(source: Path | str | bytes, target: Path | str | bytes, *,
             operation = libc.renamex_np
             operation.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
             args = (source_name, target_name, 0x00000004)  # RENAME_EXCL
-    elif sys.platform == 'linux' and hasattr(libc, 'renameat2'):
+    elif sys.platform in ('linux', 'android') and hasattr(libc, 'renameat2'):
         operation = libc.renameat2
         operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
         args = (source_fd if relative else -100, source_name,
@@ -153,7 +153,7 @@ def swap(one: Path | str | bytes, other: Path | str | bytes, *, directory_fd: in
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin" and hasattr(libc, "renameatx_np"):
         operation, flag = libc.renameatx_np, 0x00000002  # RENAME_SWAP
-    elif sys.platform == "linux" and hasattr(libc, "renameat2"):
+    elif sys.platform in ("linux", "android") and hasattr(libc, "renameat2"):
         operation, flag = libc.renameat2, 2  # RENAME_EXCHANGE
     else:
         raise OSError(errno.ENOTSUP, "An atomic exchange of two names is unavailable")

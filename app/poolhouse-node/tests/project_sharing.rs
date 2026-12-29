@@ -52,7 +52,7 @@ fn offers(dev: &Dev) -> Value {
 }
 
 #[test]
-fn an_invited_member_gets_the_device_board_and_a_project_board_only_once_both_share_it() {
+fn an_invited_member_gets_the_device_board_and_a_board_only_once_both_share_it() {
     let (a, b, _) = pool_of_three();
     let (lead, lead_b) = (a.session("tool", "lead").1, b.session("tool", "lead-b").1);
     let (of_pool, of_pool_b) = (a.session("pool", "host").1, b.session("pool", "host-b").1);

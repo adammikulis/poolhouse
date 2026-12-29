@@ -1,9 +1,10 @@
-// On the linked computer's pages only: their fetch() to their own origin goes through the phone's signed, pinned connection
-// (the plugin's `request`), streamed back as it arrives. Any other address is fetched as the webview would.
+// A page's fetch() that the webview cannot make itself, sent through the app and streamed back as it arrives: what the phone's own
+// page asks under /ui/, answered by the daemon on this phone (the app's `node_fetch`). Any other address is fetched as the webview
+// would.
 (function () {
-  if (location.hostname !== "computer.localhost" || window.__poolhousePhoneFetch) return;
+  if (location.hostname !== "tauri.localhost" || window.__poolhousePhoneFetch) return;
   window.__poolhousePhoneFetch = true;
-  window.poolhousePhone = { home: () => location.assign("http://tauri.localhost/") };
+  const [ASK, CANCEL, LOST] = ["node_fetch", "node_cancel", "Poolhouse on this phone did not answer."];
   const own = window.fetch.bind(window);
   const encode = (bytes) => {
     let text = "";
@@ -15,9 +16,9 @@
   window.fetch = async function (input, init) {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    if (url.origin !== location.origin) return own(input, init);
+    if (url.origin !== location.origin || !url.pathname.startsWith("/ui/")) return own(input, init);
     const tauri = window.__TAURI__.core, id = `f${++next}`;
-    const cancel = () => tauri.invoke("plugin:poolhouse-phone|cancel", { id }).catch(() => {});
+    const cancel = () => tauri.invoke(CANCEL, { id }).catch(() => {});
     const body = request.method === "GET" || request.method === "HEAD" ? "" : encode(new Uint8Array(await request.arrayBuffer()));
     const headers = {};
     request.headers.forEach((value, name) => { headers[name] = value; });
@@ -36,9 +37,9 @@
     signal?.addEventListener("abort", () => { cancel(); try { sink.error(signal.reason); } catch { /* closed */ } }, { once: true });
     let head;
     try {
-      head = await tauri.invoke("plugin:poolhouse-phone|request", { id, method: request.method, path: url.pathname + url.search, headers, body, channel });
+      head = await tauri.invoke(ASK, { id, method: request.method, path: url.pathname + url.search, headers, body, channel });
     } catch (error) {
-      throw new TypeError(String(error?.message || error || "The computer could not be reached."));
+      throw new TypeError(String(error?.message || error || LOST));
     }
     const empty = request.method === "HEAD" || [101, 204, 205, 304].includes(head.status);
     return new Response(empty ? null : stream, { status: head.status, headers: head.headers });

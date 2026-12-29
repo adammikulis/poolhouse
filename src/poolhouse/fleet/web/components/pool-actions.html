@@ -93,9 +93,38 @@
   }
 
   /** What a person does to the pool this device's node is in: found it, add a device to it, join another device's pool. */
+  /** The founder's one-time Tailscale setup: the steps in the Tailscale console, and the client it makes. `pool` says how it stands. */
+  function awayPanel(pool, act) {
+    const note = el("div", { role: "status", "aria-live": "polite" });
+    const id = el("input", { id: "pool-tailscale-id", type: "text", autocomplete: "off", spellcheck: "false" });
+    const secret = el("input", { id: "pool-tailscale-secret", type: "password", autocomplete: "off" });
+    const save = el("button", { class: "small" }, "Connect");
+    save.disabled = true;
+    id.oninput = secret.oninput = () => { save.disabled = !id.value.trim() || !secret.value.trim(); };
+    save.onclick = () => act(save, note, "Connecting… the first time takes a few minutes.", "/ui/pool/tailscale",
+      { method: "POST", body: JSON.stringify({ client_id: id.value.trim(), secret: secret.value.trim() }) },
+      (got) => { secret.value = ""; return el("div", { class: "ok" }, `Connected. This device is at ${got.address}. Devices added from now on connect by themselves.`); }, false);
+    const link = (path, text) => el("a", { href: `https://login.tailscale.com/admin/${path}`, target: "_blank", rel: "noopener" }, text);
+    return el("div", { class: "group", id: "pool-away-form", hidden: true },
+      el("h3", {}, "Reach devices away from home"),
+      el("div", { class: "hint" }, "Do this once, on the device that founded the pool. Devices you add with a code afterwards reach each other from other networks, with nothing to install or sign in to."),
+      pool.tailnet ? el("div", { class: "ok" }, `Connected: this device is at ${pool.tailnet}.`) : null,
+      pool.tailnet_error ? el("div", { class: "err" }, pool.tailnet_error) : null,
+      el("ol", {},
+        el("li", {}, "Sign in to Tailscale (a free account) at ", link("machines", "the admin console"), "."),
+        el("li", {}, "Open ", link("acls/file", "Access controls"), ". Add the tag, and replace the rule whose source is \"*\" (it lets every device reach every device) with the two below. Your own devices keep full access; the pool's devices reach only each other, on the pool's port. If your policy uses \"acls\", change that rule's source the same way. Then save:",
+          el("pre", {}, '"tagOwners": {"tag:poolhouse": ["autogroup:admin"]},\n"grants": [\n  {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},\n  {"src": ["tag:poolhouse"], "dst": ["tag:poolhouse"], "ip": ["tcp:7447"]}\n]')),
+        el("li", {}, "If an SSH rule or a server of yours tagged otherwise uses \"*\", give it the source it needs: no key is made while a pool device could reach more."),
+        el("li", {}, "Open ", link("settings/oauth", "Trust credentials"), " (OAuth clients), create an OAuth client that writes auth keys and devices and reads the policy file, with the tag ",
+          el("code", {}, "tag:poolhouse"), "."),
+        el("li", {}, "Copy the client ID and client secret here. The secret is kept under this device's keystore.")),
+      el("label", { for: "pool-tailscale-id" }, "client ID"), id,
+      el("label", { for: "pool-tailscale-secret" }, "client secret"), secret, save, note);
+  }
+
   class PoolActions extends HTMLElement {
     /** ``choices``: one button per action, each opening its panel (the Pool tab); without, every panel shows at once (the first-run wizard). */
-    setup({ onComplete, founded = false, before = async () => {}, choices: offer = true }) {
+    setup({ onComplete, founded = false, founder = false, pool = {}, before = async () => {}, choices: offer = true }) {
       /** ``changes``: whether the action changes which pool this device is in, so the screen around the form is drawn again. */
       const act = async (button, note, working, path, options, success, changes = true) => {
         button.disabled = true;
@@ -180,7 +209,8 @@
           el("label", { for: "pool-join-code-in" }, "Code"), code,
           el("details", { id: "pool-join-open" }, el("summary", {}, "Join an open pool without a code"),
             el("label", { for: "pool-join-fingerprint-in" }, "Fingerprint (instead of a code, on the same network)"), fingerprint),
-          join, joinNote)];
+          join, joinNote),
+        ...(founder && offer ? [awayPanel(pool, act)] : [])];
       /** One button per thing a person does here; each opens its panel and closes the others. */
       const choice = (label, id, opened = () => {}) => {
         const button = el("button", { type: "button", class: "ghost", "aria-controls": id, "aria-expanded": "false" }, label);
@@ -196,6 +226,7 @@
       const choices = [choice("Join another pool", "pool-join-form"),
         choice("Add a device", "pool-add-form", (button) => act(button, addNote, "Making a code…", "/ui/pool/add-device",
           { method: "POST", body: JSON.stringify({}) }, invitation, false)),
+        ...(founder ? [choice("Reach devices away from home", "pool-away-form")] : []),
         ...(founded ? [] : [choice("Found a new pool", "pool-found-form")])];
       if (!offer) {
         // the wizard: no code is made until asked, so Add a device keeps a button of its own

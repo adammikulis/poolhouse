@@ -5,11 +5,11 @@ prompt = """
 Problem. These test files each define their own `_sleeper` at top level: tests/test_serve_ports_reclaim.py, tests/test_serve_lease_gate.py, tests/test_serve_measuring_guard.py.
 
 Do. Read every definition. Move the ones that do the same job into one new module, tests/kit/sleeper_helpers.py (one definition, taking an argument where copies differ
-only by a value), import it in those files and delete the copies, with any import that is then unused. A fixture stays a fixture: import it by name. Leave a
+only by a value), import it in those files and delete the copies, with any import that is then unused. Move only plain functions and constants: leave every pytest fixture where it is, since your lead registers shared ones. Leave a
 definition that does something different where it is and say which in your report. If no two do the same job, ask your lead.
 
 Rules. The file count of lines must go down. Change no assertion, delete no test, skip nothing, and change no file outside tests/. No re-export, alias or wrapper left behind.
-Every test that passed before passes after.
+Every test that passed before passes after. Before you commit, run `python -m ruff check --fix --select F401,I001` on the files you changed.
 
 After you. Your lead reads your branch and lands it; you push nothing. Landing deletes this job file; add that deletion to your commit.
 """

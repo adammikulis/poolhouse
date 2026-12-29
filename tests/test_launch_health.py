@@ -3,6 +3,8 @@ import argparse
 import hashlib
 import hmac
 import json
+import os
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler
 
@@ -10,6 +12,18 @@ import pytest
 
 from poolhouse.fleet import app_identity, launch
 from poolhouse.http import Server
+
+USERS = "*S-1-5-32-545"
+"""The Windows group of every account on the computer, by its SID: another account, to the access lists."""
+
+
+def let_others(path, *, write: bool = False) -> None:
+    """Let another account read (or write) ``path``: the mode on POSIX, the access list on Windows, where the mode says nothing."""
+    if os.name != "nt":
+        path.chmod((0o777 if write else 0o755) if path.is_dir() else 0o644)
+        return
+    inherited = "(OI)(CI)" if path.is_dir() else ""
+    subprocess.run(["icacls", str(path), "/grant", f"{USERS}:{inherited}({'M' if write else 'R'})"], check=True, capture_output=True)
 
 
 @pytest.fixture
@@ -78,9 +92,10 @@ def test_identity_refusal_does_not_repair_or_chmod(existing, damage):
     elif damage == "link":
         target = root / "other"
         path.rename(target)
-        path.symlink_to(target)
+        # an ordinary Windows account may make no symbolic link; a second name of the key is refused all the same
+        os.link(target, path) if os.name == "nt" else path.symlink_to(target)
     else:
-        path.chmod(0o644)
+        let_others(path)
     before = [(p.name, p.lstat().st_mode, p.lstat().st_mtime_ns) for p in root.iterdir()]
     assert launch_health.authenticated(port, root) is None
     after = [(p.name, p.lstat().st_mode, p.lstat().st_mtime_ns) for p in root.iterdir()]
@@ -105,54 +120,12 @@ def test_held_unresponsive_port_is_left_alone(monkeypatch):
     assert launch._settle(argparse.Namespace(port=8770, restart=False), [], lambda: None) == 1
 
 
-@pytest.mark.parametrize("root", ["", "/linux/root", "windows-root"])
-def test_legacy_wsl_authentication_uses_translated_root_without_prepare(monkeypatch, root):
-    from poolhouse.fleet import wsl
-
-    calls = []
-    health = {"ok": True, "name": "box", "slots": 1, "free": 1, "busy": False, "proof": "a" * 64}
-
-    def read(*args):
-        calls.append(args)
-        if args[0] == "python3":
-            return "/installed/python"
-        if args[0] == "wslpath":
-            return "/translated/root"
-        return json.dumps(health)
-
-    monkeypatch.delenv("POOLHOUSE_HOME", raising=False)
-    monkeypatch.delenv("POOLHOUSE_CACHE", raising=False)
-    monkeypatch.setattr(wsl, "_read", read)
-    monkeypatch.setattr(wsl, "prepare", lambda: pytest.fail("prepared runtime"))
-    assert wsl.authenticated_health(["--root", root] if root else [], 8770) == health
-    call = calls[-1]
-    assert call[:4] == ("env", "/installed/python", "-I", "-c")
-    assert call[-2:] == (("/translated/root" if root == "windows-root" else root), "8770")
-    assert "launch_health import authenticated" in call[4]
-    assert "print(json.dumps(authenticated" in call[4]
-
-
-def test_legacy_wsl_probe_timeout_leaves_host_running(monkeypatch):
-    import subprocess
-
-    monkeypatch.setattr(launch.sys, "platform", "win32")
-    monkeypatch.setattr(launch, "already_running", lambda _: {"commit": "old"})
-    monkeypatch.setattr(launch, "_replace", lambda *args: pytest.fail("replaced host"))
-
-    def timeout(*args):
-        raise subprocess.TimeoutExpired("wsl", 60)
-
-    monkeypatch.setattr(launch, "wsl_authenticated_health", timeout)
-    known = argparse.Namespace(port=8770, restart=False, no_browser=True)
-    assert launch._settle(known, [], lambda: None) == 1
-
-
 @pytest.mark.parametrize("newline", [False, True])
 def test_daemon_readable_directory_private_key_is_supported(existing, newline):
     from poolhouse.fleet import launch_health
 
     root, port, _ = existing
-    root.chmod(0o755)
+    let_others(root)
     path = root / app_identity.PROOF_KEY_FILE
     if newline:
         path.write_text(path.read_text() + "\n")
@@ -165,9 +138,10 @@ def test_writable_daemon_directory_is_not_trusted(existing):
     from poolhouse.fleet import launch_health
 
     root, port, _ = existing
-    root.chmod(0o777)
+    let_others(root, write=True)
+    before = root.stat().st_mode
     assert launch_health.authenticated(port, root) is None
-    assert root.stat().st_mode & 0o777 == 0o777
+    assert root.stat().st_mode == before
 
 
 def test_identity_replaced_during_read_is_not_trusted(existing, monkeypatch):

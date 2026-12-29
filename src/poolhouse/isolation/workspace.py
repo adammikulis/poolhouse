@@ -14,12 +14,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from poolhouse import activity, coding_apply, files, private_path, secretpaths
+from poolhouse import activity, coding_apply, files, folders, private_path, secretpaths
 from poolhouse.activity import source_snapshot
 from poolhouse.activity.source_snapshot import Capture, CaptureEntry
 from poolhouse.coding_workspace import Stage, Workspace, between
@@ -213,7 +212,7 @@ class Session:
             record.unlink(missing_ok=True)
             return None
         if not private_path.problem(namespace):
-            shutil.rmtree(namespace, ignore_errors=True)
+            folders.remove_tree(namespace)
         record.unlink(missing_ok=True)
         return stage, replace(workspace.initial, entries=entries), list(saved.get("reported", []))
 
@@ -282,7 +281,7 @@ class Session:
         refused = [*decision.refused, *(Refusal(each.path, "path") for each in done if each.state == "refused"),
                    *(Refusal(each.path, "restore") for each in done if each.state == "unkept")]
         conflicts = [each.path for each in done if each.state == "conflict"]
-        restored = [(Refusal(each.path, "restored", os.stat(each.restored, dir_fd=self.restores.descriptor).st_size), each.restored) for each in done if each.restored]
+        restored = [(Refusal(each.path, "restored", (self.restores.directory / each.restored).stat().st_size), each.restored) for each in done if each.restored]
         settled = {os.fsencode(each.path) for each in done if each.state in ("applied", "unchanged")}
         by_path = {each.path: each for each in changes}
         self.decided.update({os.fsencode(each.path): (by_path[os.fsencode(each.path)].after, by_path[os.fsencode(each.path)].after_mode)
@@ -393,7 +392,7 @@ class Session:
                                                       "reported": sorted(self.reports.seen)}, KEPT_VERSION))
             record.chmod(0o600)
         else:
-            shutil.rmtree(namespace, ignore_errors=True)
+            folders.remove_tree(namespace)
         for each in (self.kept.directory, self.restores.directory):
             with contextlib.suppress(OSError):
                 each.rmdir()

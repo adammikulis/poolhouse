@@ -121,7 +121,7 @@ pub fn founding_name(act: &Value) -> Result<(String, String)> {
 /// What the operating system's prompt says to found the pool of ``c``, written from its name, its policy, its first key and whether its first
 /// computer may admit devices, and nothing a session said: the yes adds a key, and what the key allows.
 pub fn founding_prompt(c: &Charter) -> String {
-    let keys: Vec<String> = c.admins.iter().filter(|k| k.role == Role::Admin).map(|k| crate::phone::words(&k.fingerprint())).collect();
+    let keys: Vec<String> = c.admins.iter().filter(|k| k.role == Role::Admin).map(|k| crate::cert::words(&k.fingerprint())).collect();
     let (label, key) = (if keys.len() == 1 { "Key" } else { "Keys" }, keys.join(", "));
     let (open, anyone) = if c.policy == Policy::Open { ("OPEN ", " Anyone on this network can join it.") } else { ("", "") };
     let allows = if c.first.admission_signer {
@@ -136,9 +136,9 @@ pub fn founding_prompt(c: &Charter) -> String {
 /// device's own name is the device's to choose and cannot be shown whole) and the pool's name.
 pub(crate) fn act_prompt(act: &Act, g: &GovPool) -> String {
     let pool = &g.state().chain.latest().charter.name;
-    let device = |fingerprint: &str| crate::phone::words(fingerprint);
+    let device = |fingerprint: &str| crate::cert::words(fingerprint);
     // the key a governance yes adds or removes, by the words of its fingerprint: the yes is for that key
-    let key = |public: &Value| crate::phone::words(&fingerprint_of(public.as_str().unwrap_or("")));
+    let key = |public: &Value| crate::cert::words(&fingerprint_of(public.as_str().unwrap_or("")));
     match (act.kind.as_str(), act.body["fingerprint"].as_str()) {
         ("admin_add", _) => format!("Poolhouse - your yes adds the key {} as an admin of the pool {pool}, which then approves its changes.", key(&act.body["entry"]["key"])),
         ("recovery_replace", _) => format!("Poolhouse - your yes makes the key {} the recovery key of the pool {pool}.", key(&act.body["entry"]["key"])),

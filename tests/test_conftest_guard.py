@@ -261,3 +261,10 @@ def test_every_command_a_test_starts_by_name_runs_this_checkout_and_not_the_inst
     for name in tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]:
         found = shutil.which(name)
         assert found and str(root / "src") in Path(found).read_text(encoding="utf-8", errors="replace"), f"{name} is {found}"
+
+
+def test_a_built_engine_is_not_walked_and_what_strata_keeps_beside_it_still_is(tmp_path):
+    for rel in ("strata/engine/abc/source.c", "strata/digests.json"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x")
+    assert sorted(file_mtimes(tmp_path)) == ["strata/digests.json"]

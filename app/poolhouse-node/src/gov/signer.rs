@@ -1,7 +1,7 @@
 //! Who signs for a person.
 //!
-//! The node never holds a person's key. An act that needs a person's signature is put to a `Signer`: the phone approval of
-//! `docs/phone-approval.md` when it exists, and the typed-yes person key path outside the node, which signs an act and hands it
+//! The node never holds a person's key. An act that needs a person's signature is put to a `Signer`:
+//! a phone approval, and the typed-yes person key path outside the node, which signs an act and hands it
 //! back through `pool_submit`. A rig or a test holds a key in memory (`RigSigner`); nothing in the local API or the command line
 //! can make one.
 

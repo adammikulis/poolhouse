@@ -6,9 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import isolation, pi
+from poolhouse import coding, coding_policy, isolation, pi
+from poolhouse.isolation.refusals import sentence
 from poolhouse.workspace import job_coding, localagent
-from tests.isolation_kit import without_a_sandbox
+from tests.isolation_kit import open_box, without_a_sandbox
 from tests.sandbox_kit import AbsentBackend
 
 
@@ -112,6 +113,30 @@ def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tm
     assert any('built-in sandbox tool is missing' in str(event.get('status', '')) for event in turn.events), 'the sentence is told at once'
     assert store.get(conversation.id).settings == saved.settings
     assert list(project.iterdir()) == []
+
+
+def test_a_job_worker_starts_no_agent_in_a_box_that_holds_neither_reads_nor_the_network(tmp_path, monkeypatch):
+    from poolhouse.fleet.conversations import Conversations
+    from poolhouse.workspace import coding_turns
+
+    project = tmp_path / 'project'
+    job_coding.git.run(['init', str(project)])
+    store = Conversations(tmp_path / 'chats')
+    conversation = store.start(model='qwen', settings={'harness': 'pi'})
+    open_box(monkeypatch)
+    monkeypatch.setattr(coding_turns.person, 'session', lambda project: SimpleNamespace(name='bound-worker'))
+    monkeypatch.setattr(pi.harnessing, 'decided', lambda args, asked: isolation.Launch((), (), False, False))
+    monkeypatch.setattr(pi.harnessing, 'binary_for', lambda _name: '/usr/bin/true')
+    served = []
+    monkeypatch.setattr(pi.harnessing, 'serve_and_run', lambda *args: served.append(args) or 0)
+    agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi')
+    turn = job_coding.Turn(conversation.id)
+    job_coding.TaskManager(store, owning_session(), None, agent)._run(turn, conversation, 'Implement a queue', str(project))
+    assert not served and turn.state == 'failed', turn.events
+    assert any(sentence('open_box_nobody') in str(event.get('status', '')) for event in turn.events), turn.events
+    # the person's own launch of the same box goes on to the model
+    assert coding.launch_coding_agent('qwen', coding_policy.Policy('guarded'), project, harness='pi', sandbox=True, say=lambda _: None) == 0
+    assert len(served) == 1
 
 
 def test_unlimited_native_tool_counter_preserves_parser_bounds(tmp_path):

@@ -57,7 +57,7 @@ from .models import Downloads, Models
 from .pausing import ADOPT_S, adopt_pause, member_pause
 from .projects import ProjectRegistry, lan_host, local_candidates
 from .runtime_paths import configure as configure_runtime_paths, default_root
-from .service_pool import default as default_pool
+from .service_pool import ASKS_ONLY, default as default_pool
 from .serving import Hosting, Serving
 from .settings import Settings
 from .studio_service import initialize as initialize_studio
@@ -107,6 +107,8 @@ class DaemonOptions:
     fetch_slots: int = 2
     web: bool = True
     setup_from_lan: bool = False
+    signed_only: bool = False
+    """A phone's daemon (`UI.signed_only`): every app on the phone reaches its port."""
     initial_setup: bool = False
     busy_hours: Iterable[str] = ()
     free_hours: Iterable[str] = ()
@@ -124,6 +126,9 @@ class DaemonOptions:
     compute_service: Callable[..., Any] | None = None
     """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
     daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
+    asks_only: bool = False
+    """A phone's daemon: it listens on this device alone, and `compute_service` binds its certificate at `service_pool.ASKS_ONLY`, without
+    which no other device answers what it asks."""
     member_box: Any = None
     """`poolhouse.isolation.member_box`, handed in by the command: the box another device's job runs in here. None runs no other device's
     job."""
@@ -146,6 +151,7 @@ class DaemonRuntime:
         self.fetch_slots = options.fetch_slots
         self.web = options.web
         self.setup_from_lan = options.setup_from_lan
+        self.signed_only = options.signed_only
         self.initial_setup = options.initial_setup
         self.busy_hours = options.busy_hours
         self.free_hours = options.free_hours
@@ -154,6 +160,7 @@ class DaemonRuntime:
         self.pool_actions = options.pool_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
+        self.asks_only = options.asks_only
         self.member_box = options.member_box
         self.keepers = options.keepers
 
@@ -231,6 +238,7 @@ class DaemonRuntime:
                 setup_token=self.setup_token,
                 pool=self.members,
             )
+            self.interface.signed_only = self.signed_only
             self.interface.launch = LaunchSecret(self.root, self.port)
         self.base_report = self.device_report or partial(default_report, environment=self.environment)
         self.labels = sorted({s.strip() for s in self.labels if s and s.strip()})
@@ -357,8 +365,9 @@ class DaemonRuntime:
         runtime_repair.resume_stored(self.interface, self.root)
         threading.Thread(target=self.hosting.take_back, name="take-back", daemon=True).start()
         keeper = None
-        if self.compute_service is not None and self.listening != LOOPBACK:
-            keeper = self.compute_service(self.members.state, self.identity, self.service_endpoint)
+        if self.compute_service is not None and (self.asks_only or self.listening != LOOPBACK):
+            endpoint = (lambda: ASKS_ONLY) if self.asks_only else self.service_endpoint
+            keeper = self.compute_service(self.members.state, self.identity, endpoint)
             keeper.start()
         threading.Thread(target=self.probe_device, name="device-probe", daemon=True).start()
         try:

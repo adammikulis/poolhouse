@@ -59,11 +59,13 @@ def _runnable(module):
     return code is not None and "__main__" in code.co_consts
 
 
-def main(argv=None, *, start_node=None):
+def main(argv=None, *, daemon_main=None):
     """Dispatch owned module/script arguments or launch the device interface."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--check-agent-runtime"]:
         return agent_dependency.report()
+    if args[:1] == ["--cli"]:   # the `poolhouse` command of an installed app (app/src-tauri/windows/poolhouse.cmd); bare, the app's own start
+        args = ["-m", "poolhouse.cli", *args[1:]] if args[1:] else []
     if args[:1] == ["-m"]:
         module = _module(args[1]) if len(args) > 1 else ""
         rest = args[2:]
@@ -73,7 +75,9 @@ def main(argv=None, *, start_node=None):
         sys.stderr.write("Unsupported frozen Python invocation\n")
         return 2
     else:
-        return launch.main(args) if start_node is None else launch.main(args, start_node=start_node)
+        module, rest = "poolhouse.fleet.launch", args
+    if module == "poolhouse.fleet.launch":   # the app's own start and the login task's, both with the daemon command
+        return launch.main(rest) if daemon_main is None else launch.main(rest, daemon_main=daemon_main)
     if not _owned(module):
         sys.stderr.write("Unsupported frozen module or script\n")
         return 2

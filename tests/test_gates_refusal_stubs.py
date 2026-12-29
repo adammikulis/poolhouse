@@ -2,17 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from gates import refusal_stubs
 
-
-def _found(tmp_path: Path, source: str) -> list[str]:
-    where = tmp_path / "src" / "poolhouse" / "one.py"
-    where.parent.mkdir(parents=True, exist_ok=True)
-    where.write_text(source, encoding="utf-8")
-    return [f.detail for f in refusal_stubs.find(tmp_path)]
+from tests.kit.found_helpers import found
 
 
 @pytest.mark.parametrize("source", [
@@ -22,7 +15,7 @@ def _found(tmp_path: Path, source: str) -> list[str]:
     'class Launcher:\n    def start(self):\n        raise ValueError("off")\n',
 ])
 def test_a_function_that_only_refuses_with_a_fixed_message_is_found(tmp_path, source: str) -> None:
-    assert _found(tmp_path, source)
+    assert found(tmp_path, source, refusal_stubs.find)
 
 
 @pytest.mark.parametrize("source", [
@@ -37,4 +30,4 @@ def test_a_function_that_only_refuses_with_a_fixed_message_is_found(tmp_path, so
     'class Secret:\n    def __reduce__(self):\n        raise TypeError("do not pickle")\n',
 ])
 def test_a_helper_a_condition_an_abstract_method_or_a_type_guard_is_not_found(tmp_path, source: str) -> None:
-    assert not _found(tmp_path, source)
+    assert not found(tmp_path, source, refusal_stubs.find)

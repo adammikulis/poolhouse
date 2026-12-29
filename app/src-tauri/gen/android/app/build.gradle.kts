@@ -58,6 +58,13 @@ android {
             )
         }
     }
+    // The Python the phone's daemon runs and its interpreter (app/android/python_bundle.py, which app/android/build.py runs first).
+    // The interpreter is a program, which Android runs only from the folder it unpacks the package's libraries into.
+    sourceSets.getByName("main") {
+        assets.srcDir("src/python/assets")
+        jniLibs.srcDir("src/python/jniLibs")
+    }
+    packaging { jniLibs.useLegacyPackaging = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

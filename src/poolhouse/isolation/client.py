@@ -6,13 +6,15 @@ and as the stdio MCP server of every harness.
     python -I -m poolhouse.isolation.client --socket PATH --pid PID grant [KIND [SUBJECT]] | test COMMAND [WORD...] | mcp
 
 Standard library only, so it runs as a file too (``python -I client.py ...``) under a profile that reads nothing of the library. The socket
-path and the launcher's process id are written into the command by the launcher; no token exists. The client sends nothing unless the process
-listening on the socket is the launcher (docs/design-isolated-launcher.md, 7). ``test`` has the launcher run COMMAND outside the box.
+path (on Windows, the pipe's name) and the launcher's process id are written into the command by the launcher; no token exists. The client sends
+nothing unless the process listening on the socket is the launcher (docs/design-isolated-launcher.md, 7). ``test`` has the launcher run COMMAND outside the box.
 """
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import socket
 import struct
 import sys
@@ -50,8 +52,60 @@ def _listener(sock: socket.socket) -> int:
     return int(sock.getsockopt(SOL_LOCAL, LOCAL_PEERPID))
 
 
-def connect(path: str, pid: int) -> socket.socket:
+class Pipe:
+    """A Windows named pipe's client end, with the calls of a socket this file makes. The server learns who connects and can not act as it."""
+
+    def __init__(self, path: str) -> None:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = self._kernel.CreateFileW
+        create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        create.restype = wintypes.HANDLE
+        busy = ctypes.WinDLL("kernel32", use_last_error=True).WaitNamedPipeW
+        # read, write and wait and no more (`pipe_serving.CLIENT_RIGHTS`); SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION
+        while (handle := create(path, 0x12019B, 0, None, 3, 0x00100000 | 0x00010000, None)) == wintypes.HANDLE(-1).value:
+            if ctypes.get_last_error() != 231 or not busy(path, 5000):   # ERROR_PIPE_BUSY: every instance is taken for a moment
+                raise OSError(f"the session pipe could not be opened (Windows error {ctypes.get_last_error()})")
+        server = wintypes.ULONG()
+        if not self._kernel.GetNamedPipeServerProcessId(wintypes.HANDLE(handle), ctypes.byref(server)):
+            server.value = 0
+        self.listener = server.value
+        self._file = io.FileIO(msvcrt.open_osfhandle(handle, os.O_BINARY), "r+b")
+
+    def sendall(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            view = view[self._file.write(view):]
+
+    def recv(self, size: int) -> bytes:
+        try:
+            return self._file.read(size) or b""
+        except OSError as error:
+            if getattr(error, "winerror", None) in (109, 232, 233) or error.errno == 22:   # the server closed its end
+                return b""
+            raise
+
+    def close(self) -> None:
+        self._file.close()
+
+    def __enter__(self) -> Pipe:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+
+def connect(path: str, pid: int) -> socket.socket | Pipe:
     """A connection to the bridge at ``path``, made only when the process listening there is ``pid``, the launcher's."""
+    if os.name == "nt":
+        pipe = Pipe(path)
+        if pipe.listener != pid:
+            pipe.close()
+            raise Impostor("the process that listens on the session pipe is not the launcher")
+        return pipe
     sock = socket.socket(socket.AF_UNIX)
     try:
         sock.connect(path)
@@ -63,7 +117,7 @@ def connect(path: str, pid: int) -> socket.socket:
     return sock
 
 
-def call(sock: socket.socket, frame: dict[str, Any]) -> dict[str, Any]:
+def call(sock: socket.socket | Pipe, frame: dict[str, Any]) -> dict[str, Any]:
     """Send one frame and read its one answer."""
     sock.sendall(json.dumps(frame).encode() + b"\n")
     held = bytearray()

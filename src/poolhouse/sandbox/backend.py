@@ -67,6 +67,8 @@ class Backend(Protocol):
     says the run has ended."""
 
     name: str
+    confines_network: bool
+    """Whether a box of this backend can be kept from the network: what a job of another device needs."""
 
     def available(self) -> Availability: ...
 

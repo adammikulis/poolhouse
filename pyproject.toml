@@ -248,6 +248,13 @@ exclude = [
 [tool.hatch.build.targets.wheel.force-include]
 "contracts" = "poolhouse/contracts/_data"
 "patches" = "poolhouse/serve/_patches"
+# a wheel holds no native library: an installed one builds the Tailscale library from this at first use (poolhouse.pool_tailscale)
+"app/poolhouse-tail/tail_build.py" = "poolhouse/_tail/tail_build.py"
+"app/poolhouse-tail/go.mod" = "poolhouse/_tail/go.mod"
+"app/poolhouse-tail/go.sum" = "poolhouse/_tail/go.sum"
+"app/poolhouse-tail/cshared" = "poolhouse/_tail/cshared"
+"app/poolhouse-tail/tail" = "poolhouse/_tail/tail"
+"app/android/android_tools.py" = "poolhouse/_tail/android_tools.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

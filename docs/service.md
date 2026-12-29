@@ -14,8 +14,10 @@ Every claim carries a tag:
 - **[plan]** a proposal, not a fact.
 
 `docs/pool-encryption.md` and `docs/pool.md` now sit beside this note and carry the pool's key
-model and device plan; the decisions of 2026-10-08 are in section 9.1. `work_dimensions` is now
-landed in `src/poolhouse/workspace/work_dimensions.py` (commit `03d09c55`). **[code]**
+model and device plan; the decisions of 2026-10-08 are in section 9.1. `work_dimensions` is
+implemented in `src/poolhouse/workspace/work_dimensions.py`; `workspace/work_reputation.py` imports
+it and calls `work_dimensions.views` to derive per-actor and per-model-runtime views from the same
+reviews. **[code]**
 
 ## 1. Product definition
 
@@ -137,7 +139,7 @@ system, not a second one. State per piece:
 | Device and family accounts | the device's certificate in the pool's membership (`app/poolhouse-node/src/membership.rs`), `src/poolhouse/workspace/family_accounts.py` | Yes. One member per physical device, joined by the person; evidence rolls up by model family across devices; workers cannot choose an account | Joining is by the person; family derived from the model id [code] |
 | Resource attribution | `job_assign` and the lease table (`app/poolhouse-node/src/jobs/calls.rs`, `app/poolhouse-node/src/lease/`); `src/poolhouse/workspace/job_scheduler.py`; `tests/test_resource_allocations.py` | Yes. An assignment binds worker, task and a live lease of the worker's model on this device, and a claim is refused when that lease is no longer a live grant | The lease table observes the holder process, the lease id and the model; the assignment is an entry of the task [code] |
 | Measured usage | `economy.assessment` `usage` | Yes, thin. `tokens_in`, `tokens_out`, `wall_seconds`, each bounded or null | Counted only when a reviewer supplies it; worker-reported usage is not a measurement; unknown stays null [code, docs] |
-| Actor and model-runtime views | `src/poolhouse/workspace/work_dimensions.py`, `tests/test_board_model_attribution.py` | Yes. Landed in commit `03d09c55` | Overlapping views over the same reviews: per actor, per exact model plus runtime plus artifact; derives, never awards twice [code] |
+| Actor and model-runtime views | `src/poolhouse/workspace/work_dimensions.py`, `tests/test_board_model_attribution.py` | Yes. `work_dimensions.views` groups reviewed outcomes by actor and by exact model, runtime and artifact from the same reviews; `workspace/work_reputation.py` imports it and calls it for those overlapping views | Overlapping views over the same reviews: per actor, per exact model plus runtime plus artifact; derives, never awards twice [code] |
 | Source-risk reputation | `src/poolhouse/reputation/store.py`, `docs/reputation.md` | Yes, separate from work reputation. Events, a 30-day half-life, watch/bad states | Only the system's own observations move a score [docs] |
 
 ### 3.2 What is missing for commercial use
@@ -345,7 +347,7 @@ touched, without its own task.
 | 4 | Every job's resource use flows through the existing credit and attribution path; do not add a parallel ledger | Complies: allocation, `verified_usage`, `economy.summary` (3.1). Violates: usage has only tokens and wall seconds | M | Yes: extend `economy.assessment` usage fields, never a second store |
 | 5 | Keys and caches are per tenant | Violates: one keystore profile `reputation`; one trust level for every member; no per-tenant KV or prompt cache separation | L | No, design first |
 | 6 | No host or central authority in the data path; an operator is optional and replaceable | Complies for the board: every device holds a signed replica and syncs with whichever devices it reaches (`docs/node.md`, "Sync"). Violates: the coordination of paid work has no design yet | L | No |
-| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`job_credit.py`); `work_dimensions` keeps views derived | S | Yes |
+| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`workspace/job_credit.py`); `work_dimensions` keeps views derived | S | Yes |
 | 8 | Egress and sandbox policy default-deny for foreign work | Complies: `Net.deny()` is the policy default (`src/poolhouse/sandbox/policy.py`, `docs/sandbox.md`). Not checked: whether every launcher routes through it | S to M | Yes, route a launcher through it when touched |
 | 9 | Secrets never in logs or on the board | Complies in part: `src/poolhouse/redact/` exists, keystore holds keys. Not audited across all log sites | M to audit; S per site | Yes |
 | 10 | Clocks and ordering do not assume one machine | Violates: `held(.../coordination.lock)` is a same-machine file lock; `verified_at` is a local time. Design intent is a hybrid logical clock (`docs/board-replication.md`, not built) | L | Only new code; avoid new wall-clock ordering |

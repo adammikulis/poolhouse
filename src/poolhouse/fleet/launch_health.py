@@ -10,13 +10,15 @@ import secrets
 import stat
 from pathlib import Path
 
+from poolhouse import lazy, private_path
 from poolhouse.files import open_step, stat_signature
 from poolhouse.http import Options, ServerError, open_stream
 
 from . import app_identity
 
 MAX_BYTES = 1024 * 1024
-TIMEOUT_S = 5.0
+TIMEOUT_S = 30.0
+"""As long as the launcher waits for a held port to answer: `/health` reads the device first, and on a loaded computer is slow."""
 
 
 def valid(value: object) -> bool:
@@ -31,11 +33,41 @@ def valid(value: object) -> bool:
             and all(char in '0123456789abcdef' for char in value['proof']))
 
 
+def _key(data: bytes) -> bytes:
+    """The identity key the bytes of its file hold."""
+    text = data.decode('ascii').strip()
+    if len(data) > 256 or len(text) != 64 or any(char not in '0123456789abcdefABCDEF' for char in text):
+        raise OSError('Installation identity is malformed')
+    return bytes.fromhex(text)
+
+
+def _read_windows(root: Path) -> bytes:
+    """Windows has no walk by descriptor; the same rule is read from the access lists: no other account may write the folder, the key
+    grants no other account anything, and no link stands anywhere on the way to it."""
+    target = root / app_identity.PROOF_KEY_FILE
+    why = lazy.load('poolhouse.windows_private', 'storage_problem')(root, base=True) or private_path.problem(target)
+    if why:
+        raise OSError(f'Existing installation identity is unavailable: {why}')
+    before = target.lstat()
+    fd = os.open(target, os.O_RDONLY | os.O_BINARY)
+    try:
+        opened = os.fstat(fd)
+        data = os.read(fd, 257)
+    finally:
+        os.close(fd)
+    if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1 or not os.path.samestat(before, opened)
+            or not os.path.samestat(before, target.lstat())):
+        raise OSError('Installation identity changed or is not one plain file')
+    return _key(data)
+
+
 def _read_existing(root: Path) -> bytes:
     """Read the app handshake key without changing its supported directory or file."""
     path = Path(root).absolute()
     if not path.is_absolute() or '..' in path.parts:
         raise OSError('An installed absolute identity directory is required')
+    if os.name == 'nt':
+        return _read_windows(path)
     descriptors, anchors = [], []
     try:
         parts = path.parts
@@ -55,18 +87,15 @@ def _read_existing(root: Path) -> bytes:
         if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
                 or before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) & 0o077):
             raise OSError('Installation identity is not a private regular file')
-        data = os.read(fd, 257)
-        text = data.decode('ascii').strip()
-        if (len(data) > 256 or len(text) != 64
-                or any(char not in '0123456789abcdefABCDEF' for char in text)
-                or stat_signature(os.fstat(fd)) != stat_signature(before)
+        key = _key(os.read(fd, 257))
+        if (stat_signature(os.fstat(fd)) != stat_signature(before)
                 or stat_signature(os.stat(app_identity.PROOF_KEY_FILE, dir_fd=at, follow_symlinks=False)) != stat_signature(before)):
-            raise OSError('Installation identity changed or is malformed')
+            raise OSError('Installation identity changed')
         for parent, name, child, before in anchors:
             if (stat_signature(os.stat(name, dir_fd=parent, follow_symlinks=False))[:4] != before
                     or stat_signature(os.fstat(child))[:4] != before):
                 raise OSError('Installation identity directory changed')
-        return bytes.fromhex(text)
+        return key
     except (OSError, ValueError, UnicodeError) as exc:
         raise OSError('Existing installation identity is unavailable') from exc
     finally:
