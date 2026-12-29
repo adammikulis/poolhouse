@@ -414,6 +414,33 @@ class TestAutostartOnWindows:
         assert ["schtasks", "/Run", "/TN", auto.LOGIN_TASK] in ran, "started now, not at the next logon"
         assert not (tmp_path / "startup.cmd").exists()
 
+    @pytest.mark.parametrize("word", ["gpu&calc", "a|b", "x>y", "up^", "(1)"])
+    def test_a_label_holding_cmd_syntax_is_quoted_in_the_wrapper(self, win_autostart, tmp_path, word):
+        auto, _, _ = win_autostart
+
+        done = auto.install("login", labels=(word,), log_dir=tmp_path)
+
+        assert done.installed and f'--label "{word}"' in done.path.read_text()
+
+    @pytest.mark.parametrize("asked", [{"labels": ('a"&calc',)}, {"report": "a\r\ncalc"}], ids=["quote", "line break"])
+    def test_a_word_a_wrapper_cannot_hold_is_refused_and_nothing_is_changed(self, win_autostart, tmp_path, asked):
+        auto, ran, _ = win_autostart
+        (tmp_path / "startup.cmd").write_text("the start installed before")
+
+        done = auto.install("login", log_dir=tmp_path, **asked)
+
+        assert not done.installed and "quote or a line break" in done.note
+        assert not ran and (tmp_path / "startup.cmd").read_text() == "the start installed before"
+
+    def test_a_percent_sign_and_a_trailing_backslash_reach_the_program_as_written(self, win_autostart, tmp_path):
+        auto, _, _ = win_autostart
+        logs = tmp_path / "%TEMP%"
+
+        done = auto.install("login", report="%PATH%\\", log_dir=logs)
+
+        body = done.path.read_text()
+        assert '--report "%%PATH%%\\\\"' in body and f'>> "{tmp_path}{os.sep}%%TEMP%%{os.sep}traind.log"' in body
+
     def test_when_schtasks_refuses_the_startup_folder_is_the_fallback(
             self, win_autostart, tmp_path):
         auto, _ran, refuse = win_autostart
