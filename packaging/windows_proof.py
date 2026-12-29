@@ -128,6 +128,7 @@ def main() -> int:
     args = ap.parse_args()
     if sys.platform != "win32" or os.environ.get("CI") != "true":
         raise SystemExit("this installs programs: it runs only on a CI Windows machine")
+    os.environ.pop("PYTHONPATH", None)   # this script's own imports are done: the installed app gets a person's environment
     setup, = args.bundle.resolve().glob("*-setup.exe")
     folder = Path(os.environ["LOCALAPPDATA"]) / "Poolhouse"
     shots = args.bundle.resolve().parent
@@ -166,9 +167,10 @@ def main() -> int:
         step("uninstall")
         run([str(folder / "uninstall.exe"), "/S"])
         deadline = time.monotonic() + 120
-        while (folder / "poolhouse-headless.exe").exists() and time.monotonic() < deadline:
+        installed = [folder / name for name in ("poolhouse-headless.exe", "poolhouse.cmd")]
+        while any(one.exists() for one in installed) and time.monotonic() < deadline:
             time.sleep(1)
-        if (folder / "poolhouse-headless.exe").exists() or (folder / "poolhouse.cmd").exists() or not STATE.is_dir():
+        if any(one.exists() for one in installed) or not STATE.is_dir():
             raise SystemExit("uninstalling left the app, or removed the user's state")
         print("\nthe Windows app installed, ran signed in, founded a pool, was installed over and uninstalled")
         return 0

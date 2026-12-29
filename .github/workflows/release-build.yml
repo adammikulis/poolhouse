@@ -172,6 +172,8 @@ jobs:
       - name: the Windows installer installs an app that works
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          PYTHONPATH: src   # smoke.py's screens, as the step above walks them
         run: |
           python packaging/windows_proof.py dist/bundle
           if ($LASTEXITCODE -ne 0) { throw "the installed app did not work" }
