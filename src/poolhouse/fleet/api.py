@@ -41,6 +41,7 @@ from . import (
     callers,
     commands,
     device_auth,
+    member_leases,
     member_view,
     member_watch,
     projects as project_routes,
@@ -297,6 +298,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if not (path == "/health" and here and "Authorization" not in self.headers) \
                     and not self._guard():
                 return
+            if path == "/leases":
+                return self._leases(path, b"")
             if project_routes.answer(self, daemon.projects, parsed):
                 return
             if studio_device_routes.answer(self, ui, path, boxes=member_box) or studio_library.answer(self, ui, path):
@@ -535,8 +538,17 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 raise Malformed(400, "the body is not a JSON object")
             return got
 
+        def _leases(self, path: str, body: bytes) -> None:
+            if hosting is None:
+                self._send(501, {"error": "this daemon serves no models"})
+                return
+            member_leases.answer(self, hosting.member_leases, path, body)
+
         def _route_post(self, body: bytes) -> None:
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path.startswith("/leases"):
+                self._leases(parsed.path, body)
+                return
             if parsed.path == "/decide":
                 self._decide(body)
                 return

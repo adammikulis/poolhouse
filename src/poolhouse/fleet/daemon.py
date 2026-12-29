@@ -124,11 +124,11 @@ class DaemonOptions:
     """`poolhouse.board.model_uploads.board_notice`, handed in by the command for the same reason: given the daemon's boards, it posts
     the daily model upload check's lines. None checks and posts nothing."""
     compute_service: Callable[..., Any] | None = None
-    """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
-    daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
+    """`poolhouse.board.service_binding.Keeper`, handed in by the command: it keeps the daemon's certificate bound to the node, without which
+    no member answers what this device asks. Listening off this machine it binds the address members reach it at; on this machine alone,
+    `service_pool.ASKS_ONLY`. None binds nothing."""
     asks_only: bool = False
-    """A phone's daemon: it listens on this device alone, and `compute_service` binds its certificate at `service_pool.ASKS_ONLY`, without
-    which no other device answers what it asks."""
+    """A phone's daemon: it listens on this device alone and is bound at `service_pool.ASKS_ONLY` whatever its address says."""
     member_box: Any = None
     """`poolhouse.isolation.member_box`, handed in by the command: the box another device's job runs in here. None runs no other device's
     job."""
@@ -364,11 +364,7 @@ class DaemonRuntime:
             self.reclaiming.enter_context(watching(older_than=self.idle_s, say=print))
         runtime_repair.resume_stored(self.interface, self.root)
         threading.Thread(target=self.hosting.take_back, name="take-back", daemon=True).start()
-        keeper = None
-        if self.compute_service is not None and (self.asks_only or self.listening != LOOPBACK):
-            endpoint = (lambda: ASKS_ONLY) if self.asks_only else self.service_endpoint
-            keeper = self.compute_service(self.members.state, self.identity, endpoint)
-            keeper.start()
+        keeper = self.keep_service()
         threading.Thread(target=self.probe_device, name="device-probe", daemon=True).start()
         try:
             self.httpd.serve_forever()
@@ -447,6 +443,16 @@ class DaemonRuntime:
             return LimitedServer((address, self.port), self.handler)
         return LimitedServer((address, self.port), self.handler,
                              tls=tls.member_context(self.identity(), self.members))
+
+    def keep_service(self) -> Any:
+        """Bind this daemon to its node and keep it bound; what to close, or None. A daemon that listens on this machine alone only asks:
+        it opens nothing, and the members it asks answer it."""
+        if self.compute_service is None:
+            return None
+        asks = self.asks_only or self.listening == LOOPBACK
+        keeper = self.compute_service(self.members.state, self.identity, (lambda: ASKS_ONLY) if asks else self.service_endpoint)
+        keeper.start()
+        return keeper
 
     def service_endpoint(self) -> str:
         """Where other devices reach this listener now: the address it was bound to, or this machine's own on every interface."""

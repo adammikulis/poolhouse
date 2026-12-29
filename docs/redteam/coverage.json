@@ -1,7 +1,7 @@
 {
- "surfaces": 900,
+ "surfaces": 908,
  "by_status": {
-  "covered": 591,
+  "covered": 599,
   "partial": 162,
   "uncovered": 51,
   "n/a": 96,
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 84,
+   "covered": 86,
    "partial": 33,
    "uncovered": 0,
    "n/a": 1,
@@ -65,7 +65,7 @@
    "unmapped": 0
   },
   "listener": {
-   "covered": 6,
+   "covered": 8,
    "partial": 3,
    "uncovered": 0,
    "n/a": 41,
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 125,
+   "covered": 129,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -2041,6 +2041,18 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
+   "id": "egress:fleet/remote.py:Member.inference",
+   "kind": "egress",
+   "source": "fleet/remote.py:Member.inference",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_listener_here_answers_only_its_key_and_only_the_paths_a_model_is_asked_on"
+   ],
+   "note": "The loopback listener answers only its port's key, passes only the model server's model paths, refuses an absolute or climbing target, and the program using it chooses neither the device nor the model; the call goes to the member's node-authorized endpoint and follows no redirect."
+  },
+  {
    "id": "egress:fleet/remote.py:Member.pull",
    "kind": "egress",
    "source": "fleet/remote.py:Member.pull",
@@ -2353,6 +2365,18 @@
     "tests/test_redteam_isolation_proof.py::test_project_content_cannot_change_the_probe"
    ],
    "note": "The probe's own requests and programs run inside the real Seatbelt profile: each reaches only the parent's bridge and fixed system tools, every argv is a literal of the probe, and nineteen weakened profiles each let a named attempt through and stop the launch. The parent's one program is a fixed `ioreg`, `ifconfig` or `sysctl` with no input of the project's."
+  },
+  {
+   "id": "egress:member_model.py:_said",
+   "kind": "egress",
+   "source": "member_model.py:_said",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_listener_here_answers_only_its_key_and_only_the_paths_a_model_is_asked_on"
+   ],
+   "note": "The loopback listener answers only its port's key, passes only the model server's model paths, refuses an absolute or climbing target, and the program using it chooses neither the device nor the model; the call goes to the member's node-authorized endpoint and follows no redirect."
   },
   {
    "id": "egress:net/download.py:_bring",
@@ -5172,6 +5196,30 @@
    "status": "n/a",
    "tests": [],
    "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:member_model.py:_Listener.start",
+   "kind": "listener",
+   "source": "member_model.py:_Listener.start",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_listener_here_answers_only_its_key_and_only_the_paths_a_model_is_asked_on"
+   ],
+   "note": "The loopback listener answers only its port's key, passes only the model server's model paths, refuses an absolute or climbing target, and the program using it chooses neither the device nor the model; the call goes to the member's node-authorized endpoint and follows no redirect."
+  },
+  {
+   "id": "listener:member_model.py:_Listener.stop",
+   "kind": "listener",
+   "source": "member_model.py:_Listener.stop",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_listener_here_answers_only_its_key_and_only_the_paths_a_model_is_asked_on"
+   ],
+   "note": "The loopback listener answers only its port's key, passes only the model server's model paths, refuses an absolute or climbing target, and the program using it chooses neither the device nor the model; the call goes to the member's node-authorized endpoint and follows no redirect."
   },
   {
    "id": "listener:runtime_identity.py:adopt",
@@ -8213,6 +8261,32 @@
    "note": "job reads require authentication and select existing job identifiers; unknown, traversing and malformed paths cannot return outside-file contents"
   },
   {
+   "id": "route:fleet/api.py:/leases",
+   "kind": "route",
+   "source": "fleet/api.py:make_handler.Handler.do_GET",
+   "trust": "member the node authorizes; /health open to anyone",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own",
+    "tests/test_member_models.py::test_a_device_put_out_of_the_pool_is_refused_and_its_lease_is_let_go"
+   ],
+   "note": "A request with no credential and a removed member get nothing; a member sees, renews and ends only its own leases; bodies that are no JSON object or name no model are refused, a path for a model reads no file, no spelling reaches another route, and a member holds no more than its share."
+  },
+  {
+   "id": "route:fleet/api.py:/leases*",
+   "kind": "route",
+   "source": "fleet/api.py:make_handler.Handler._route_post",
+   "trust": "member the node authorizes; /health open to anyone",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own",
+    "tests/test_member_models.py::test_a_device_put_out_of_the_pool_is_refused_and_its_lease_is_let_go"
+   ],
+   "note": "A request with no credential and a removed member get nothing; a member sees, renews and ends only its own leases; bodies that are no JSON object or name no model are refused, a path for a model reads no file, no spelling reaches another route, and a member holds no more than its share."
+  },
+  {
    "id": "route:fleet/api.py:/models",
    "kind": "route",
    "source": "fleet/api.py:make_handler.Handler._read_models",
@@ -8741,6 +8815,32 @@
     "tests/test_redteam_person_session.py::test_an_uncredentialed_session_cannot_hand_out_a_ticket"
    ],
    "note": "Actual Fleet sockets give a ticket only to a request carrying the daemon's launch secret with no browser Origin, or to a credentialed session; wrong secrets back off, tickets are capped, spent once, expire, and an uncredentialed session cannot hand one out"
+  },
+  {
+   "id": "route:fleet/member_leases.py:/leases",
+   "kind": "route",
+   "source": "fleet/member_leases.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own",
+    "tests/test_member_models.py::test_a_device_put_out_of_the_pool_is_refused_and_its_lease_is_let_go"
+   ],
+   "note": "A request with no credential and a removed member get nothing; a member sees, renews and ends only its own leases; bodies that are no JSON object or name no model are refused, a path for a model reads no file, no spelling reaches another route, and a member holds no more than its share."
+  },
+  {
+   "id": "route:fleet/member_leases.py:/leases/end",
+   "kind": "route",
+   "source": "fleet/member_leases.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own",
+    "tests/test_member_models.py::test_the_owner_ends_members_leases_and_the_use_ends"
+   ],
+   "note": "Ending other members' leases is the owner's: a member that asks is refused with 403 and no lease of anyone's ends."
   },
   {
    "id": "route:fleet/member_view.py:/v1/audio/transcriptions",

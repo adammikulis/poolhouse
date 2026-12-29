@@ -13,7 +13,7 @@ from typing import Any
 
 from poolhouse.serve import broker_wire
 from poolhouse.serve.broker import BrokerError
-from poolhouse.serve.broker_holds import GPU_CLAIM, JOB_CLAIM, MODEL_START
+from poolhouse.serve.broker_holds import GPU_CLAIM, JOB_CLAIM, MODEL_START, keeping
 from poolhouse.serve.manager import measurement_on_the_card, measurement_said
 
 __all__ = ["Device", "blockers"]
@@ -24,8 +24,8 @@ def _in_use(server: dict[str, Any]) -> str:
     port, model = server["port"], server["model"]
     if server.get("unmanaged") or not server.get("ours", True):
         return f"port {port} serves {model}, which Poolhouse did not start"
-    if server.get("holders") or server.get("loading"):
-        held = ", ".join(f"pid {one['pid']} ({one.get('label') or 'no label'})" for one in server.get("holders") or [])
+    if keeping(server) or server.get("loading"):
+        held = ", ".join(f"pid {one['pid']} ({one.get('label') or 'no label'})" for one in keeping(server))
         return f"port {port} serves {model}, in use by {held or 'a load under way'}"
     return ""
 

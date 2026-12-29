@@ -74,6 +74,8 @@ def certificate_fingerprint(cert: str) -> str:
 
 
 DEFAULT_REQUEST = Options(timeout=None)
+LEASE_CALL_S = 15.0
+"""The longest one call about a lease waits, so that a device that stopped answering is found before the lease runs out."""
 AGENT_ENV = "POOLHOUSE_WORKSPACE_AGENT"
 AGENT_HEADER = "X-Poolhouse-Agent"
 
@@ -305,6 +307,32 @@ class Member:
     def members(self, group: str, rows: list[dict]) -> dict:
         """Give this member our record of a pool's devices and take back its own."""
         raise PermissionError("Pool membership is managed only by the Rust node.")
+
+    # -- a model used from another device ---------------------------------
+    def end_member_leases(self, device: str = "") -> list[dict]:
+        """End the leases members hold on this device, or ``device``'s alone; for its owner."""
+        return self._lease("/leases/end", {"device": device})["ended"]
+
+    def lease_model(self, model: str) -> dict:
+        """Hold the server of ``model`` on this member while it is used from here (`fleet.member_leases`)."""
+        return self._lease("/leases", {"model": model})
+
+    def renew_lease(self, lease: str) -> dict:
+        return self._lease(f"/leases/{lease}/renew", {})
+
+    def end_lease(self, lease: str) -> dict:
+        return self._lease(f"/leases/{lease}/end", {})
+
+    def inference(self, path: str, *, method: str, data: bytes | None, headers: dict[str, str], timeout: float) -> Any:
+        """The open answer of this member's model server to one call on its ``/infer`` routes (``path`` with its query, from the slash
+        after ``/infer``), for a caller that passes it on as it is generated."""
+        options = self.current_options(Options(headers=headers, timeout=timeout, follow_redirects=False))
+        return open_stream(f"{self.base_url}/infer{path}", data=data, method=method, options=options)
+
+    def _lease(self, path: str, payload: dict) -> dict:
+        _, body, _ = self._request("POST", path, data=json.dumps(payload).encode(),
+                                   options=Options(headers={"Content-Type": "application/json"}, timeout=LEASE_CALL_S))
+        return json.loads(body or b"{}")
 
     def availability(self, action: str = "", **fields: Any) -> dict:
         """Read or change when this member takes work."""
