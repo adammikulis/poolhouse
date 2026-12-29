@@ -268,3 +268,10 @@ def test_a_built_engine_is_not_walked_and_what_strata_keeps_beside_it_still_is(t
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x")
     assert sorted(file_mtimes(tmp_path)) == ["strata/digests.json"]
+
+
+def test_a_built_environment_in_the_state_folder_is_not_walked(tmp_path):
+    for rel in ("venv/lib/site.py", "node/node-run.json"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x")
+    assert sorted(file_mtimes(tmp_path)) == ["node/node-run.json"]

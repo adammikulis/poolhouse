@@ -9,14 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.sentinel import Mode, Sentinel, State, permit
+from poolhouse.sentinel import Mode, Sentinel, State
 from poolhouse.sentinel.store import KINDS, Holding
+from tests.kit.grant_helpers import grant
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
-
-
-def grant(action, subject):
-    return permit.mint(action, subject, env={})
 
 
 @pytest.fixture

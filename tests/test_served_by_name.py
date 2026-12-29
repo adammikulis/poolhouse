@@ -11,10 +11,7 @@ from poolhouse import caller, home, mcp, sentinel
 from poolhouse.sentinel import State
 from poolhouse.serve import guarded, lifecycle_cli
 from poolhouse.serve.guarded import SentinelRefused
-
-
-class Reached(Exception):
-    """The command got past pinning and would have asked the broker."""
+from tests.kit.reached_helpers import Reached
 
 
 @pytest.fixture

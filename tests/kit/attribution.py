@@ -99,7 +99,7 @@ def points_at(link) -> str:
 #: `_real_cache_and_state_untouched` reads) or that hold built environments, not state.
 LIVE_WRITERS = frozenset({"broker-leases.json", "broker.json", "broker.lock", "servers.json",
                           "servers.lock", "logs", "guard", "runtimes", "traind/env", "spec-venv", "llama.cpp",
-                          "strata/engine"})
+                          "strata/engine", "venv"})
 
 #: Paths below the state root that OTHER agents and test runs on the machine append to while this
 #: run is going (every `poolhouse test` run ends by logging to `activity/`), so a write there says nothing about this run. A glob per path, and only logs

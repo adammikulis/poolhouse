@@ -16,12 +16,9 @@ from poolhouse.caller import AgentRefused
 from poolhouse.sentinel import Mode, Sentinel, State, permit
 from poolhouse.sentinel.permit import Permit, agent_may
 from poolhouse.sentinel.store import Holding
+from tests.kit.grant_helpers import grant
 
 SRC = str(Path(__file__).resolve().parent.parent / "src")
-
-
-def grant(action, subject):
-    return permit.mint(action, subject, env={})
 
 
 @pytest.fixture
