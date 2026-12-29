@@ -18,8 +18,6 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 | Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
 | Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: a person's fresh install and signed-in window; WSL as a pool device (`device_setup.py`) | `app/`, `packaging/` |
-| Window quit leaves the Windows daemon running | Stop it too, keeping jobs | `app/src-tauri/src/daemon.rs` |
-| A source install's Windows daemon lacks pool actions | Give the login task them | `fleet/launch.py` |
 | The Windows setup is unsigned, with no firewall rule | Sign it; open the port | `app/src-tauri/windows/` |
 | macOS and Linux apps use no keystore | `security` must raise no dialog | `real_machine.py` |
 | Windows model servers outlive the daemon | Re-cut the job object of #146 (`0dcb37d28`) | `serve/` |

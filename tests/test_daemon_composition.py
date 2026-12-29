@@ -8,10 +8,11 @@ from poolhouse import backlog_keep, strays
 from poolhouse.api import pool
 from poolhouse.board import model_uploads, service_binding
 from poolhouse.cli import daemon as composition
-from poolhouse.fleet import autostart, runtime_paths
+from poolhouse.fleet import autostart, launch, runtime_paths
 from poolhouse.fleet.settings import Settings
 from poolhouse.isolation import member_box
 from poolhouse.schedule import keeper
+from tests.kit.ports import free_port
 
 
 def test_daemon_entrypoint_runs_the_daemon_with_its_arguments(monkeypatch):
@@ -28,6 +29,19 @@ def test_daemon_entrypoint_runs_the_daemon_with_its_arguments(monkeypatch):
     assert argv == ["--no-web"]
     assert (handed.pool_actions, handed.announcer, handed.compute_service, handed.member_box, handed.keepers) == (
         pool, model_uploads.board_notice, service_binding.Keeper, member_box, (backlog_keep.keep, keeper.keep, strays.keep, pool.keep_tailscale))
+
+
+def test_the_launcher_started_on_its_own_hands_its_daemon_what_the_daemon_command_hands_it(monkeypatch, tmp_path):
+    """``python -m poolhouse.fleet.launch`` is what the Windows login task runs."""
+    received = []
+    monkeypatch.setattr(composition.daemon, "run", lambda _argv, *, handed: received.append(handed) or 0)
+    monkeypatch.setattr(launch.runtime, "forward", lambda *_args: None)
+    monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
+    monkeypatch.setattr(launch.windows_firewall, "check", lambda: True)
+    assert launch.main(["--no-browser", "--port", str(free_port()), "--root", str(tmp_path)]) == 0
+    [handed] = received
+    assert handed.pool_actions is pool
+    assert handed.keepers == (backlog_keep.keep, keeper.keep, strays.keep, pool.keep_tailscale)
 
 
 def test_autostart_uses_composed_daemon(monkeypatch):

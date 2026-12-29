@@ -39,7 +39,7 @@ pub fn start(app: &AppHandle, port: u16, root: &str) -> Result<CommandChild, Str
         .spawn()
         .map_err(|e| format!("could not start {SIDECAR}: {e}"))?;
     if !wait_for_health(port, Path::new(root)) {
-        stop(child);
+        stop(app, child, port, root);
         return Err(format!("the daemon did not start on port {port}"));
     }
     Ok(child)
@@ -67,11 +67,31 @@ fn gone_within(alive: impl Fn() -> bool, grace: Duration, poll: Duration) -> boo
     true
 }
 
+/// The launcher's words that stop the daemon on this port and leave its jobs running.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn stop_words<'a>(port: &'a str, root: &'a str) -> [&'a str; 5] {
+    ["--stop", "--port", port, "--root", root]
+}
+
 /// Stop a daemon this app started, and the worker the frozen launcher runs under it.
 ///
 /// The daemon closes its stores on SIGTERM; killing it first would leave the graph store's
 /// write-ahead log behind, so it is given `STOP_GRACE` to exit before anything stronger.
-pub fn stop(child: CommandChild) {
+/// Windows has no SIGTERM, and ending `child` ends only the frozen launcher, not the daemon
+/// under it: the sidecar's own `--stop` asks that daemon to close.
+pub fn stop(app: &AppHandle, child: CommandChild, port: u16, root: &str) {
+    #[cfg(windows)]
+    {
+        let port = port.to_string();
+        let asked = app.shell().sidecar(SIDECAR).map(|command| command.args(stop_words(&port, root)));
+        if let Ok(command) = asked {
+            if tauri::async_runtime::block_on(command.status()).is_ok_and(|status| status.success()) {
+                return;
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, port, root);
     #[cfg(unix)]
     {
         let pid = child.pid();

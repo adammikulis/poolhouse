@@ -28,6 +28,8 @@ ROUTE = '/launcher/replace'
 MAX_RECORD = 4096
 MAX_LAUNCH_WORDS = 64
 MAX_LAUNCH_WORD = 1024
+RESTART_MODES = frozenset({'idle', 'preserve', 'stop'})
+"""Replace when nothing runs, replace keeping the jobs, or stop with no successor, as a quit signal does."""
 
 
 class ControlError(RuntimeError):
@@ -138,7 +140,7 @@ def request_replacement(root: Path, port: int, running: dict, expected: str, *, 
             raise ControlError('Daemon replacement cannot leave its owned loopback endpoint.')
         return url
 
-    if restart not in {'idle', 'preserve'}:
+    if restart not in RESTART_MODES:
         raise ControlError('Unknown daemon restart mode.')
     request = {'version': 1, 'instance': instance, 'expected': expected, 'restart': restart}
     deadline = time.monotonic() + 10
@@ -190,10 +192,10 @@ def _restart_mode(request):
     if 'version' in request and (type(request['version']) is not int or request['version'] != 1):
         raise ControlError('Unknown daemon replacement version.')
     restart = request.get('restart', 'idle')
-    if type(restart) is not str or restart not in {'idle', 'preserve'}:
+    if type(restart) is not str or restart not in RESTART_MODES:
         raise ControlError('Unknown daemon restart mode.')
     if restart != 'idle' and request.get('version') != 1:
-        raise ControlError('Job-preserving restart requires version 1.')
+        raise ControlError('Job-preserving restart and stop require version 1.')
     if 'expected' in request and (type(request['expected']) is not str or len(request['expected']) > 128):
         raise ControlError('Invalid expected daemon commit.')
     return restart
@@ -256,9 +258,11 @@ class Control:
             handler._send(202, {'instance': self.instance, 'stopping': True, 'preserved': preserved})
             handler.wfile.flush()
         finally:
-            self.replaced = True
+            # a stop has no successor: the daemon closes what it serves, as on a quit signal
+            self.replaced = restart != 'stop'
             try:
-                self.hand_over()
+                if self.replaced:
+                    self.hand_over()
             finally:
                 threading.Thread(target=self.shutdown, name='launcher-daemon-stop', daemon=True).start()
         return True
@@ -267,6 +271,12 @@ class Control:
         """Admit the replacement: an idle one only when nothing runs, a job-preserving one when the requests in flight have
         finished, with new ones refused meanwhile. ``gone`` says the launcher has stopped waiting, and no one would start
         the successor."""
+        if restart == 'stop':
+            with self.lock:
+                if self.stopping:
+                    raise ControlError('Daemon is already being replaced.')
+                self.stopping = True
+            return {}
         if restart == 'idle':
             with self.lock:
                 if self.stopping or self.active:
