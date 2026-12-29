@@ -5,9 +5,14 @@ package app.poolhouse.core
  * spaces, after a line that names what is signed.
  */
 object Signed {
-    /** An answer (`approve`, `approve_repeat` or `deny`) to the request whose `challenge` the node wrote. */
-    fun decision(challenge: Map<String, Any?>, decision: String, key: String): ByteArray =
-        "poolhouse/approval/v1\n${canonical(challenge + mapOf("decision" to decision, "key" to key))}".toByteArray()
+    /**
+     * An answer (`approve`, `approve_repeat` or `deny`) to the request whose `challenge` the computer whose node is `node` wrote. A
+     * challenge of another computer is not signed, so one computer cannot have the phone answer for another.
+     */
+    fun decision(challenge: Map<String, Any?>, decision: String, key: String, node: String): ByteArray {
+        require(challenge["node"] == node) { "That request is not one of the computer that sent it, so nothing was signed." }
+        return "poolhouse/approval/v1\n${canonical(challenge + mapOf("decision" to decision, "key" to key))}".toByteArray()
+    }
 
     /** The actions of the computer whose node is `node` that wait for this phone. */
     fun waits(node: String, key: String, actions: List<String>, atMs: Long): ByteArray {

@@ -49,6 +49,7 @@ class PoolRoutes:
                    ("POST", "/ui/pool/join"): self._join, ("POST", "/ui/pool/remove-device"): self._remove,
                    ("POST", "/ui/pool/share"): self._share, ("POST", "/ui/pool/tailscale"): self._tailscale,
                    ("POST", "/ui/pool/claim-owner"): self._claim_owner,
+                   ("POST", "/ui/pool/trust"): self._trust,
                    ("DELETE", "/ui/pool"): self._leave}
         if act := changes.get((self.method, self.path)):
             return self._by_a_window(act)
@@ -133,6 +134,13 @@ class PoolRoutes:
         if type(shared) is not bool:
             raise _Refused("shared must be true or false")
         return {"member": asdict(self.ui.pool_actions.share(_text(req, "device", most=128), shared))}
+
+    def _trust(self) -> dict[str, Any]:
+        req = self.body()
+        trusted = req.get("trusted")
+        if type(trusted) is not bool:
+            raise _Refused("trusted must be true or false")
+        return dict(self.ui.pool_actions.trust(_text(req, "device", most=128), trusted))
 
     def _pause_fleet(self) -> bool:
         req = self.body()

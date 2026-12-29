@@ -642,20 +642,27 @@ model-and-version account) is not built; a grant is the only thing that widens w
 A person may require their approval on their phone for actions they choose (`approvals/waits.rs`). Every choice starts off. The actions are
 `file_delete`, `link_read`, `link_write`, `link_remove`, `board_share` and `pool_leave`.
 
-- **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked), and the
-  computer's person session carries them; its daemon takes them only from that phone over the pool (`/agent-runs`, `agent_devices`),
-  for a phone the computer gave a project. The first phone to sign answers for the device from then on. Its key alone changes the choices
-  (an older signature is not taken again) and `person_unenroll` does not remove it. It lapses when the pool removes the phone, which is how
-  a lost phone is replaced.
+- **Which phone.** On the computer's Pool page the person marks the phone **This is my device** (`device_trust`, refused to agents). Only a
+  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project.
+- **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked). The bytes
+  name the computer they are for. The computer's person session carries them; its daemon takes them only from that phone over the pool
+  (`/agent-runs`, `agent_devices`), for a phone the computer gave a project. The first of the person's phones to choose something answers
+  from then on (choosing nothing takes no phone's place). Its key alone changes the choices (an older signature is not taken again) and
+  `person_unenroll` does not remove it. It lapses when the pool removes the phone or the person stops marking it theirs, which is how a
+  lost phone is replaced.
 - **Waiting.** A chosen action is refused (`denied`, no `grant` hint, so no client signs one by itself) unless a live grant covers it
-  that an approval signed by the phone's key wrote. A grant signed by any other key counts for nothing while the choice stands,
-  `grant_issue` refuses the action, and only the phone decides its requests. `approval request` leaves such a request pending;
-  `approval status ID` reads it. A request nobody answers expires and nothing happens. Every other check of the act still applies: an
-  approval never overrides a protection.
+  that an approval signed by the phone's key wrote for exactly that: the file, the link's two boards and direction, the board and the
+  device it is shared with. A grant of `*` or a prefix covers nothing that waits (leaving the pool has no target). The refusal prints the
+  `approval request` to make, and the text the phone signs names the same boards, device and direction. A link's approval covers
+  whichever channels the link names. A grant signed by any other key counts for nothing while the choice stands, `grant_issue` refuses the
+  action, and only the phone decides its requests, signing only a request that names the computer that sent it. The phone's grant is read
+  by this wait and nothing else: it is no pool admin's and counts for nothing once the action stops waiting. `approval request` leaves
+  such a request pending; `approval status ID` reads it. A request nobody answers expires and nothing happens. Every other check of the
+  act still applies: an approval never overrides a protection.
 - **What it does not stop.** A program of the same account that can write the node's state directory can delete `waits.json`. A program
-  outside the sandbox that reads the person's secret can sign the first choice with a key of its own before a phone does; the phone is then
-  told another phone answers. The computer cannot tell a phone's hardware key from another P-256 key: attestation is not built. A pool
-  member that was given a project can likewise be the first to choose.
+  outside the sandbox that reads the person's secret can mark a device and sign the first choice with a key of its own before a phone
+  does; the phone is then told another phone answers. Among the person's own devices the computer cannot tell a phone's hardware key from
+  another P-256 key: attestation is not built.
 
 ## Limits
 

@@ -137,6 +137,10 @@ fn refusal(authority: &Authority, persons: &Persons, waits: Option<&str>, own: &
     }
     let sig = map.get("sig").and_then(Value::as_str).unwrap_or("");
     if let Some(phone) = waits {
+        // What waits is approved one thing at a time: a grant of `*` or a prefix covers nothing while it waits.
+        if !crate::approvals::waits::exact(&issue.action, &issue.place.resource) {
+            return Some("this action waits for the person's phone, which approves one named thing at a time");
+        }
         let approved = issue.person == phone && map.contains_key("approval") && persons.signed(phone, &signing_bytes(map), sig);
         return (!approved).then_some("this action waits for the person's approval on their phone");
     }
@@ -196,7 +200,7 @@ pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
             Some("issue") => match parse_issue(map) {
                 Ok(issue) if found.iter().any(|(_, i, why)| why.is_none() && i.gid == issue.gid) => ignored.push((row.id(), "that grant id was used before".to_string())),
                 Ok(issue) => {
-                    let why = refusal(&authority, &node.persons, node.waits.key_for(&node.members, &issue.action), &own, row, &issue, map, counted(&row.origin));
+                    let why = refusal(&authority, &node.persons, node.waits.key_for(node, &issue.action), &own, row, &issue, map, counted(&row.origin));
                     found.push((row.clone(), issue, why));
                 }
                 Err(e) => ignored.push((row.id(), e.to_string())),

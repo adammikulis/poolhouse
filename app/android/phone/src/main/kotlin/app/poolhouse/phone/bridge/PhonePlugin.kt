@@ -70,6 +70,7 @@ class DecisionArgs {
     lateinit var challenge: String
     lateinit var decision: String
     lateinit var computer: String
+    lateinit var node: String
 }
 
 @InvokeArg
@@ -209,7 +210,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             val key = ApprovalKey.fingerprint(public)
             val challenge = plain(JSONObject(args.challenge)) as Map<*, *>
             @Suppress("UNCHECKED_CAST")
-            val bytes = Signed.decision(challenge as Map<String, Any?>, args.decision, key)
+            val bytes = Signed.decision(challenge as Map<String, Any?>, args.decision, key, args.node)
             val word = if (args.decision == "deny") "Deny" else "Approve"
             Triple("$word on ${args.computer}:\n${challenge["text"]}", bytes, JSObject().put("signer", key))
         }

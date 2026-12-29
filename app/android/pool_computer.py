@@ -135,16 +135,18 @@ class PoolComputer:
     def agent(self) -> None:
         """PLUMBING ONLY: a session of an agent on one project of this computer and a second project it would link to; no model runs."""
         from poolhouse import agent_devices
-        from poolhouse.board import place, session as sessions
+        from poolhouse.board import person, place, session as sessions
 
         client = agent_devices.client_of(self.computer.state)
+        for member in self.members():   # "This is my device", as the person presses it on the computer's Pool page
+            person.on(client, place.DEVICE).call("device_trust", device=member["fingerprint"], trusted=True)
         made = []
         for project in ("ledger", "lab"):
             tree = self.computer.root / project
             tree.mkdir()
             subprocess.run(["git", "init", "-q", str(tree)], check=True)
             made.append(place.take(client, tree, tree.resolve()))
-        self.lab = made[1]
+        self.lab, self.of = made[1], f"{made[0]}>{made[1]}"
         held = sessions.register(client, made[0], sessions.Native("", "claude-code", "plumbing-approvals"))
         self.asker = sessions.Session(client, made[0], held.token, held.name)
 
@@ -163,7 +165,7 @@ class PoolComputer:
         from poolhouse.board import autoapprove
         from poolhouse.board.approval import Ask
 
-        return autoapprove.request(self.asker, [Ask("link_write", self.lab)])
+        return autoapprove.request(self.asker, [Ask("link_write", self.of)])
 
     def request(self, ident: str) -> str:
         return str(self.asker.call("approval_status", id=ident)["state"])

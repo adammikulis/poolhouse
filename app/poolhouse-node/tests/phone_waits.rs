@@ -22,7 +22,13 @@ fn pool() -> Pool {
     computer.join_with_code(&phone_device);
     let agent = computer.session("demo", "agent-1");
     computer.session("lab", "other");
+    mine(&computer, &phone_device);
     Pool { computer, phone_device, phone: FakePhone::new("Pixel"), agent }
+}
+
+/// The computer's person marks the phone as their own.
+fn mine(computer: &Dev, phone: &Dev) {
+    computer.ok("device_trust", "demo", &computer.token, json!({"device": phone.fp(), "trusted": true}));
 }
 
 impl Pool {
@@ -45,7 +51,7 @@ impl Pool {
     }
 
     fn request(&self) -> Value {
-        self.computer.ok("approval_request", "demo", &self.agent.1, json!({"asks": [ask("link_write", "lab")]}))
+        self.computer.ok("approval_request", "demo", &self.agent.1, json!({"asks": [ask("link_write", "demo>lab")]}))
     }
 
     /// What ``phone`` answers to the request ``id``, carried by the computer's person session as its daemon carries it.
@@ -94,9 +100,10 @@ fn a_grant_the_devices_own_key_signed_before_the_choice_does_not_cover_what_wait
     computer.session("lab", "other");
     let mut call = |m: &str, b: &str, t: &str, p: Value| computer.call(m, b, t, p);
     kit::grants::enrolled(computer.dir.path(), &mut call, &computer.token);
-    let issue = person().issue_params("demo", "g-00000000000000b2", &Spec::session(&agent.0, "link_read").on("*"));
+    let issue = person().issue_params("demo", "g-00000000000000b2", &Spec::session(&agent.0, "link_read").on("demo>lab"));
     done(&computer.call("grant_issue", "demo", &agent.1, issue));
     computer.join_with_code(&phone_device);
+    mine(&computer, &phone_device);
     let pool = Pool { computer, phone_device, phone: FakePhone::new("Pixel"), agent };
     done(&pool.choose(&["link_read"]));
     let read_only = json!({"to": "lab", "channels": [], "mode": "ro"});
@@ -112,7 +119,7 @@ fn a_deny_or_no_answer_means_it_does_not_happen() {
     let denied = pool.request()["id"].as_str().unwrap().to_string();
     done(&pool.answer(&pool.phone, &denied, "deny"));
     refused(&pool.link(), "waits for the person's approval");
-    let unanswered = pool.computer.ok("approval_request", "demo", &pool.agent.1, json!({"asks": [ask("link_write", "lab")], "ttl_s": 60}))["id"].as_str().unwrap().to_string();
+    let unanswered = pool.computer.ok("approval_request", "demo", &pool.agent.1, json!({"asks": [ask("link_write", "demo>lab")], "ttl_s": 60}))["id"].as_str().unwrap().to_string();
     pool.computer.node.lock().unwrap().approvals.update(&unanswered, |a| a.expires_ms = a.created_ms + 1).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
     assert_eq!(pool.computer.ok("approval_status", "demo", &pool.agent.1, json!({"id": unanswered}))["state"], "expired");
@@ -161,4 +168,49 @@ fn the_phones_waits_lapse_when_the_pool_removes_it() {
     refused(&pool.link(), "waits for the person's approval");
     pool.computer.ok("member_remove", "", &pool.computer.token, json!({"fingerprint": pool.phone_device.fp()}));
     done(&pool.link());
+}
+
+#[test]
+fn a_device_the_person_did_not_mark_as_theirs_decides_nothing_and_loses_its_place() {
+    let pool = pool();
+    let (guest, key) = (device(), FakePhone::new("a friend's"));
+    pool.computer.join_with_code(&guest);
+    let mut body = pool.choices(&key, &["link_write"], now());
+    body["device"] = json!(guest.fp());
+    refused(&pool.computer.call("approval_waits_set", "", &pool.computer.token, body), "This is my device");
+    done(&pool.choose(&["link_write"]));
+    pool.computer.ok("device_trust", "demo", &pool.computer.token, json!({"device": pool.phone_device.fp(), "trusted": false}));
+    done(&pool.link());
+}
+
+#[test]
+fn choosing_nothing_takes_no_phones_place() {
+    let pool = pool();
+    let first = FakePhone::new("first");
+    done(&pool.computer.call("approval_waits_set", "", &pool.computer.token, pool.choices(&first, &[], now())));
+    done(&pool.choose(&["link_write"]));
+    refused(&pool.link(), "waits for the person's approval");
+}
+
+#[test]
+fn an_approval_to_share_covers_the_one_device_and_board_it_names() {
+    let pool = pool();
+    let (other, third) = (device(), device());
+    pool.computer.join_with_code(&other);
+    pool.computer.join_with_code(&third);
+    done(&pool.choose(&["board_share"]));
+    let share = |to: &Dev| pool.computer.call("board_share", "", &pool.agent.1, json!({"device": to.fp(), "board": "demo", "shared": true}));
+    let of = |to: &Dev| format!("demo>{}", to.fp());
+    for wide in ["*".to_string(), "demo".to_string(), "demo>*".to_string()] {
+        let reply = pool.computer.call("approval_request", "demo", &pool.agent.1, json!({"asks": [ask("board_share", &wide)]}));
+        refused(&reply, "name exactly");
+    }
+    let made = pool.computer.ok("approval_request", "demo", &pool.agent.1, json!({"asks": [ask("board_share", &of(&other))]}));
+    let id = made["id"].as_str().unwrap();
+    let text = made["text"].as_str().unwrap();
+    assert!(text.contains("Share the board demo of this computer with the device") && text.contains(&other.fp()[..16]), "{text}");
+    done(&pool.answer(&pool.phone, id, "approve"));
+    refused(&share(&third), "waits for the person's approval");
+    let shared = share(&other);
+    assert!(!shared.to_string().contains("waits for the person's approval"), "{shared}");
 }

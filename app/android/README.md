@@ -49,7 +49,8 @@ that is often absent, and then reads nothing without saying so.
 
 ## Approving requests
 
-Every choice starts off. Under Pool, **Approvals** lists each computer that gave the phone a project, and what that computer can ask
+Every choice starts off. First, on the computer, open Pool and choose **This is my device** for the phone: no other device can
+approve for it. Then on the phone, under Pool, **Approvals** lists each computer that gave the phone a project, and what that computer can ask
 the phone about first: deleting a shared file, letting another project read or write into one of its projects, removing such a link,
 sharing a project with another device and leaving the pool. A chosen action is refused on the computer until the phone approves a
 request for it; a request nobody answers means it does not happen. When one waits, the node's service posts a notification and the

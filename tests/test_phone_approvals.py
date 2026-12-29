@@ -16,7 +16,7 @@ from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 from test_agent_devices import a_run, give, pooled  # noqa: F401  (pooled is a fixture)
 
 from poolhouse import agent_devices, phone_approvals
-from poolhouse.board import autoapprove, grants, session as sessions
+from poolhouse.board import autoapprove, grants, person, place, session as sessions
 from poolhouse.board.approval import Ask
 from poolhouse.board.client import NodeError
 from poolhouse.fleet import service_pool
@@ -60,6 +60,9 @@ def test_a_chosen_action_waits_for_the_phone_and_only_its_answer_lets_it_happen(
     give(nodes, given.board)
     told = phone.ask(host, {"op": "approvals"})
     assert (told["actions"], told["approver"], told["approvals"]) == ([], None, [])
+    with pytest.raises(agent_devices.Refused, match="This is my device"):   # a guest's device is given a project too
+        phone.ask(host, key.choose(told, ["link_write"]))
+    person.on(client, place.DEVICE).call("device_trust", device=nodes.fingerprint(nodes.b), trusted=True)
     told = phone.ask(host, key.choose(told, ["link_write"]))
     assert told["actions"] == ["link_write"] and told["approver"]["key"] == key.fingerprint
 
@@ -68,11 +71,12 @@ def test_a_chosen_action_waits_for_the_phone_and_only_its_answer_lets_it_happen(
 
     with pytest.raises(NodeError, match="waits for the person's approval"):
         link()
-    denied = autoapprove.request(agent, [Ask("link_write", other.board)])
+    denied = autoapprove.request(agent, [Ask("link_write", f"{given.board}>{other.board}")])
     assert denied.state == "pending" and denied.code and denied.code in denied.message(), denied
     [seen] = phone_approvals.turn(phone, listed)
     assert seen == {"id": denied.id, "title": denied.title, "computer": seen["computer"]} and json.loads(listed.read_text()) == [seen]
     [request] = phone.ask(host, {"op": "approvals"})["approvals"]
+    assert f"Let the board {other.board} read and write into the board {given.board}," in request["text"], request["text"]
     with pytest.raises(agent_devices.Refused, match=r"waits for the phone|not one of your keys"):
         phone.ask(host, PhoneKey().decide(request, "approve", denied.code))
     phone.ask(host, key.decide(request, "deny", denied.code))
@@ -81,7 +85,7 @@ def test_a_chosen_action_waits_for_the_phone_and_only_its_answer_lets_it_happen(
     with pytest.raises(NodeError, match="waits for the person's approval"):
         link()
 
-    again = autoapprove.request(agent, [Ask("link_write", other.board)])
+    again = autoapprove.request(agent, [Ask("link_write", f"{given.board}>{other.board}")])
     [request] = phone.ask(host, {"op": "approvals"})["approvals"]
     phone.ask(host, key.decide(request, "approve_repeat", again.code))
     assert agent.call("approval_status", id=again.id)["state"] == "approved"

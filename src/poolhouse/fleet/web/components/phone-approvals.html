@@ -23,7 +23,8 @@
     for (const device of devices) {
       try {
         const told = await W.post(`/ui/agent-devices/${device.device}`, {op:"approvals"});
-        computers.push({...device, ...told, mine, error:""});
+        // The pool's own row goes last: what a computer says of itself cannot name another one to sign for or send to.
+        computers.push({...told, ...device, mine, error:""});
       } catch (error) { computers.push({...device, error:String(error.message ?? error)}); }
     }
   }
@@ -54,7 +55,7 @@
 
   function request(computer, each) {
     const answer = (text, decision, pick) => node("button", {type:"button", class:"small", onclick:() => act(async () => {
-      const signed = await ask("sign_decision", {challenge:JSON.stringify(each.challenge), decision, computer:computer.name});
+      const signed = await ask("sign_decision", {challenge:JSON.stringify(each.challenge), decision, computer:computer.name, node:computer.device});
       await send(computer, {op:"decide", id:each.id, decision, pick, ...signed});
     })}, text);
     const approve = each.repeat > 0 ? "approve_repeat" : "approve";

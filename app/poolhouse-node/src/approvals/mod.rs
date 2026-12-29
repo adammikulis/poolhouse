@@ -119,7 +119,7 @@ impl Approval {
 
     /// The key that alone decides this request: the phone's, when it asks for an action the person chose to approve there.
     pub fn phone(&self, node: &crate::node::Node) -> Option<String> {
-        self.asks().iter().find_map(|k| node.waits.key_for(&node.members, k["action"].as_str().unwrap_or("")).map(str::to_string))
+        self.asks().iter().find_map(|k| node.waits.key_for(node, k["action"].as_str().unwrap_or("")).map(str::to_string))
     }
 
     pub fn pending(&self) -> bool {
