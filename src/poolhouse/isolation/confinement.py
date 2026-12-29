@@ -35,6 +35,7 @@ from poolhouse import activity, coding_policy, folders, home as state_home, loop
 from poolhouse.activity import source_snapshot
 from poolhouse.isolation import (
     client as client_module,
+    closed_box,
     history,
     preflight,
     prompt_watch,
@@ -45,20 +46,31 @@ from poolhouse.isolation import (
 )
 from poolhouse.isolation.attestation import attest
 from poolhouse.isolation.bounds import Bounds, Watch, derive
-from poolhouse.isolation.capability import UNCOVERED, require_capable
+from poolhouse.isolation.capability import require_capable, uncovered
 from poolhouse.isolation.environment import Inputs, environment
 from poolhouse.isolation.grants import Grant
 from poolhouse.isolation.model_bridge import Lease, ModelBridge
 from poolhouse.isolation.notices import HEAD, Notice
 from poolhouse.isolation.ports import PortBridge
-from poolhouse.isolation.profile import Profile, base_python, build, granted_reads, search_path
+from poolhouse.isolation.profile import (
+    Profile,
+    build,
+    granted_reads,
+    search_path,
+)
 from poolhouse.isolation.proof import Proof, Services, run as run_proof
 from poolhouse.isolation.publication import Refusal
 from poolhouse.isolation.refusals import IsolationFailed
 from poolhouse.isolation.session_bridge import Handlers, SessionBridge, Terms
 from poolhouse.isolation.spec import Spec
 from poolhouse.isolation.workspace import Launch, Published, Session, Turn, tally
-from poolhouse.sandbox import Started, process_tree, spawn, windows
+from poolhouse.sandbox import (
+    Started,
+    process_tree,
+    spawn,
+    windows,
+    windows_container,
+)
 from poolhouse.sandbox.run import HOOKS
 from poolhouse.serve import leases
 
@@ -97,6 +109,8 @@ class Context:
     rendering that says it `Rendering.serves`. Empty where the box has a loopback of its own (Linux)."""
     temp: str = ""
     """The launch's own temporary folder, the box's ``TMPDIR``; empty where the agent home's holds the temporary files (Linux)."""
+    closed: bool = False
+    """A closed Windows box: a harness whose runtime cannot start a stdio MCP server there (Codex) is told to reach `lead` from its shell."""
 
     def client_argv(self, *words: str) -> list[str]:
         """The command a confined process runs to reach the session bridge: ``words`` are the client's own (`hook pre`, `workspace inbox`, `mcp`)."""
@@ -420,6 +434,8 @@ class Confinement:
                 with contextlib.suppress(OSError, RuntimeError, ValueError):
                     service.stop()
             _removed(self.made.scratch)
+            if self.profile.policy.closed:
+                windows_container.delete(self.profile.policy.identity)
             activity.record("isolation.launch", subject=self.plan.agent, outcome="ended",
                             meta={"digest": self.profile.digest, "applied": len(self.turn.applied) if self.turn else 0,
                                   "refused": len(self.turn.refused) if self.turn else 0})
@@ -467,12 +483,13 @@ def _removed(scratch: list[str]) -> None:
         folders.remove_tree(path)
 
 
-def _new_box() -> str:
-    """The identity of this launch's Windows box, with Poolhouse's state sealed from every box first (`windows.seal`); empty elsewhere."""
+def _new_box(closed: bool) -> str:
+    """The identity of this launch's Windows box (the AppContainer of a ``closed`` one), with Poolhouse's state sealed from every box first
+    (`windows.seal`); empty elsewhere."""
     if sys.platform != "win32":
         return ""
-    windows.seal(state_home.home())   # a box reads what the account reads, and must not read Poolhouse's keys
-    return windows.new_sid()
+    windows.seal(state_home.home())   # an open box reads what the account reads, and must not read Poolhouse's keys
+    return windows_container.create() if closed else windows.new_sid()
 
 
 def _agent_home(scratch: list[str]) -> Path:
@@ -544,6 +561,19 @@ def _window(plan: Plan, parts: Parts, taken: tuple[int, ...]) -> PortBridge | No
     return bridge
 
 
+def _window_shim(agent_home: Path) -> tuple[str, ...]:
+    """Write the module that keeps a Python of the box to its window of ports; the folder its import path is given."""
+    _write(agent_home / "lib" / "sitecustomize.py", Path(loopback_window.__file__).read_text(encoding="utf-8"))
+    return (str(agent_home / "lib"),)
+
+
+def _rendered(agent_home: Path, files: Mapping[str, str]) -> list[str]:
+    """Write the harness's rendered ``files`` into the agent home, read-only; their paths."""
+    for name, text in files.items():
+        _write(agent_home / name, text)
+    return [str(agent_home / name) for name in files]
+
+
 def prepare(plan: Plan) -> Confinement:
     """The one door to a harness: stage the project, start the bridges, write the harness's files, build the profile and prove it. Raises
     `IsolationRefused` before anything is made when this computer cannot confine, and `IsolationFailed` when the proof finds the confinement open;
@@ -552,7 +582,8 @@ def prepare(plan: Plan) -> Confinement:
     require_capable(Spec(plan.harness, "", "", "", 0, project=plan.project, interactive=plan.interactive, driven_by=plan.driven_by))
     session = Session.begin(Launch(plan.project, str(state_home.state("isolation")), plan.agent, plan.notice, plan.conversation))
     parts = Parts()
-    parts.admission.box = box = _new_box()
+    closed = bool(plan.driven_by) and sys.platform == "win32"   # a launch nobody here drives: its box reads and reaches only what it is given
+    parts.admission.box = box = _new_box(closed)
     stack, scratch = parts.stack, parts.scratch
     staged = time.monotonic()
     proved: Proof | None = None
@@ -568,33 +599,29 @@ def prepare(plan: Plan) -> Confinement:
         stage = str(session.stage.physical)
         server = _server_folder(parts)
         temp = _temporary(parts)
-        context = Context(agent_home, agent_home / HARNESS_DIRECTORIES[plan.harness], stage,
-                          base_python() if box else os.path.realpath(sys.executable), str(client), bridge.path,
-                          os.getpid(), f"http://127.0.0.1:{model.port}", plan.lease.alias, plan.lease.window, model.token,
-                          f"{server}/server" if server else "", temp)
+        view = closed_box.view(closed, parts, (plan.binary, install_tree(plan.binary)), model.port, (stage, agent_home))
+        context = Context(view.home, view.home / HARNESS_DIRECTORIES[plan.harness], view.seen(stage), view.python, view.seen(str(client)),
+                          bridge.path, os.getpid(), f"http://127.0.0.1:{view.port}", plan.lease.alias, plan.lease.window, model.token,
+                          f"{server}/server" if server else "", temp, closed)
         rendering = plan.render(context)
         window = _window(plan, parts, (model.port,))
-        shims: tuple[str, ...] = ()
-        if window is not None:
-            _write(agent_home / "lib" / "sitecustomize.py", Path(loopback_window.__file__).read_text(encoding="utf-8"))
-            shims = (str(agent_home / "lib"),)
-        argv = (os.path.realpath(rendering.argv[0]), *rendering.argv[1:])   # the harness is run by its real path: its link is the person's
-        frozen = [str(client), str(agent_home / "bin"), *shims]
-        for name, text in rendering.files.items():
-            _write(agent_home / name, text)
-            frozen.append(str(agent_home / name))
-        spec = Spec(plan.harness, stage, str(agent_home), install_tree(plan.binary), model.port, bridge.path, 0, session.patches, plan.project,
+        shims = view.shims if window is None else _window_shim(agent_home)
+        argv = (view.program(rendering.argv[0]), *rendering.argv[1:])
+        frozen = [str(client), str(agent_home / "bin"), *((str(agent_home / "lib"),) if shims else ()), *_rendered(agent_home, rendering.files)]
+        spec = Spec(plan.harness, stage, str(agent_home), view.install, view.port, bridge.path, 0, session.patches, plan.project,
                     plan.policy, plan.interactive, tuple(frozen), server if rendering.serves else "", session.reads,
-                    tuple(window.ports) if window else (), window.path if window else "", temp, _withheld(plan.upstream), box)
-        env = environment(Inputs(plan.harness, str(agent_home), search_path(spec, plan.grants), context.base_url, model.token, plan.lease.alias,
-                                 plan.lease.window, plan.interactive, {}, plan.extras, (*shims, *session.sources),
+                    tuple(window.ports) if window else (), window.path if window else "", temp, _withheld(plan.upstream), box,
+                    closed, view.mirrored, view.git, view.helper, view.seen(stage) if closed else "")
+        env = environment(Inputs(plan.harness, str(view.home), search_path(spec, plan.grants), context.base_url, model.token, plan.lease.alias,
+                                 plan.lease.window, plan.interactive, {}, plan.extras, (*shims, *(view.seen(each) for each in session.sources)),
                                  window.setting if window else "", temp,
                                  json.dumps(context.client_argv("test")) if _runs_tests_outside(plan) else ""))
         bounds = plan.bounds or derive(stage)
         parts.watch = None if bounds is None else Watch(bounds, (stage, str(agent_home), *([temp] if temp else [])))
         profile = build(spec, plan.grants, env, None if bounds is None else bounds.limits())
         granted = toolchain.runnable(grant.subject for grant in plan.grants if grant.kind == "toolchain")
-        proved = (proof_windows.run if box else run_proof)(profile, Services(model.port, bridge.path, granted))
+        reached = Services(view.port, bridge.path, granted, (model.port, *_withheld(plan.upstream)) if closed else ())
+        proved = (proof_windows.run if box else run_proof)(profile, reached)
         found = preflight.run(profile, history.committed(session.root))
         untraced = ("The proof could not measure whether the box stops a process of yours tracing another: this computer lets one do that with no box "
                     "too (debugging is enabled), and Poolhouse adds no protection against it.") if "P11" in proved.unchecked else ""
@@ -607,9 +634,11 @@ def prepare(plan: Plan) -> Confinement:
     finally:
         if proved is None:
             _abandon(session, stack, scratch)
+            if closed:
+                windows_container.delete(box)
     activity.record("isolation.launch", subject=plan.agent, outcome="proved",
                     meta={"digest": profile.digest, "proof_seconds": proved.seconds, "not_checked": list(proved.unchecked),
-                          "uncovered": sorted(UNCOVERED.get(sys.platform, {})), "grants": [grant.fingerprint for grant in plan.grants]})
+                          "uncovered": sorted(uncovered(sys.platform, closed)), "grants": [grant.fingerprint for grant in plan.grants]})
     timing = {"stage": round(staged - began, 3), "proof": proved.seconds, "prepare": round(time.monotonic() - began, 3)}
     return Confinement(plan, Made(profile, proved, session, stack, scratch, parts.admission, agent_home, context.config, argv, timing, parts.turns,
-                                  parts.watch, lacks, found.untested), stage)
+                                  parts.watch, lacks, found.untested), profile.start or stage)

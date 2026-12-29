@@ -226,7 +226,13 @@ class Policy:
     """Linux and WSL only: (source, target, writable), a directory bound at another path inside the namespace, such as the stage at the person's
     own project path. Another platform refuses a policy that holds one."""
     identity: str = ""
-    """Windows only: the SID of the box, which its grants name (`sandbox.windows.new_sid`); one is made for each start where it is empty."""
+    """Windows only: the SID of the box, which its grants name (`sandbox.windows.new_sid`, or for a ``closed`` box `sandbox.windows_container.create`);
+    one is made for each start where it is empty."""
+    closed: bool = False
+    """Windows only: a closed box (an AppContainer). It reads what it is granted and what every program may (Windows' own folders and the installed
+    programs), and reaches no network but its own loopback, which ``helper`` carries further."""
+    helper: tuple[str, ...] = ()
+    """A closed box only: a command run in the box beside the command, which says ``ready`` on standard output before the command starts."""
     open: bool = False
     """macOS only: an open box. The process may do what it could in a shell, the GPU, browsers, the installed programs and this machine's loopback
     among it, and is refused named harms (`sandbox.seatbelt_open`): it writes only ``write``, reads nothing of a ``private`` tree that no tree of
@@ -243,6 +249,8 @@ class Policy:
             raise PolicyError("open: only the macOS backend has an open box")
         if self.net.mode == NetMode.HOST and sys.platform != "win32":
             raise PolicyError("net: only the Windows box leaves the host's network to the process")
+        if (self.closed or self.helper) and (sys.platform != "win32" or not self.closed):
+            raise PolicyError("closed: only the Windows box is closed or runs a helper")
         if self.binds and sys.platform != "linux":
             raise PolicyError("binds: only the Linux and WSL backends can bind a directory at another path")
         for source, target, _ in self.binds:

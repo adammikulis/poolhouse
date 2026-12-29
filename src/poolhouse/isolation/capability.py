@@ -29,7 +29,7 @@ from poolhouse.sandbox.backend import Backend
 from poolhouse.sandbox.confinement import confined
 from poolhouse.sandbox.run import backend as platform_backend
 
-__all__ = ["GUARANTEES", "WATCHABLE", "Entry", "Report", "Seen", "capability", "cause_of", "drop_cache", "lan_address", "require_capable"]
+__all__ = ["GUARANTEES", "WATCHABLE", "Entry", "Report", "Seen", "capability", "cause_of", "drop_cache", "lan_address", "require_capable", "uncovered"]
 
 GUARANTEES = {
     "G1": "Nothing private is readable: no home folder, other volume, other program's temporary files or settings of an installed service, beyond "
@@ -78,7 +78,22 @@ UNCOVERED = {"win32": {
     "G11": "Processes, memory, processor time and disk are not bounded.",
     "G13": "Hardware serial numbers and machine identifiers can be read.",
 }}
-"""What a platform's box does not hold, guarantee by guarantee, each in the words the report and the launch say."""
+"""What a platform's box does not hold, guarantee by guarantee, each in the words the report and the launch say. On Windows this is the open box of a
+person's own launch."""
+UNCOVERED_CLOSED = {"win32": {
+    "G3": UNCOVERED["win32"]["G3"],
+    "G5": "A named pipe another program grants to every AppContainer can be reached.",
+    "G9": UNCOVERED["win32"]["G9"],
+    "G11": UNCOVERED["win32"]["G11"],
+    "G13": UNCOVERED["win32"]["G13"],
+}}
+"""The same for the closed box, an AppContainer, that a launch nobody at this computer drives gets."""
+CLOSED_HOW = {
+    "G1": "it reads what it is granted, Windows' own folders and the installed programs",
+    "G2": "it writes the stage, the agent home and its own temporary folder",
+    "G4": "it has no network capability, so it reaches no network and no loopback but its own, and nothing outside it reaches what it binds",
+    "G6": "it opens no process that is not in the box", "G8": "the credential manager and the credential files of the account are refused to it",
+}
 HOW = {
     "G1": "reads of the private trees are refused unless a tree inside them is granted", "G2": "file writes are denied by default and granted by path",
     "G3": "the control names are frozen in the stage, in every case and through every ancestor",
@@ -224,20 +239,29 @@ def _apparmor_restricts() -> bool:
         return False
 
 
-def _entries(family: str, blocked: str, remedy: str) -> tuple[Entry, ...]:
+def uncovered(family: str, closed: bool) -> Mapping[str, str]:
+    """What the box of ``family`` does not hold: the open one, or the ``closed`` one a launch nobody here drives gets."""
+    return (UNCOVERED_CLOSED if closed else UNCOVERED).get(family, {})
+
+
+def _entries(family: str, blocked: str, remedy: str, closed: bool = False) -> tuple[Entry, ...]:
     """The thirteen entries: the table of 5.5 for ``family`` when a backend can run, every one unenforceable with ``blocked`` when not."""
     if blocked or family not in ENFORCED_BY:
         return tuple(Entry(each, "unenforceable", "", blocked, remedy) for each in GUARANTEES)
     mechanism, evidence = ENFORCED_BY[family]
+    closed = closed and family in UNCOVERED_CLOSED
+    if closed:
+        mechanism = "an AppContainer with no capability for any network, in a job"
     out = []
     for each in GUARANTEES:
-        if missing := UNCOVERED.get(family, {}).get(each):
+        if missing := uncovered(family, closed).get(each):
             out.append(Entry(each, "uncovered", "", missing, evidence=evidence))
             continue
         resources = RESOURCES[family] if each == "G11" else {}
         state = ("watched" if "watched" in resources.values() else "enforced") if each == "G11" else \
             "watched" if each == "G10" and family == "darwin" else "enforced"
-        how = FLAVOUR.get(each, {}).get(family, HOW[each])
+        how = CLOSED_HOW.get(each) if closed else None
+        how = how or FLAVOUR.get(each, {}).get(family, HOW[each])
         out.append(Entry(each, state, f"{mechanism}: {how}", evidence=evidence, resources=resources))
     return tuple(out)
 
@@ -312,8 +336,11 @@ def capability(spec: Spec | None = None, *, via: Backend | None = None, stage_fr
     base = _computed(via) if via is not None else _CACHE.setdefault(key, _computed(None))
     if spec is None:
         return base
-    return Report(base.platform, base.backend, base.backend_version, base.os_build, base.guarantees, base.exposures,
-                  _launch_facts(spec, base.guarantees, stage_free, need), base.unchecked)
+    guarantees = base.guarantees
+    if spec.driven_by and getattr(chosen, "closes", False) and base.platform in UNCOVERED_CLOSED and all(each.state != "unenforceable" for each in guarantees):
+        guarantees = _entries(base.platform, "", "", closed=True)   # such a launch gets the closed box
+    return Report(base.platform, base.backend, base.backend_version, base.os_build, guarantees, base.exposures,
+                  _launch_facts(spec, guarantees, stage_free, need), base.unchecked)
 
 
 def require_capable(spec: Spec | None = None, *, via: Backend | None = None) -> Report:

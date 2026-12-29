@@ -32,7 +32,7 @@ from poolhouse.sandbox import Limits, Net, Policy
 from poolhouse.sandbox.policies import SYSTEM_EXEC, SYSTEM_ROOT, interpreter_programs
 from poolhouse.sandbox.run import fair_share
 
-__all__ = ["Profile", "base_python", "build", "granted_reads", "interpreter_reads", "search_path"]
+__all__ = ["Profile", "base_python", "build", "git_directory", "granted_reads", "interpreter_reads", "search_path"]
 
 GIT_DIRECTORY = ".git"
 """The stage's git directory, which the launcher reads again after the run (its index names what is captured): a session reads it, so `git diff` and
@@ -58,6 +58,10 @@ class Profile:
     harness: str = ""
     interactive: bool = False
     read_only: bool = False
+    python: str = ""
+    """Windows: the interpreter the box reads and runs."""
+    start: str = ""
+    """A closed Windows box: where a process of it starts (`Spec.start`); empty for ``stage``."""
 
     def refuses_write(self, path: str) -> bool:
         """Whether this profile lets nothing write ``path`` (absolute): it is in no tree a session writes, in a private one that no tree it writes
@@ -90,7 +94,7 @@ def interpreter_reads() -> tuple[str, ...]:
     return tuple(sorted({os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix)}))
 
 
-def _git_directory() -> tuple[str, ...]:
+def git_directory() -> tuple[str, ...]:
     """The directory of a git a confined shell runs first: not Apple's `/usr/bin/git`, a selector that only hands on to another one."""
     found = safelaunch.which("git")
     real = os.path.realpath(found) if found else ""
@@ -104,7 +108,7 @@ def _digest(policy: Policy, grants: Sequence[Grant], spec: Spec) -> str:
             "net": [policy.net.mode.value, policy.net.ports, policy.net.accept, policy.net.refused], "env": sorted(policy.env), "strict": policy.strict,
             "open": policy.open, "private": policy.private,
             "preferences": policy.preferences, "user_records": policy.user_records,
-            "deny_write": policy.deny_write, "unix_sockets": policy.unix_sockets, "unix_namespaces": policy.unix_namespaces,
+            "deny_write": policy.deny_write, "unix_sockets": policy.unix_sockets, "unix_namespaces": policy.unix_namespaces, "closed": policy.closed,
             "signal_children": policy.signal_children, "read_metadata": policy.read_metadata, "read_files": policy.read_files,
             "limits": [policy.limits.processes, policy.limits.wall_seconds, policy.limits.cpu_seconds, policy.limits.file_bytes,
                        policy.limits.open_files], "gpu": policy.gpu,
@@ -133,7 +137,7 @@ def build(spec: Spec, grants: Sequence[Grant] = (), env: Mapping[str, str] | Non
     own = () if spec.read_only_stage else (spec.stage, spec.home)
     """What an editing session runs of its own: the programs it wrote, a project's `scripts/test` among them. It already runs them through a shell
     or an interpreter, in this same box, so this reaches nothing new."""
-    readable = [spec.stage, spec.install, *interpreter_reads(), *system_toolchain(), *_git_directory(), *reads, *spec.environments,
+    readable = [spec.stage, spec.install, *interpreter_reads(), *system_toolchain(), *git_directory(), *reads, *spec.environments,
                 *([spec.patches] if spec.patches else []),
                 *((*toolchain.installed().values(), *toolchain.interpreter_trees()) if opened else ())]
     ports = (spec.model_port, *([spec.proxy_port] if spec.proxy_port else []))
@@ -141,7 +145,7 @@ def build(spec: Spec, grants: Sequence[Grant] = (), env: Mapping[str, str] | Non
         else Net.only(*ports, accept=spec.window)
     policy = Policy(f"coding-{spec.harness}", read=tuple(dict.fromkeys(readable)), write=tuple(writable),
                     exec=tuple(dict.fromkeys([*SYSTEM_EXEC, *interpreter_programs(), spec.install, *system_toolchain(), *runs,
-                                              *_git_directory(), *spec.environments, *own])),
+                                              *git_directory(), *spec.environments, *own])),
                     net=net, env=dict(env or {}), strict=True, signal_children=True, preferences=PREFERENCES.get(spec.harness, ()), user_records=True,
                     unix_sockets=tuple(each for each in (spec.session_socket, spec.window_socket) if each),
                     unix_namespaces=(spec.server,) if spec.server else (),
@@ -154,21 +158,30 @@ def build(spec: Spec, grants: Sequence[Grant] = (), env: Mapping[str, str] | Non
 
 
 def _windows(spec: Spec, grants: Sequence[Grant], env: Mapping[str, str] | None, limits: Limits | None) -> Profile:
-    """The profile of a Windows box (`sandbox.windows`): the same trees as elsewhere, the whole network (which that box does not confine) and no
+    """The profile of a Windows box (`sandbox.windows`): the same trees as elsewhere and, for a ``closed`` box, the model port of its own loopback
+    alone; for the open box of a person's own launch the whole network, which it does not confine. No
     socket, since the session bridge is a pipe that grants the box itself. A control name is frozen where it exists."""
     reads = granted_reads(grants)
     runs = [each for grant in grants if grant.kind == "toolchain" for each in toolchain.reach(grant.subject)]
     writable = [spec.home] if spec.read_only_stage else [spec.stage, spec.home]
-    interpreter = os.path.realpath(sys.base_prefix)
-    readable = [spec.stage, spec.install, interpreter, *_git_directory(), *reads, *spec.environments, *([spec.patches] if spec.patches else [])]
+    python = spec.python or base_python()
+    interpreter = str(Path(python).parent) if spec.closed else os.path.realpath(sys.base_prefix)
+    git = _windows_git(spec)
+    readable = [spec.stage, spec.install, interpreter, *git, *reads, *spec.environments, *([spec.patches] if spec.patches else [])]
     policy = Policy(f"coding-{spec.harness}", read=tuple(dict.fromkeys(readable)), write=tuple(writable),
-                    exec=tuple(dict.fromkeys([*SYSTEM_EXEC, base_python(), spec.install, *runs, *_git_directory()])),
-                    net=Net.host(), env=dict(env or {}), identity=spec.identity,
+                    exec=tuple(dict.fromkeys([*SYSTEM_EXEC, python, spec.install, *runs, *git])),
+                    net=Net.only(spec.model_port) if spec.closed else Net.host(), env=dict(env or {}), identity=spec.identity,
+                    closed=spec.closed, helper=spec.helper,
                     deny_write=tuple(each for each in (*(str(Path(spec.stage) / name) for name in (*CONTROL_PREFIXES, GIT_DIRECTORY)), *spec.frozen)
                                      if os.path.lexists(each)),
                     limits=limits or Limits(wall_seconds=None, output_bytes=None))
     return Profile(policy, spec.stage, spec.home, search_path(spec, grants), tuple(grants), _digest(policy, grants, spec), spec.harness,
-                   spec.interactive, spec.read_only_stage)
+                   spec.interactive, spec.read_only_stage, python, spec.start)
+
+
+def _windows_git(spec: Spec) -> tuple[str, ...]:
+    """The folder of the git a Windows box runs: in a closed box the one it reads (`Spec.git`)."""
+    return (spec.git,) if spec.git else git_directory()
 
 
 def search_path(spec: Spec, grants: Sequence[Grant] = ()) -> tuple[str, ...]:
@@ -178,13 +191,13 @@ def search_path(spec: Spec, grants: Sequence[Grant] = ()) -> tuple[str, ...]:
     if sys.platform == "win32":
         system = SYSTEM_ROOT
         programs = (Path(rf"{Path(system).drive}\Program Files") / each for each in WINDOWS_PROGRAMS)
-        return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *_git_directory(), rf"{system}\System32", system,
-                                    rf"{system}\System32\WindowsPowerShell\v1.0", str(Path(base_python()).parent),
+        return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *_windows_git(spec), rf"{system}\System32", system,
+                                    rf"{system}\System32\WindowsPowerShell\v1.0", str(Path(spec.python or base_python()).parent),
                                     *(str(each) for each in programs if each.is_dir()),
                                     *(str(Path(grant.subject) / "bin") for grant in grants if grant.kind == "toolchain"))))
     own = (Path(each) / (".bin" if Path(each).name == "node_modules" else "bin") for each in spec.environments)
     person = (str(home.user_home() / each) for each in PERSONAL_PROGRAMS) if sys.platform == "darwin" else ()
     local = tuple(each for each in system_toolchain() if each.endswith("/bin"))
-    return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *(str(each) for each in own if each.is_dir()), *_git_directory(), *local, *SYSTEM_EXEC,
+    return tuple(dict.fromkeys((str(Path(spec.home) / "bin"), *(str(each) for each in own if each.is_dir()), *git_directory(), *local, *SYSTEM_EXEC,
                                 *(str(Path(grant.subject) / "bin") for grant in grants if grant.kind == "toolchain"),
                                 *(os.path.realpath(each) for each in person if Path(each).is_dir()))))

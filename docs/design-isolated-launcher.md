@@ -864,7 +864,7 @@ box (`sandbox/windows.py`, `sandbox/windows_start.py`) is staged, proved (`isola
 | Processes | a job object ends them with the session and holds them from the desktop and the clipboard; the box has a console of its own, and Low refuses another process's memory, threads and handles |
 | Shell | PowerShell: the bash that git ships cannot start under such a token, so Claude Code's `Bash` tool is disallowed |
 
-**What it does not hold**, said by the report (`isolation.capability`, state `uncovered`) and at the launch:
+**What the open box, above, does not hold**, said by the report (`isolation.capability`, state `uncovered`) and at the launch:
 
 - G1, G8: what the account reads, credential files in the home folder among it (not Poolhouse's state, not the Credential Manager).
 - G4, G5: the network, whole, the model server's port included; named pipes and sockets other programs leave open.
@@ -872,14 +872,28 @@ box (`sandbox/windows.py`, `sandbox/windows_start.py`) is staged, proved (`isola
 - G2, G3: folders Windows labels Low and another running box's working copy; a control name that does not exist yet (publication refuses it, 4.4).
 - G9, G11, G13: screen, camera and microphone; bounds on processes, memory and disk; machine identifiers.
 
-While G1 or G4 is uncovered the box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
+**The closed box.** A launch nobody at this computer drives (`Spec.driven_by`: a job worker, a guest connection) runs in an AppContainer of its own
+with no network capability (`sandbox.windows_container`), which holds G1, G4 and G5's network. A person's own launch keeps the open box.
+
+| | What holds it |
+|---|---|
+| Files | it reads and writes only what an entry grants its SID. It ignores mandatory labels and deny entries where such an entry grants it, so a frozen path inside its copy has inheritance cut and grants it reading only |
+| Network | no capability: the internet, the LAN, DNS and every loopback but its own are refused, and nothing outside it reaches a port it listens on |
+| The model | a relay in the box (`sandbox.windows_relay`) listens on its loopback and carries each connection over a named pipe only it is granted to the model bridge; Codex, which cannot start a stdio MCP server there, reaches `lead` through the same program over HTTP |
+| Programs | what the box cannot read (the interpreter, the harness, git) is copied into Poolhouse's state, two versions kept; no entry is added to a folder of the person's |
+| Paths | the working copy and the home are drive letters of the logon session (no administrator), since it reads no folder above the ones granted |
+
+Not held by it: G3, G9, G11, G13, and a named pipe another program grants to every AppContainer. Known defects: `git init` fails in it; Claude
+Code reports every PowerShell command as failed with exit code 5, though the command ran and its output is returned.
+
+While G1 or G4 is uncovered a box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
 worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) and a guest connection (`--on` another
 person's model, with `--sandbox` or without) are refused at once, with one sentence, in the audit log. What an agent job's or a local agent's
 runner starts is refused every launch already (8.3), and another device's job is refused here because it cannot be boxed.
 
 The account's SID is among the restricting ones because Windows gives a named pipe, and a folder made for its owner alone, to the account and to
 no restricting SID: without it Codex starts no MCP server or command, `asyncio` and `multiprocessing` fail, and so does pytest's `tmp_path`.
-Not used: an AppContainer (its loopback exemption opens every port, and a per-port rule of the Windows Filtering Platform takes an administrator).
+The closed box takes no loopback exemption (it would open every port), so the model reaches it through the relay above and not over the loopback.
 
 Names the Windows stage handles (`folders.spelled`): reparse points and junctions as links, 8.3 short names (`CLAUDE~1`) of a protected name,
 alternate data streams, reserved device names, trailing dots and spaces, and case-insensitive collisions at publication.
@@ -1585,7 +1599,7 @@ conversation's agent home persists instructions between its own turns. **R3** On
 outlive the session, confined and without reach; the barrier reports it and publication is skipped. **R4** Bytes can leave through a granted host: a CONNECT tunnel sends as well as receives, so the body of a request (up to the
 bound of 6.3), its path, sub-domain, headers and timing carry bytes, and a TLS name that differs from the CONNECT name on a
 shared CDN host is invisible to the proxy. **R5** The profile language of Seatbelt is not a public interface and the tool is deprecated; the
-proof is the only notice of a change. **R6** A Windows box does not confine the network, reads, the ending of processes or one box from another (5.4). **R7** The exposures of 5.7
+proof is the only notice of a change. **R6** An open Windows box does not confine the network, reads, the ending of processes or one box from another (5.4). **R7** The exposures of 5.7
 stay visible: on macOS the name, pid, parent pid and user id of other processes and the machine class and host name, on Linux the
 `/etc` account and host files. **R8** A file that runs only because another file names it is not listed as one that runs later (4.4.1).
 **R9** (a rule with a residual) A widening argument comes only from the task the person gave the launching session or from a

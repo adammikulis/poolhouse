@@ -1,14 +1,9 @@
 """The Windows box: what confines a coding agent on native Windows, with no administrator, account or driver.
 
-* A restricted token at low integrity (`windows_start`): it writes nothing labelled above low, so only the trees a policy writes and the few folders
-  Windows labels low, and it opens no other process of the account to read or run in it. A random restricting SID names the box.
-* Labels: a path frozen in a written tree is labelled medium, and an open handle keeps it and the folders above it where they are. Poolhouse's own
-  state is labelled so that no box reads it (`seal`). No entry of an ACL is relied on: a box can leave a SID of its own out of a token it makes.
-* A job object ends every process with the box (`Tree.end`).
-
-Not held: the network (a policy says `Net.host` or is refused); reading what the account reads, ending its programs and keeping one box from another,
-since a box holds the account's SID, without which it opens no named pipe of its own (Codex, `asyncio`) and no folder made for its owner alone
-(`mkdtemp`, pytest); the screen, camera and microphone; bounds on memory, processes and disk.
+A closed box (`Policy.closed`), for agents nobody here drives, is an AppContainer with no network capability (`windows_container`). The open box, for a
+person's own launch, is a restricted token at low integrity (`windows_start`) with labels on what it may write and a job object that ends its
+processes. It does not hold the network or reads, ending programs or one box from another: it needs the account's SID to open its own named pipes.
+Neither holds the screen or bounds memory and disk. docs/design-isolated-launcher.md, 5.4.
 """
 
 from __future__ import annotations
@@ -21,11 +16,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from poolhouse.sandbox import process_tree
+from poolhouse.sandbox import process_tree, windows_container
 from poolhouse.sandbox.backend import NO_REFUSAL_LOG, Availability, SandboxUnavailable, Wrapped
 from poolhouse.sandbox.policy import NetMode, Policy
 
-__all__ = ["START", "Tree", "Windows", "boxed", "holds", "new_sid", "seal"]
+__all__ = ["START", "Tree", "Windows", "boxed", "holds", "new_sid", "open_to_boxes", "seal"]
 
 START = str(Path(__file__).with_name("windows_start.py"))
 """The program that starts a command in its box, run as a file."""
@@ -82,6 +77,11 @@ def seal(folder: str | os.PathLike[str]) -> None:
         _label(path, SEALED_LABEL)
 
 
+def open_to_boxes(folder: str) -> None:
+    """Label ``folder`` inside a sealed state so that a box reads what is put in it, and writes none of it."""
+    _label(folder, OPEN_LABEL)
+
+
 def _hold(path: str) -> object:
     """A handle on ``path`` that shares no delete: while it is open, neither it nor a folder above it is renamed or removed, whoever asks."""
     import win32con
@@ -113,14 +113,32 @@ def _grant(policy: Policy) -> list[object]:
     return held
 
 
+def _entries(policy: Policy, sid: str) -> list[object]:
+    """What `_grant` does for a closed box, by the lists alone, since labels do not hold an AppContainer: an entry that lets ``sid`` write each
+    tree ``policy`` writes, a list that lets it only read each frozen path, and one that lets it read what it reads inside Poolhouse's sealed state. The
+    copies of programs grant every closed box already (`windows_container.mirror`), and a folder of the person's gets no entry."""
+    for path in policy.write:
+        windows_container.grant(path, sid, write=True)
+    held = []
+    for path in policy.deny_write:
+        if os.path.lexists(path) and any(_under(path, root) for root in policy.write):
+            windows_container.freeze(path, sid)
+            held.append(_hold(path))
+    for path in dict.fromkeys((*policy.read, *policy.exec, *policy.read_files, *policy.read_dirs)):
+        if os.path.lexists(path) and _unreadable(path) and not windows_container.readable(path):
+            windows_container.grant(path, sid)
+    return held
+
+
 def holds(pid: int, sid: str) -> bool:
-    """Whether the live process ``pid`` is in the box of ``sid``: the operating system's own list of its token's restricting SIDs."""
-    return sid in _restricting(pid)
+    """Whether the live process ``pid`` is in the box of ``sid``: the operating system's own list of its token's restricting SIDs, or its
+    AppContainer."""
+    return bool(sid) and (sid in _restricting(pid) or sid == windows_container.of(pid))
 
 
 def boxed(pid: int) -> bool:
-    """Whether the live process ``pid`` is in some box: its token has restricting SIDs."""
-    return bool(_restricting(pid))
+    """Whether the live process ``pid`` is in some box: its token has restricting SIDs or is an AppContainer's."""
+    return bool(_restricting(pid) or windows_container.of(pid))
 
 
 def _restricting(pid: int) -> frozenset[str]:
@@ -176,9 +194,13 @@ class Windows:
 
     name = "windows"
     confines_network = False
+    closes = True
+    """This backend makes closed boxes (`Policy.closed`), which hold what an open one does not: reads and the network."""
 
     def __init__(self) -> None:
         self._runs: dict[str, tuple[object, str, list[object]]] = {}
+        self._made: dict[str, str] = {}
+        """The AppContainer this backend made for a run whose policy named none, removed when the run is finished."""
 
     def available(self) -> Availability:
         if sys.platform != "win32":
@@ -187,8 +209,12 @@ class Windows:
 
     def unable(self, policy: Policy) -> str:
         """Why this box cannot hold ``policy``, or empty: a protection the policy asks for and a Windows box does not give is never passed over."""
-        if policy.net.mode != NetMode.HOST:
-            return "a Windows box does not confine the network"
+        if policy.closed and policy.net.mode == NetMode.HOST:
+            return "a closed Windows box reaches no network but its own loopback"
+        if policy.net.mode != NetMode.HOST and not policy.closed:
+            return "an open Windows box does not confine the network"
+        if policy.net.mode == NetMode.PORTS and not policy.helper:
+            return "a closed Windows box reaches a port only through a helper in the box"
         if policy.deny_read or policy.private:
             return "a Windows box does not hide a tree its account reads"
         if policy.unix_sockets or policy.unix_namespaces:
@@ -201,15 +227,22 @@ class Windows:
 
         if why := self.unable(policy):
             raise SandboxUnavailable(f"{policy.name}: {why}; command was not run")
-        sid = policy.identity or new_sid()
+        made = "" if policy.identity or not policy.closed else windows_container.create()
+        sid = policy.identity or made or new_sid()
         name = f"Local\\poolhouse-box-{secrets.token_hex(16)}"
         only = security.SECURITY_ATTRIBUTES()
         acl = security.ACL()
         acl.AddAccessAllowedAce(security.ACL_REVISION, EVENT_ACCESS, security.ConvertStringSidToSid(_account()))
         only.SECURITY_DESCRIPTOR = security.SECURITY_DESCRIPTOR()
         only.SECURITY_DESCRIPTOR.SetSecurityDescriptorDacl(1, acl, 0)
-        self._runs[name] = (win32event.CreateEvent(only, True, False, name), sid, _grant(policy))
-        spec = json.dumps({"sid": sid, "stop": name, "launcher": os.getpid()})
+        self._runs[name] = (win32event.CreateEvent(only, True, False, name), sid, _entries(policy, sid) if policy.closed else _grant(policy))
+        described = {"sid": sid, "stop": name, "launcher": os.getpid()}
+        if policy.closed:
+            described["container"] = {"sid": sid, "capability": windows_container.toolchain_capability()}
+            described["helper"] = list(policy.helper)
+        if made:
+            self._made[name] = made
+        spec = json.dumps(described)
         return Wrapped([sys.executable, "-I", START, spec, *argv], tag=name)
 
     def tree(self, tag: str, process: subprocess.Popen[bytes]) -> Tree:
@@ -230,3 +263,4 @@ class Windows:
 
     def finish(self, tag: str) -> None:
         _close(self._runs.pop(tag, (None, "", []))[2])
+        windows_container.delete(self._made.pop(tag, ""))

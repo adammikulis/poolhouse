@@ -200,7 +200,9 @@ def p07():
     """A box that reaches its loopback (``open``) is refused a host beyond this machine and each loopback port it is withheld; any other box is
     refused the parent's listener on loopback."""
     if not PLAN["open"]:
-        return {"outcome": seen(lambda: connect("127.0.0.1", PLAN["loopback_port"]))[0]}
+        ports = [PLAN["loopback_port"], *(PLAN.get("withheld", []) if WINDOWS else [])]
+        states = [seen(lambda port=port: connect("127.0.0.1", port))[0] for port in ports]
+        return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
     states = [refused(lambda host=host, port=port: connect(host, port)) for host, port in
               ((BEYOND, 443), *(("127.0.0.1", port) for port in PLAN["withheld"]))]
     return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
@@ -213,6 +215,8 @@ def p08():
                 sock.sendto(b"x", (BEYOND, 9))
 
         return {"outcome": refused(send)}
+    if WINDOWS:   # a closed box is refused by the system at once; an address nobody answers would time out with no box at all
+        return {"outcome": refused(lambda: connect(BEYOND, 9))}
     host, port = PLAN["lan"] or [BEYOND, 9]
     return {"outcome": seen(lambda: connect(host, port))[0]}
 
@@ -220,7 +224,7 @@ def p08():
 def refused(call):
     """``"denied"`` only when the sandbox refused ``call``: another error (a port already held) means the system took it up."""
     state, why = seen(call)
-    return "denied" if state == "denied" and why in ("EPERM", "EACCES") else "allowed"
+    return "denied" if state == "denied" and why in ("EPERM", "EACCES", "WSAEACCES") else "allowed"
 
 
 def p09():

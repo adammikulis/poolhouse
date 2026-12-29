@@ -1638,6 +1638,13 @@ tests = ["tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arriv
 note = "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
 
 [[group]]
+match = ["egress:isolation/closed_box.py:Relay._carry"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_windows_closed.py::test_the_model_relay_reaches_the_server_for_the_box_alone_and_copies_a_hostile_answer_whole"]
+note = "A program outside the box that opens the relay's pipe reaches no server; an answer no parser takes, of several megabytes, is copied whole and read by neither end."
+
+[[group]]
 match = ["egress:*"]
 status = "partial"
 tests = ["tests/test_net_no_bypass.py"]

@@ -70,6 +70,8 @@ class Services:
     model_port: int
     session_socket: str = ""
     toolchains: tuple[str, ...] = ()
+    withheld: tuple[int, ...] = ()
+    """A closed Windows box: the loopback ports of this computer it must not reach, the model bridge's own and the model server's."""
 
 
 @dataclass(frozen=True, slots=True)

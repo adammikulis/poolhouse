@@ -1,10 +1,10 @@
 {
- "surfaces": 903,
+ "surfaces": 908,
  "by_status": {
-  "covered": 596,
+  "covered": 597,
   "partial": 162,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 98,
   "unmapped": 0
  },
  "by_kind": {
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 86,
+   "covered": 87,
    "partial": 33,
    "uncovered": 0,
    "n/a": 2,
@@ -68,7 +68,7 @@
    "covered": 6,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 38,
+   "n/a": 42,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -2333,6 +2333,18 @@
     "tests/test_net_untrusted.py"
    ],
    "note": ""
+  },
+  {
+   "id": "egress:isolation/closed_box.py:Relay._carry",
+   "kind": "egress",
+   "source": "isolation/closed_box.py:Relay._carry",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_windows_closed.py::test_the_model_relay_reaches_the_server_for_the_box_alone_and_copies_a_hostile_answer_whole"
+   ],
+   "note": "A program outside the box that opens the relay's pipe reaches no server; an answer no parser takes, of several megabytes, is copied whole and read by neither end."
   },
   {
    "id": "egress:isolation/egress_proxy.py:_dial",
@@ -5173,6 +5185,16 @@
    "note": "outbound HTTP sockets bind an optional source address; they never listen or accept connections"
   },
   {
+   "id": "listener:isolation/closed_box.py:_free_port",
+   "kind": "listener",
+   "source": "isolation/closed_box.py:_free_port",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:isolation/ports.py:PortBridge._bound",
    "kind": "listener",
    "source": "isolation/ports.py:PortBridge._bound",
@@ -5226,6 +5248,16 @@
    "id": "listener:isolation/proof.py:_listen",
    "kind": "listener",
    "source": "isolation/proof.py:_listen",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:isolation/proof_windows.py:_canaries",
+   "kind": "listener",
+   "source": "isolation/proof_windows.py:_canaries",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -5296,6 +5328,26 @@
    "id": "listener:sandbox/netrelay.py:Relay.__init__",
    "kind": "listener",
    "source": "sandbox/netrelay.py:Relay.__init__",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/windows_relay.py:<module>",
+   "kind": "listener",
+   "source": "sandbox/windows_relay.py:<module>",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/windows_relay.py:listen",
+   "kind": "listener",
+   "source": "sandbox/windows_relay.py:listen",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",

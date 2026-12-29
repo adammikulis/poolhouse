@@ -83,6 +83,7 @@ ALLOWED: dict[str, str] = {
     "fleet/launch_health.py": "one request to the daemon's loopback health endpoint, with a guard that refuses any other address and no redirects",
     "isolation/egress_proxy.py": "the sandbox's own way out for the hosts a launch was granted; it resolves each and refuses blocked addresses",
     "isolation/model_bridge.py": "forwards a sandboxed harness to the model server this launch leased or was pointed at",
+    "isolation/closed_box.py": "carries the closed Windows box's one connection to the model bridge on loopback",
     "isolation/probe.py": "the sandbox check, run inside the box, asking the model bridge on loopback",
     "fleet/onboard/routes.py": "asks a member's address for its certificate; a public address "
                                "is refused first and only the pinned certificate counts "

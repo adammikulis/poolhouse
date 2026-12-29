@@ -38,7 +38,7 @@ Backends sit behind one `Backend` protocol (`available`, `wrap`, `denials`):
 |---|---|---|
 | `seatbelt` | macOS, `sandbox-exec -p <profile> -- argv` | implemented, tested against the real tool |
 | `bubblewrap` | Linux, `bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL --die-with-parent --new-session --clearenv ...` | read grants, network denial, the relay for named ports, nested namespaces, capabilities and the process allowance tested on Ubuntu 24.04 (bubblewrap 0.9.0); model relay and GPU discovery tested on WSL |
-| `windows` | native Windows: a restricted token at low integrity in a job object | writes confined to what Windows labels low, Poolhouse's state unreadable and the memory of programs outside a box refused; the network, reads, ending processes and one box from another are not confined ([design](design-isolated-launcher.md), 5.4); tested on Windows 11 with Claude Code and Codex |
+| `windows` | native Windows: a restricted token at low integrity in a job object | writes confined to what Windows labels low, Poolhouse's state unreadable and the memory of programs outside a box refused; the network, reads, ending processes and one box from another are not confined; a launch nobody drives runs in an AppContainer that confines reads and the network ([design](design-isolated-launcher.md), 5.4); tested on Windows 11 with Claude Code and Codex |
 | none | | `run` raises `SandboxUnavailable` and does not start the command |
 
 Untrusted execution fails closed. Running without a sandbox takes an explicit
@@ -316,7 +316,7 @@ exits 1 when one fails.
 
 `LlamaServerBackend(sandboxed=True)` or `POOLHOUSE_SANDBOX_SERVE=1` starts the model under
 the `model_server` policy: the GPU, the binary's install tree, the directories of the files
-on its command line, and the slot-save directory. The Windows box does not confine the network, so a model
+on its command line, and the slot-save directory. The Windows box a model server takes does not confine the network, so a model
 server there is not confined. A confined model has no network and listens on a private Unix socket in
 a short writable directory under `/tmp`. Its trusted supervisor relays the socket through host
 loopback and exits with the model.

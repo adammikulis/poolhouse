@@ -31,6 +31,8 @@ __all__ = ["IDENTITY", "Context", "Direct", "Rendering", "environment", "key_var
 BOXED = ("a Windows sandbox, which does not confine the network" if os.name == "nt" else
          "a sandbox with no network beyond this computer")
 """The box a sandboxed run is said to be in."""
+CLOSED_BOX = "a closed Windows sandbox, with no network but the model"
+"""The box of a run nobody at this computer drives, on Windows (`isolation.closed_box`)."""
 IDENTITY = (sessions.AGENT_ENV, sessions.SUBAGENT_ENV, sessions.TOKEN_ENV, "CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
             "POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS")
 """What names the session a launch was typed in; the harness it starts has a session of its own."""
@@ -153,7 +155,7 @@ def started(args: Any, session: harnessing.Session, how: harnessing.Harness,
     stance = f"permissions {args.permissions if args.sandbox or args.asked else 'your own settings'}; mode {args.execution_mode}"
     if args.sandbox:
         with harnessing.confined(args, session, how, boxed) as confinement:
-            how.say(f"{stance}; working on a copy of {session.cwd}, in {BOXED}; changes arrive when the turn ends")
+            how.say(f"{stance}; working on a copy of {session.cwd}, in {CLOSED_BOX if confinement.profile.policy.closed else BOXED}; changes arrive when the turn ends")
             yield confinement
         return
     with run(how, session, direct) as running:

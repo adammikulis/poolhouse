@@ -102,7 +102,7 @@ def _failed(profile: Profile, command: str | Sequence[str]) -> str:
     argv = [SHELL, "-c", command] if isinstance(command, str) else list(command)
     command = command if isinstance(command, str) else " ".join(command)
     try:
-        done = sandbox.run(argv, bounded, cwd=profile.stage)
+        done = sandbox.run(argv, bounded, cwd=profile.start or profile.stage)
     except (OSError, ValueError, RuntimeError) as why:
         return f"`{command}` did not run: {why}"
     if done.ok:
