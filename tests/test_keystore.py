@@ -21,6 +21,7 @@ from poolhouse.fleet.onboard.signing import SigningKeys
 from poolhouse.keystore import Keystore, Wires
 from poolhouse.sentinel.events import Bus, Event, Severity
 from tests import keystore_support
+from tests.kit.audit_helpers import audit_from_caller
 from tests.onboard_support import Clock
 
 counting = keystore_support.counting
@@ -428,16 +429,12 @@ def test_a_background_process_says_nothing_about_a_prompt_it_will_not_show(tmp_p
 # -- the unlock command -----------------------------------------------------------------------
 
 
-def audit(event: str) -> list[dict]:
-    return [r for r in caller.audit_rows() if r["event"] == event]
-
-
 def test_unlock_runs_for_a_process_with_no_terminal_and_no_prompt_and_the_audit_says_who(counting, capsys):
     from poolhouse.net import cli
 
     assert not caller.is_terminal(sys.stdin) and not caller.is_terminal(sys.stdout) and not caller.marked()
     assert cli.command(["unlock"]) == 0
-    rows = audit("keystore.unlock")
+    rows = audit_from_caller("keystore.unlock")
     assert len(rows) == 1 and rows[0]["who"].startswith("user ")
     assert len(counting.held) == 1
 
@@ -460,7 +457,7 @@ def test_unlock_by_an_agent_runs_too_and_the_audit_names_the_agent(counting, mon
 
     monkeypatch.setenv(marker, "1")
     assert cli.command(["unlock"]) == 0 and len(counting.held) == 1
-    rows = audit("keystore.unlock")
+    rows = audit_from_caller("keystore.unlock")
     assert len(rows) == 1 and rows[0]["who"].startswith(f"agent {marker}")
 
 
@@ -480,7 +477,7 @@ def test_reset_deletes_the_key_for_a_process_no_agent_started_without_a_typed_ac
     assert counting.held and not caller.marked()
     assert cli.command(["keystore-reset"]) == 0 and counting.held == {}
     assert ks.status()["provisioned"] is False
-    rows = audit("ran")
+    rows = audit_from_caller("ran")
     assert [r["action"] for r in rows] == ["keystore-reset"] and rows[0]["who"].startswith("user ")
 
 
@@ -496,9 +493,9 @@ def test_reset_is_refused_to_an_agent_at_once_and_the_key_stays(counting, monkey
     err = capsys.readouterr().err
     assert marker in err and "refused to an agent" in err and "deletes the key that wraps every secret" in err
     assert counting.held == held and counting.calls == calls
-    rows = audit("refused")
+    rows = audit_from_caller("refused")
     assert len(rows) == 1 and rows[0]["action"] == "keystore-reset" and rows[0]["who"].startswith(f"agent {marker}")
-    assert audit("ran") == []
+    assert audit_from_caller("ran") == []
 
 
 # -- current memory store ------------------------------------------------------------------------------------

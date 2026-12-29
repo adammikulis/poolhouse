@@ -1,13 +1,14 @@
 """scripts/testslots.py: a shared worker budget that makes test runs queue instead of piling up."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+from tests.kit.load_helpers import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "testslots.py"
@@ -52,7 +53,7 @@ def _records(tmp_path):
 
 
 def _wait_for_slot(tmp_path, process, label, granted):
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     (tmp_path / "slots").mkdir(exist_ok=True)
     deadline = time.monotonic() + 20
     while True:
@@ -158,18 +159,10 @@ def test_the_run_command_queues_and_hands_the_granted_workers_to_the_command(tmp
     assert bad.returncode == 7                                   # the command's exit status is passed through
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location("testslots", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["testslots"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_the_budget_is_the_base_whatever_the_load(monkeypatch):
     monkeypatch.setenv("DEV_TEST_RESERVED_CORES", "1")
     monkeypatch.delenv("DEV_TEST_BUDGET", raising=False)
-    m = _load()
+    m = load_script(SCRIPT, "testslots")
     monkeypatch.setattr(m, "_cores", lambda: 16)
     for load in (0.1, 31.9, 32.1, 165.0, 500.0):
         monkeypatch.setattr(m.os, "getloadavg", lambda load=load: (load, load, load))
@@ -178,7 +171,7 @@ def test_the_budget_is_the_base_whatever_the_load(monkeypatch):
 
 
 def test_a_pinned_budget_ignores_the_load(monkeypatch):
-    m = _load()
+    m = load_script(SCRIPT, "testslots")
     monkeypatch.setenv("DEV_TEST_BUDGET", "5")
     assert m.budget() == 5
 
@@ -267,7 +260,7 @@ def test_the_first_queued_auto_run_takes_every_free_worker_and_the_next_waits_it
 
 
 def test_nested_live_lease_is_refused_instead_of_queued(tmp_path, monkeypatch):
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     monkeypatch.setenv("DEV_TEST_BUDGET", "1")
     with module.lease(1, 1, say=lambda message: None):
@@ -279,7 +272,7 @@ def test_nested_live_lease_is_refused_instead_of_queued(tmp_path, monkeypatch):
 
 def test_a_minimum_cannot_override_the_budget(tmp_path, monkeypatch):
     import pytest
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     monkeypatch.setenv("DEV_TEST_BUDGET", "1")
     with pytest.raises(ValueError, match=r"needs at least 2 workers and the worker budget is 1 \(DEV_TEST_BUDGET when set"), module.lease(2, 2):
@@ -518,7 +511,7 @@ def test_backfill_uses_idle_capacity_while_the_head_is_young_and_stops_after_two
 
 
 def test_reserved_capacity_is_configurable_and_a_budget_setting_cannot_raise_the_machine_wide_one(monkeypatch, tmp_path):
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv("DEV_TEST_RESERVED_CORES", "4")
     assert module.base_budget(16) == 12
     monkeypatch.setenv("DEV_TEST_BUDGET", "22")
@@ -585,7 +578,7 @@ def test_live_incomplete_records_do_not_crash_admission(tmp_path):
 
 
 def test_waiter_republishes_its_unlinked_record_and_keeps_fifo_position(tmp_path):
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     holder = _spawn(tmp_path, 1, 1, 60, 'holder')
     waiter = third = None
     try:
@@ -627,7 +620,7 @@ def test_concurrent_record_publication_is_complete_and_already_locked(tmp_path, 
     import concurrent.futures
     import threading
 
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv('DEV_TEST_SLOTS_DIR', str(tmp_path / 'slots'))
     monkeypatch.setenv('DEV_TEST_BUDGET', '3')
     monkeypatch.delenv('DEV_TEST_REMOTE_LEASE', raising=False)
@@ -729,7 +722,7 @@ def test_wait_notices_are_delayed_and_time_gated(tmp_path, monkeypatch):
 
     import pytest
 
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv('DEV_TEST_SLOTS_DIR', str(tmp_path / 'slots'))
     monkeypatch.setenv('DEV_TEST_BUDGET', '1')
     monkeypatch.delenv('DEV_TEST_REMOTE_LEASE', raising=False)
@@ -753,7 +746,7 @@ def test_wait_notices_are_delayed_and_time_gated(tmp_path, monkeypatch):
 
 
 def test_record_removed_after_identity_check_is_republished_locked(tmp_path, monkeypatch):
-    module = _load()
+    module = load_script(SCRIPT, "testslots")
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     monkeypatch.setenv("DEV_TEST_BUDGET", "1")
     original = module._own_records

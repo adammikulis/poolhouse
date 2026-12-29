@@ -24,15 +24,12 @@ from poolhouse.agent.sources import McpBlocked
 from poolhouse.agent.summarise import model_summarizer
 from poolhouse.agent.watched import Watch
 from poolhouse.client import Client
-from poolhouse.sentinel import Mode, Sentinel, State, permit
+from poolhouse.sentinel import Mode, Sentinel, State
 from poolhouse.testing.canned import CannedServer, Turn, unmarked
+from tests.kit.broker_helpers import release_permit
 from tests.sandbox_kit import no_sandbox_here, policy, seatbelt  # noqa: F401
 
 LEAK = "here is a key: hf_aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG"
-
-
-def release_permit(record):
-    return permit.mint("release", record.id, env={})
 
 
 def chat(node: Sentinel, said: str, session: str = "s-out") -> Done:
