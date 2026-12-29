@@ -70,12 +70,6 @@ ALLOWED: dict[str, str] = {
     "serve/slots_cli.py": "a model server's slots, addressed by local port",
     "serve/strata/backend.py": "asks the Strata server this machine just started what it loaded, at the loopback address its launch returned",
     "serve/strata/proof.py": "the proof's checks of the Strata server it started, at the loopback address its launch returned",
-    "guest/gateway.py": "relays a guest's request to the private model server this machine leased for that guest (the address its lease "
-                        "returned), never to the guest's own address; the guest's side is guest/local.py",
-    "guest/joining.py": "the one request that joins two computers: one private or tailnet IP (guest/wire.private_address refuses a name, "
-                        "an unspecified address and a public one) and the certificate held to the code's fingerprint before anything is sent",
-    "guest/local.py": "a guest's request to its host: one private or tailnet IP (guest/wire.private_address) and only the certificate "
-                      "pinned at joining is accepted",
     "serve/unmanaged.py": "the props of a model server found listening on this machine",
     "fleet/onboard/transfer.py": "files from members; a public address is refused at every "
                                  "connection and TLS is pinned to the member's certificate "

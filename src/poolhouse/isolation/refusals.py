@@ -49,8 +49,6 @@ SENTENCES: dict[str, str] = {
     "interactive": "A sandboxed coding agent runs in its print mode only; a launch without the sandbox is interactive.",
     "open_box_nobody": ("This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent that "
                         "nobody is watching is started in it."),
-    "open_box_guest": ("This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent is "
-                       "started here on the model of another person's computer."),
     "service_failed": "The coding agent's helper ({name}) could not start, so the agent was not started.",
     "proof_failed": ("Poolhouse could not confirm that the safety box holds on this computer (it allowed {attempt}), so the coding "
                      "agent was not started."),

@@ -1,6 +1,6 @@
 """Another pool device's model request (`fleet.member_view`) may link a picture, sound or file at a public address: `carried` fetches each link and puts
 its content inside the request (`httpguard` refuses a private address), so that the model server never fetches anything. What a request may
-carry is checked in one place, `media.inline`, for a guest's request, a member's, a coding session's and the chat alike."""
+carry is checked in one place, `media.inline`, for a member's request, a coding session's and the chat alike."""
 
 from __future__ import annotations
 

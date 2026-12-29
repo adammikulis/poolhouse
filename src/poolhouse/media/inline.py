@@ -105,7 +105,7 @@ def written(value: object) -> bytes:
 
 def inline_bytes(request: object) -> int:
     """How long the media ``request`` carries is: the one check of a request that carries pictures, sounds, videos or files, for the bridge, the
-    relay, the guests' and the members' requests and the chat. `Refused` when a media part names a place a server would read instead, holds a
+    relay, the members' requests and the chat. `Refused` when a media part names a place a server would read instead, holds a
     picture that is not a PNG, JPEG, GIF, BMP or WebP or declares more than `PIXELS` (all of the request's together more than `PIXELS_TOTAL`), when a
     schema refers to another place, or when it nests past `DEPTH`. The fields that describe tools (`SCHEMAS`) and the arguments of a tool call are
     not read for media."""

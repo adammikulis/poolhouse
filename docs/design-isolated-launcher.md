@@ -872,7 +872,7 @@ box (`sandbox/windows.py`, `sandbox/windows_start.py`) is staged, proved (`isola
 - G2, G3: folders Windows labels Low and another running box's working copy; a control name that does not exist yet (publication refuses it, 4.4).
 - G9, G11, G13: screen, camera and microphone; bounds on processes, memory and disk; machine identifiers.
 
-**The closed box.** A launch nobody at this computer drives (`Spec.driven_by`: a job worker, a guest connection) runs in an AppContainer of its own
+**The closed box.** A launch nobody at this computer drives (`Spec.driven_by`: a job worker) runs in an AppContainer of its own
 with no network capability (`sandbox.windows_container`), which holds G1, G4 and G5's network. A person's own launch keeps the open box.
 
 | | What holds it |
@@ -890,8 +890,8 @@ and `.cmd` shims run. Claude
 Code starts its PowerShell itself there (`isolation.environment.WINDOWS_SHELL`): the `cmd.exe` it would put in front faults in an AppContainer.
 
 While G1 or G4 is uncovered a box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
-worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) and a guest connection (`--on` another
-person's model, with `--sandbox` or without) are refused at once, with one sentence, in the audit log. What an agent job's or a local agent's
+worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) is refused at once, with one
+sentence, in the audit log. What an agent job's or a local agent's
 runner starts is refused every launch already (8.3), and another device's job is refused here because it cannot be boxed.
 
 The account's SID is among the restricting ones because Windows gives a named pipe, and a folder made for its owner alone, to the account and to
@@ -1284,7 +1284,6 @@ sentences are the host facts of the exception recorded in "Zero friction":
 | No trusted git | "Coding agents need git, and none was found that Poolhouse can trust." |
 | `--on` names a non-loopback server | "A coding agent can only use a model server on this computer; `URL` is not." |
 | A job worker on a box that holds neither reads nor the network (5.4) | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent that nobody is watching is started in it." |
-| A guest connection on such a box | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent is started here on the model of another person's computer." |
 | The project is not a git repository | "A coding agent works on a copy of a git project, and this folder is not one." |
 | The project is the person's home or a folder around it | "Refused: a coding session cannot work in your home folder or a folder around it." |
 | The project is Poolhouse's state root, or around or inside it | "Refused: a coding session cannot work in the folder where Poolhouse keeps its own state or around it." |

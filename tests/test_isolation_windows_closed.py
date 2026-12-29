@@ -195,8 +195,7 @@ def test_the_report_of_an_unattended_launch_holds_reads_and_the_network_and_a_pe
     assert (state["G1"], state["G4"], closed.can_start) == ("enforced", "enforced", True), closed.enforcement_error
     open_report = isolation.capability(isolation.Spec("claude", "", "", "", 0))
     assert {each.id: each.state for each in open_report.guarantees}["G1"] == "uncovered" and open_report.can_start
-    for driven_by in ("nobody", "guest"):
-        assert isolation.require_capable(isolation.Spec("claude", "", "", "", 0, driven_by=driven_by)).can_start
+    assert isolation.require_capable(isolation.Spec("claude", "", "", "", 0, driven_by="nobody")).can_start
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")

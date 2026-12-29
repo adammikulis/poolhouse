@@ -63,8 +63,8 @@ class Spec:
     start: str = ""
     """In a closed box, where a process of it starts: its working copy as it sees it (`closed_box.Drives`); empty for ``stage``."""
     driven_by: str = ""
-    """Who drives the session where it is not a person or a session of this computer: ``nobody`` (a job worker) or ``guest`` (a model on another
-    person's computer). A box that does not hold what it reads and where it reaches takes neither (`capability.UNDRIVEN_NEEDS`); on Windows their box is ``closed``."""
+    """``nobody`` where no person or session of this computer drives the session (a job worker); empty otherwise. A box that does not hold what
+    it reads and where it reaches does not take it (`capability.UNDRIVEN_NEEDS`); on Windows its box is ``closed``."""
 
     @property
     def read_only_stage(self) -> bool:

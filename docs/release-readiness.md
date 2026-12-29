@@ -43,7 +43,6 @@ Everything outside the bar above, including:
 - founding a pool from the phone;
 - the further governance slices (recovery, reissue and copy defence, many pools on a device, check words);
 - the Android app;
-- guest access;
 - the macOS signing certificate.
 
 Security limits of what ships are in [SECURITY.md](../SECURITY.md) and [security.md](security.md).

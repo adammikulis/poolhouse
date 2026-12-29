@@ -419,17 +419,6 @@ def sent_as(head: bytes, kind: str = "image/png") -> dict:
     return user({"type": "image_url", "image_url": {"url": f"data:{kind};base64," + base64.b64encode(head).decode()}})
 
 
-def test_a_guest_picture_is_held_to_the_bounds_of_every_other_caller():
-    from poolhouse.guest.requests import clean
-
-    with pytest.raises(ValueError, match="67 million pixels"):
-        clean("/v1/chat/completions", json.dumps(pictured(png(60000, 60000))).encode(), 100)
-    parts = [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png(8192, 8192)).decode()}}] * 40
-    with pytest.raises(ValueError, match="268 million pixels"):
-        clean("/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": parts}]}).encode(), 100)
-    assert clean("/v1/chat/completions", json.dumps(pictured(png(1024, 1024))).encode(), 100)
-
-
 def test_the_pictures_of_one_request_may_declare_only_so_many_pixels_together():
     from poolhouse.media import inline
 
@@ -573,14 +562,6 @@ def test_a_picture_carrier_takes_a_picture_and_nothing_else():
                 inline.inline_bytes(carrier(other))
 
 
-def test_the_guest_path_refuses_the_same_bytes_in_every_carrier():
-    from poolhouse.guest.requests import clean
-
-    for carrier in CARRIERS.values():
-        with pytest.raises(ValueError, match="PNG, JPEG, GIF, BMP or WebP"):
-            clean("/v1/chat/completions", json.dumps(carrier(UNREADABLE_TO_THE_BOUND["psd"])).encode(), 100)
-
-
 def tga_saying(words: bytes, brand: bytes, kind: int = 2) -> bytes:
     """A TGA that stb_image decodes (it skips bytes 3 to 11) with ``words`` where an MP4 keeps its box name, and a size field that reads as its type."""
     return b"\0\0" + bytes([kind]) + b"\0" + words + brand + (1000).to_bytes(2, "little") + (1000).to_bytes(2, "little") + b"\x18\x00"
@@ -600,15 +581,6 @@ def test_a_tga_that_says_ftyp_where_an_mp4_does_is_no_video_no_sound_and_no_file
     assert inline._tga(POLYGLOTS[name]), "the fixture is a TGA to stb_image"
     with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
         inline.inline_bytes(CARRIERS[carrier](POLYGLOTS[name]))
-
-
-def test_the_guest_path_refuses_a_tga_that_says_ftyp_in_every_carrier():
-    from poolhouse.guest.requests import clean
-
-    for carrier in CARRIERS.values():
-        for found in POLYGLOTS.values():
-            with pytest.raises(ValueError, match="PNG, JPEG, GIF, BMP or WebP"):
-                clean("/v1/chat/completions", json.dumps(carrier(found)).encode(), 100)
 
 
 NOT_QUITE = {

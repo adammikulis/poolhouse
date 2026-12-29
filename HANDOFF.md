@@ -82,6 +82,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 |---|---|---|
 | A contrived command can still print what the person folder holds | Fix each gap in the review record of #497 with a test, then an attack pass | `src/poolhouse/protectedwrites.py` |
 | Joining a pool needs an explicit choice, and the serving device decides who gets a board | Merged, attack pass done. Open: `scripts/pool-check` and proof on two computers | #118 |
+| A joined friend can run tests on Windows and Linux members | Guest role: #612 slices 1, 2 | #612 |
 | A device that left and is admitted again without a code starts with no shared boards | An admit from before the leave still counts as vouching for it: count only vouched admits since the last leave, with a test | `app/poolhouse-node/src/gov/roster.rs` |
 | Sharing a project's board (#593) leaves three gaps, none worse than before | Members learn unshared boards' names from share rows on `pool`; a board made again at the same path stays shared; a process with no parent token counts as a main session | `sharing.json`, `app/poolhouse-node` |
 
@@ -150,4 +151,4 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 
 ## Not in 0.3.0
 
-Phone founding, further governance slices, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode. Guest access is being removed: a friend joins the pool as a member.
+Phone founding, further governance slices, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode.

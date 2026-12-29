@@ -12,8 +12,8 @@ SECRETS = ("person", "node/client", "node/person", "node/hook-credentials", "tra
 """Keys, tokens and sign-in secrets: refused to an agent's file tools, shell commands and sandboxed commands alike. `traind/launch` holds
 the daemon's launch secret, which signs its holder in as the page's own window; `traind/token` is the daemon owner's credential, whose
 jobs run outside any box; `traind/launcher-control` holds what asks the daemon to stop for a replacement; `traind/app-identity` is what
-the daemon proves it is itself with; `studio-webhooks` holds each webhook source's signing key; `guest/identity` holds this computer's guest
-key and `node/device.key*` the node's device key in each form it is kept in."""
+the daemon proves it is itself with; `studio-webhooks` holds each webhook source's signing key; `guest/identity` holds a key that guest
+access, since removed, made on an install that used it (its state is not migrated, so the folder stays closed) and `node/device.key*` the node's device key in each form it is kept in."""
 
 HOOK_READ = ("person",)
 """Of `SECRETS`, what a sandbox leaves readable and only keeps from being written: `scripts/hooks/pre-push` reads the record of harness
