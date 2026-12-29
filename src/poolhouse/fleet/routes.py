@@ -48,6 +48,8 @@ ASSETS = Path(__file__).parent / "web"
 
 UI_HEADER = "X-Poolhouse-UI"
 """Required on every UI request. A cross-origin form, image or link cannot set a custom"""
+SIGN_IN = ("/ui/session", "/ui/launch/ticket")
+"""What a phone's daemon (`UI.signed_only`) answers without a session: each takes a secret of its own."""
 
 
 def asset_bytes(name: str) -> tuple[bytes, str] | None:
@@ -610,6 +612,9 @@ class Router(InitialSetupRoutes, RuntimeRepairRoutes, PageRoutes, SetupRoutes, S
         # Everything below is API, and none of it is reachable from a cross-origin page.
         if not self.header(UI_HEADER):
             self.send(403, {"error": f"{UI_HEADER} header required"})
+            return True
+        if self.ui.signed_only and self.path not in SIGN_IN and not self.ui.authed(self.cookie):
+            self.send(401, {"error": "sign in first"})
             return True
         if self.public_route():
             return True

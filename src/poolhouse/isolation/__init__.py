@@ -2,7 +2,7 @@
 
     from poolhouse import isolation
 
-    report = isolation.capability()             # per guarantee: enforced, watched or unenforceable, with the sentence
+    report = isolation.capability()             # per guarantee: enforced, watched, uncovered or unenforceable, with the sentence
     launch = isolation.decide_launch(arguments, project=root)  # every widening decided at once, or refused with the reason
     profile = isolation.build(spec, launch.grants, environment)
     isolation.run_proof(profile, services)      # the probe tries to escape; any deviation raises `IsolationFailed`

@@ -26,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 import poolhouse.serve.binary as binary_module
-from poolhouse import safelaunch
+from poolhouse import runtime_git, safelaunch
 from poolhouse.serve import (
     build,
     build_persist,
@@ -74,11 +74,21 @@ class FakeToolchain:
         self.commit = commit
         self.arches = arches if arches is not None else {"gemma4", "qwen4exp"}
 
+    def install(self, monkeypatch) -> None:
+        """Take the place of `subprocess.run` and of the runner's one start of git."""
+        monkeypatch.setattr(subprocess, "run", self.run)
+        monkeypatch.setattr(runtime_git, "_completed", self.run)
+
     def run(self, argv, **kwargs):
-        self.calls.append(list(argv))
         prog = Path(argv[0]).name
         if prog == "git":
-            return self._git(argv[1:], kwargs.get("cwd"))
+            words, cwd = list(argv[1:]), kwargs.get("cwd")
+            while words[0] in ("-c", "-C"):   # the runner's own options
+                flag, value, *words = words
+                cwd = value if flag == "-C" else cwd
+            self.calls.append([argv[0], *words])
+            return self._git(words, cwd)
+        self.calls.append(list(argv))
         if prog == "cmake":
             return self._cmake(argv[1:], kwargs.get("cwd"))
         return _REAL_RUN(argv, **kwargs)
@@ -137,7 +147,7 @@ def toolchain(monkeypatch):
     """``toolchain(**kw)``: a `FakeToolchain` in place of `subprocess.run`."""
     def start(**kw) -> FakeToolchain:
         chain = FakeToolchain(**kw)
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain.install(monkeypatch)
         return chain
     return start
 
@@ -243,7 +253,7 @@ class TestVerificationGatesTheSwitch:
             return _ok()
 
         monkeypatch.setattr(chain, "_cmake", silent_cmake)
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain.install(monkeypatch)
 
         code = build.cmd_build(_args())
         assert code == 2
@@ -695,7 +705,7 @@ def _current_build(tag: str, arches: set[str], defined: set[str]) -> Path:
     _fake_server_script(dest / build_platform.server_name())
     _fake_libllama(dest / "libllama.dylib", arches)
     (dest / "BUILD.json").write_text(json.dumps(
-        {"commit": tag, "source": "release", "arches": sorted(defined)}))
+        {"commit": tag, "source": "release", "architectures": sorted(defined)}))
     build_verify.relink(build.current_link(), dest)
     return dest
 
@@ -706,7 +716,7 @@ def test_the_names_llama_cpp_defines_are_read_whatever_family_they_belong_to(tmp
     _fake_libllama(tmp_path / "libllama.dylib", {"t5", "bert", "gemma3n_e", "gemma4", "phi4", "chatml"})
     assert setup_module._arches(tmp_path, known={"t5", "bert", "gemma3n_e", "gemma4", "mamba"}) == {
         "t5", "bert", "gemma3n_e", "gemma4"}
-    assert setup_module._arches(tmp_path) == {"gemma4", "phi4"}
+    assert setup_module._arches(tmp_path) == {"gemma3n_e", "gemma4", "phi4"}
 
 
 class TestReleaseInstall:
@@ -722,7 +732,7 @@ class TestReleaseInstall:
         manifest = json.loads((dest / "BUILD.json").read_text())
         assert manifest["commit"] == "b998"
         assert manifest["source"] == "release"
-        assert manifest["arches"] == ["gemma4", "qwen4exp"]
+        assert manifest["architectures"] == ["gemma4", "qwen4exp"]
 
     def test_a_first_build_becomes_current_whatever_llama_server_is_on_path(self, monkeypatch, tmp_path):
         on_path = tmp_path / "homebrew" / "bin"

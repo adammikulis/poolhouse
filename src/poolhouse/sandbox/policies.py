@@ -18,6 +18,9 @@ if os.name == "nt":
 __all__ = ["SYSTEM_EXEC", "bash", "interpreter_programs", "local_net", "mcp_server", "model_server", "runtime_reads", "scratch",
            "system_env"]
 
+SYSTEM_ROOT = str(Path(win32api.GetSystemDirectory()).parent) if os.name == "nt" else r"C:\Windows"
+"""Windows: the operating system's folder as Windows itself names it, whatever this process's environment says."""
+
 SYSTEM_EXEC = ((os.path.realpath(win32api.GetSystemDirectory()),) if os.name == "nt" else
                tuple(dict.fromkeys(os.path.realpath(path)
                                    for path in ("/bin", "/usr/bin", "/sbin", "/usr/sbin"))))

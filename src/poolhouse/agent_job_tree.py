@@ -26,12 +26,14 @@ from poolhouse import (
     agent_job_candidate,
     agent_job_record,
     branches,
+    home,
     keeping,
     secretpaths,
     tidy,
 )
 
-__all__ = ["BRANCHES", "changed", "continuable", "continued", "identity", "made", "possible", "recovered", "removed", "settled", "stat", "uncommitted"]
+__all__ = ["BRANCHES", "changed", "continuable", "continued", "identity", "made", "own", "recovered", "removed", "root_of", "settled", "stat",
+           "uncommitted"]
 
 BRANCHES = "agent/"
 """What the name of every branch made here starts with."""
@@ -51,9 +53,43 @@ def _head(source: str, ref: str = "HEAD") -> str:
         return ""
 
 
-def possible(source: str) -> bool:
-    """Whether ``source`` is the root of a git project with a commit to start a branch from."""
-    return bool(source) and os.path.lexists(Path(source) / ".git") and bool(_head(source))
+def root_of(source: str) -> str:
+    """The folder an edit of ``source`` is made of: the top of the git checkout that holds it, else ``source`` itself, also for a folder that
+    checkout ignores, and below a repository of the home folder or above it (somebody's dotfiles), which are no part of it."""
+    here = Path(source)
+    root = next((each for each in (here, *here.parents) if os.path.lexists(each / ".git")), here)
+    if root != here:
+        user = home.user_home().resolve()
+        if root == user or root in user.parents:
+            return source
+        inside = here.relative_to(root).as_posix()
+        with contextlib.suppress(OSError, ValueError):
+            listed = agent_job_candidate.git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", inside)
+            if listed == os.fsencode(f"{inside}/\0"):
+                return source
+    return str(root)
+
+
+def own(source: str, *, in_place: bool) -> bool:
+    """Whether an edit of ``source`` (`root_of`) is made in a worktree of its own; False for the folder itself: no git checkout, one with no
+    commit, or a linked worktree the lead named ``in_place``. A run never falls back into a checkout: ValueError where git cannot read it, and
+    for ``in_place`` on a primary checkout, which other work and what is installed from it read."""
+    if not os.path.lexists(Path(source) / ".git"):
+        return False
+    try:
+        if not agent_job_candidate.git(source, "rev-list", "-n1", "--all").strip():
+            return False
+        places = agent_job_candidate.git(source, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    except (OSError, ValueError) as why:
+        raise ValueError(f"git cannot read {source} ({why}), so the agent gets no worktree of its own, and it is never let into the "
+                         "checkout itself instead") from why
+    if not in_place:
+        return True
+    git_dir, common = places.splitlines()
+    if git_dir == common:
+        raise ValueError(f"{source} is a primary checkout, which no agent job edits in place: leave --in-place out and it gets a worktree "
+                         "of its own")
+    return False
 
 
 def _rows(folder: str) -> list[str]:

@@ -146,18 +146,16 @@ function Install-App {
         }
         Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp "out") -Force
 
-        $dest = if ($env:POOLHOUSE_DEST) { $env:POOLHOUSE_DEST }
-                else { Join-Path $env:LOCALAPPDATA "Programs\poolhouse" }
-        New-Item -ItemType Directory -Path $dest -Force | Out-Null
-        # The window is a Windows installer; the daemon beside it is copied as it is.
+        # The Windows installer puts the window, the daemon and the `poolhouse` command in one folder, its own unless
+        # POOLHOUSE_DEST names another (NSIS takes /D last and unquoted).
         $setup = Get-ChildItem -Path (Join-Path $tmp "out") -Filter "*-setup.exe" -Recurse |
                  Select-Object -First 1
-        if ($setup) {
-            Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
-            Get-ChildItem -Path (Join-Path $tmp "out") -Filter "poolhouse-headless*" -Recurse |
-                ForEach-Object { Copy-Item $_.FullName -Destination $dest -Force }
-        }
-        else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
+        if (-not $setup) { throw "the download holds no installer" }
+        $dest = if ($env:POOLHOUSE_DEST) { $env:POOLHOUSE_DEST } else { Join-Path $env:LOCALAPPDATA "Poolhouse" }
+        $argv = @("/S")
+        if ($env:POOLHOUSE_DEST) { $argv += "/D=$dest" }
+        $done = Start-Process -FilePath $setup.FullName -ArgumentList $argv -Wait -PassThru
+        if ($done.ExitCode -ne 0) { throw "the installer exited with $($done.ExitCode)" }
         Show-PathHint $dest
         Open-Firewall
         Write-Host ""

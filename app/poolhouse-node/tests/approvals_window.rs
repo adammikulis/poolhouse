@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 fn asked(asks: Value) -> (Rig, kit::phone::FakePhone, String, String, Value) {
     let rig = Rig::new();
     let mut phone = kit::phone::FakePhone::new("Pixel");
-    rig.add(&mut phone, None);
+    rig.add(&phone);
     let (name, token) = rig.session("demo", "agent-1");
     let made = ok(rig.ask("demo", &token, asks, json!({"note": "clearing out the notes", "job": ""})));
     (rig, phone, name, token, made)
@@ -63,7 +63,7 @@ fn key_at(rig: &Rig, level: Level) -> Person {
 fn a_file_delete_a_computer_key_approved_starts_at_once_and_a_key_can_still_revoke_it() {
     let (rig, phone, name, token, made) = asked(json!([ask("file_delete", "notes"), ask("sync_now", "demo")]));
     let studio = key_at(&rig, Level::Computer);
-    let seen = rig.get(&phone, made["id"].as_str().unwrap());
+    let seen = rig.get(made["id"].as_str().unwrap());
     let (_, carrier) = rig.session("demo", "agent-2");
     let done = decided_by(&rig, &studio, &seen, &carrier);
     assert_eq!(done["state"], "approved", "{done}");
@@ -80,9 +80,9 @@ fn a_file_delete_a_computer_key_approved_starts_at_once_and_a_key_can_still_revo
 #[test]
 fn a_file_delete_a_phone_approved_starts_at_once() {
     let (rig, phone, name, _token, made) = asked(json!([ask("file_delete", "notes")]));
-    let seen = rig.get(&phone, made["id"].as_str().unwrap());
-    let (status, reply) = rig.phone("POST", "decide", "", phone.decision(&seen, "approve"));
-    assert_eq!((status, &reply["result"]["state"]), (200, &json!("approved")), "{reply}");
+    let seen = rig.get(made["id"].as_str().unwrap());
+    let reply = rig.decide(phone.decision(&seen, "approve"));
+    assert_eq!(reply["result"]["state"], "approved", "{reply}");
     assert!(live(&rig, &name, "file_delete", "notes"));
 }
 
@@ -90,7 +90,7 @@ fn a_file_delete_a_phone_approved_starts_at_once() {
 fn a_key_below_the_pools_floor_approves_nothing_sensitive_or_irreversible() {
     for (action, resource) in [("file_delete", "notes"), ("add_device", "*")] {
         let (rig, phone, name, _token, made) = asked(json!([ask(action, resource)]));
-        let seen = rig.get(&phone, made["id"].as_str().unwrap());
+        let seen = rig.get(made["id"].as_str().unwrap());
         let _pool = in_pool(&rig);
         let key = key_at(&rig, Level::Weak);
         let (_, carrier) = rig.session("demo", "agent-2");
@@ -106,7 +106,7 @@ fn a_key_below_the_pools_floor_approves_nothing_sensitive_or_irreversible() {
 #[test]
 fn a_key_at_the_floor_approves_what_a_typed_yes_was_refused() {
     let (rig, phone, _name, _token, made) = asked(json!([ask("add_device", "*")]));
-    let seen = rig.get(&phone, made["id"].as_str().unwrap());
+    let seen = rig.get(made["id"].as_str().unwrap());
     let _pool = in_pool(&rig);
     let typed = key_at(&rig, Level::Weak);
     let (_, carrier) = rig.session("demo", "agent-2");
@@ -120,7 +120,7 @@ fn a_key_at_the_floor_approves_what_a_typed_yes_was_refused() {
 fn a_file_delete_a_typed_yes_approved_outside_a_pool_starts_at_once() {
     let (rig, phone, name, _token, made) = asked(json!([ask("file_delete", "notes")]));
     let key = key_at(&rig, Level::Weak);
-    let seen = rig.get(&phone, made["id"].as_str().unwrap());
+    let seen = rig.get(made["id"].as_str().unwrap());
     let (_, carrier) = rig.session("demo", "agent-2");
     let done = decided_by(&rig, &key, &seen, &carrier);
     assert_eq!(done["state"], "approved", "{done}");

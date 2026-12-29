@@ -58,6 +58,20 @@ def test_the_measured_fit_records_ship_in_the_wheel(tmp_path):
     assert "poolhouse/data/fit.json" in names, f"fit.json missing from {wheel.name}"
 
 
+@pytest.mark.slow
+def test_the_wheel_carries_what_builds_the_tailscale_library(tmp_path):
+    """A wheel holds no native library: an installed one builds it at first use, so it carries the source and the script."""
+    wheel = build(tmp_path / "wheel")
+    with zipfile.ZipFile(wheel) as archive:
+        archive.extractall(tmp_path / "installed")
+    carried = tmp_path / "installed" / "poolhouse" / "_tail"
+    for name in ("tail_build.py", "android_tools.py", "go.mod", "go.sum", "cshared/main.go", "tail/conns.go"):
+        assert (carried / name).is_file(), name
+    done = subprocess.run([sys.executable, "-I", "-B", str(carried / "tail_build.py"), "--help"], capture_output=True, text=True,
+                          cwd=tmp_path, timeout=60)
+    assert done.returncode == 0 and "--out" in done.stdout, done.stderr
+
+
 def console_scripts() -> dict:
     import tomllib
 
@@ -305,7 +319,7 @@ def test_release_please_is_pointed_at_every_file_that_holds_the_version():
     import re
 
     entries = {e["path"]: e for e in _release_config()["extra-files"]}
-    carry = {"pyproject.toml", "app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml"}
+    carry = {"pyproject.toml", "app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml", "app/poolhouse-phone/Cargo.toml"}
 
     assert set(entries) == carry | {"app/Cargo.lock"}
     for path in sorted(carry):

@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# cmd reads batch files by CRLF lines
+*.bat text eol=crlf
+*.cmd text eol=crlf

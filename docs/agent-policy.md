@@ -179,7 +179,7 @@ automatically and at once: nothing prompts, asks a phone or waits.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
   (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, what ends another device's place in the pool,
-  changes who governs it, widens which devices it counts or changes which devices get this computer's boards (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these too.
+  changes who governs it or widens which devices it counts (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these, and for `board_share`, too. Which devices get a board is not on this list: the person chooses for every board, and a main session of one project's board may share or withhold that board with a member who joined with a code, while a helper, a boxed job, an unattended agent and a session of another board are refused at once, and every choice is recorded (docs/node.md, "Sharing a board with a device").
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
   privileged step left, the macOS administrator password for the wired memory limit, is the operating system's own prompt.
@@ -787,9 +787,13 @@ optional explicit affected-test helper. Documentation-only changes need consiste
 targeted text checks their change needs.
 
 **Broader verification belongs in CI.** The `ci` workflow runs the full suite on pull requests into `main`, on `main`,
-nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, `windows`)
+nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, and `windows`, which
+ends at once where the change cannot affect Windows, `scripts/ci_windows.py`)
 and the informational `affected` job, and a development push runs only the `gates` job. An agent never runs the full suite locally, including by naming every
 test file. The available `quick` and `gate` commands serve relevant verification work, not a routine sync ceremony.
+
+**Phone changes are proven on the emulator first** (`python app/android/phone_check.py --out <folder>`); a person's phone only
+for what the emulator cannot show. Both, and that list, are in [app/android/README.md](../app/android/README.md).
 
 - The coordinator obtains independent review for security-adjacent changes and integrates in a claimed checkout,
   using an isolated worktree for concurrent work or conflicts. Check the combined surfaces that changed when the
@@ -929,6 +933,17 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 
 Owner's standing choices; do not ask again.
 
+- **Choose a model and quant for the most finished pull requests an hour** (owner order 2026-12-28): balance size, speed
+  and quality, and never take the largest file for a tiny gain in accuracy. Speed is very important because it means
+  more subagents.
+
+  How leads apply it (our method, not the owner's words; the standard build below stays until a measurement replaces it):
+  - Compare candidates on correct work finished an hour: total tokens a second at 1, 4 and 8 slots with drafting on, the
+    share of tasks solved, the tokens each task takes, and the memory left for more slots.
+  - For a mixture-of-experts model, compare the bytes read per token, not the file size: everything outside the experts
+    except the lookup tables (token embedding, n-gram table), plus the active experts. Mistral 5 Nano reads about 5.5 GB
+    a token at `UD-Q4_K_XL` and 9.4 GB at `UD-Q8_K_XL` with the same experts in both (from the file headers).
+  - Measure from about 4 bits upward, and keep the larger file only when it finishes more work.
 - **The standard testing LLM is Qwen4-35B-A3B** (owner order 2026-12-11), named once in `poolhouse.modelid`
   (`STANDARD_BUILD`: `Qwen4-35B-A3B-UD-Q6_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`). Live tests, demos and proof use
   it; name the exact id in the report. It is the backlog runner's job model and the default of `poolhouse job`,

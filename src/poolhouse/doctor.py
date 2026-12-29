@@ -377,7 +377,7 @@ def _shards() -> tuple[Shards, Callable[[], object]]:
         return Shards(), lambda: None
     except Denied:
         client = Client()
-        token = client.call("register", place.DEVICE, "", model="", harness="poolhouse-doctor", session=f"doctor-{terminal_id()}")["token"]
+        token = client.call("register", place.DEVICE, "", model="", harness="doctor", session=f"doctor-{terminal_id()}")["token"]
         session = board_session.Session(client, place.DEVICE, str(token), "")
         return Shards(session), lambda: session.retire(reason="done")
 
@@ -425,7 +425,8 @@ def _shared_findings(others: list[dict]) -> list[Finding]:
         else:
             out.append(Finding(name=name, good=False, said=f"not shared: board {board} stays on this device, so messages about "
                                "this project do not cross",
-                               note="until it can be shared, send over the device board: `poolhouse workspace announce --board pool milestone TEXT`"))
+                               note=f"to share it, run `poolhouse project share {row['name']}` in this folder, then `poolhouse project join` "
+                                    f"in the checkout on {row['name']}"))
     return out
 
 

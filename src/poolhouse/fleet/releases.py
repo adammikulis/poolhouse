@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import net, platform as host
+from poolhouse import home, net, platform as host
 from poolhouse.files import promote
 from poolhouse.http import ServerError, ServerUnreachable
 from poolhouse.httpguard import Refused
@@ -184,7 +184,9 @@ def install(archive: Path | str, *, app_path: Path | str | None = None, keep_bac
     """Unpack a downloaded release over the running one. Returns what it replaced.
 
     The replacement is atomic per item: the new copy is unpacked beside the old, and only
-    then swapped in, so an interrupted install leaves the working copy alone.
+    then swapped in, so an interrupted install leaves the working copy alone. A copy the
+    Windows installer put there is left as it is: the release's installer is handed to
+    `updates.relaunch`, which runs it in place of the program.
     """
     archive = Path(archive).expanduser()
     target = Path(app_path).expanduser() if app_path else updates.running_path()
@@ -197,6 +199,9 @@ def install(archive: Path | str, *, app_path: Path | str | None = None, keep_bac
             unpack(archive, staging)
         except (Unsafe, zipfile.BadZipFile) as exc:
             raise UpdateError(f"refusing the download: {exc}") from None
+        if setup := _setup_for(staging, target):
+            updates.hand_to_setup(setup)
+            return target
         found = _pick(staging, target.name)
         if found is None:
             raise UpdateError(f"the download has no {target.name} in it")
@@ -216,6 +221,18 @@ def install(archive: Path | str, *, app_path: Path | str | None = None, keep_bac
         return target
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def _setup_for(staging: Path, target: Path) -> Path | None:
+    """The Windows installer the download carries, copied out of the download, where ``target`` is a copy that installer put there
+    (its uninstaller is beside it): the window installed with it is updated by the installer, which replacing one file would not do."""
+    found = next(staging.rglob("*-setup.exe"), None)
+    if found is None or not (target.parent / "uninstall.exe").is_file():
+        return None
+    kept = home.state("update-setup")
+    shutil.rmtree(kept, ignore_errors=True)
+    kept.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copy2(found, kept / found.name))
 
 
 def complete_install(target: Path) -> None:

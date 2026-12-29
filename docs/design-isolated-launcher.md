@@ -118,7 +118,7 @@ and the report holds only words the parent wrote (AF1, AF2).
 | L5 turn it on | add a prompt, an `input()` or a confirmation flag to a launcher; refuse an agent the node places in a session a widening its task or the person's project policy names and the caps of 8.3 allow (8.3 refuses a confined caller, one shown below an unattended runner and a marked agent placed in none); print a command a person must run; add a step beyond the arguments `poolhouse-claude` and `poolhouse-codex` take today |
 | L6 interactive | let the parent write a question to the relay or read an answer from it: the relay carries the harness's screen and keys and nothing else, and nothing typed there is an answer |
 | L7 Linux and WSL | let a launch run an installer or ask for a password: the AppArmor profile and bubblewrap belong to the package install and setup (5.3), a missing one refuses at once with a sentence of section 9 that names the fact and no command |
-| L8 Windows | make setup of route B a step of a launch: it refuses at once until the setup exists |
+| L8 Windows | give the box a setup step or an administrator: what it cannot hold without one is said by the report and the launch |
 | I18 | Ending a session ends every process it started, found by walking the backend's record of the session (macOS: the follower's tree; Linux: the pid namespace; Windows: the job), never by signalling a process group. | A descendant that calls `setsid()` leaves its group and still writes the stage (4.2 item 3). |
 
 ## 1. What exists
@@ -174,7 +174,7 @@ Both environments are built from a full copy of the caller's environment (`claud
 | `coding_workspace`, `coding_workspace_state`, `activity.source_snapshot` | the parent-owned stage (section 4) | **none** (`STANDALONE` in `tests/test_wiring.py`) |
 | `coding_actions` and `Conversations.begin_execution`, `reserve_action`, `start_action`, `action_guard`, `coding_guard` | exactly-once tool actions with durable receipts and approvals bound to an action digest; the publication guard | **none** (tests only) |
 | `pi_tools` | Pi's seven stock tools executed in one Seatbelt worker each | **none** since `c1d01d19b` |
-| `serve.confined`, `serve.socket_relay` | a model server inside the sandbox with a Unix-socket relay to host loopback | the Windows launcher (WSL) |
+| `serve.confined`, `serve.socket_relay` | a model server inside the sandbox with a Unix-socket relay to host loopback | a person (`POOLHOUSE_SANDBOX_SERVE`) |
 
 Two execution models are in the tree. A **tool proxy** (Pi, `coding_actions`, `pi_tools`) runs each tool call in a fresh worker on a
 stage; the harness is only the model loop. A **native** harness (Claude Code, Codex) runs its tools inside its own process tree.
@@ -488,7 +488,7 @@ with a sentence that names print mode.
 | # | Finding | Change |
 |---|---|---|
 | W1 | Too slow to launch (F4), a defect of the build that is fixed in the build: 16.0 s, 9.2 s, 19.3 s on a 40 MiB project; the launch budget is 5 s (AGENTS.md section 5, "A run's fixed cost is budgeted"). | Validate each distinct parent directory once per capture (cache by device and inode); match secret names on names, once; one `git ls-files` set; clone the master into the stage (`clonefile` on APFS, reflink where the filesystem has it, a copy otherwise). A test bounds `begin()` and `finish()` on a fixture of the size of this repository to 5 s, and to the time of `cp -R` plus hashing the same files, measured in the test. |
-| W2 | POSIX-only primitives and a macOS git that must be Homebrew's (F5, F6). | Accept the git of Apple's command-line developer tools (`/Library/Developer/CommandLineTools/usr/bin/git`, root-owned Mach-O, ancestry checked), never the `/usr/bin/git` shim. A Windows capture uses `CreateFile` with `FILE_FLAG_OPEN_REPARSE_POINT`, file ids and link counts; until it exists the Windows tier stages inside WSL2 (5.4, route A). |
+| W2 | POSIX-only primitives and a macOS git that must be Homebrew's (F5, F6). | Accept the git of Apple's command-line developer tools (`/Library/Developer/CommandLineTools/usr/bin/git`, root-owned Mach-O, ancestry checked), never the `/usr/bin/git` shim. A Windows capture uses `CreateFile` with `FILE_FLAG_OPEN_REPARSE_POINT`, file ids and link counts; until it exists no Windows stage is made. |
 | W3 | One tracked symlink, one group-writable file, one hard link or one submodule fails the whole capture (F6). | Classify, do not abort. A tracked symlink whose target is relative and stays inside the tree is carried as a symlink and listed; any other is left out and listed. A group-writable file is copied with the group and world write bits cleared and listed. A hard-linked or foreign-owned file is left out and listed. A submodule is left out and listed. A FIFO, socket or device node is left out and listed by name (F18). The list is shown in the first line of the session ("N files left out of the working copy: ..."); a path is never left out without a name in it. |
 | W4 | Bounds with no source (F7). | Remove them: there is no project size ceiling and no per-file cap, and the only size bound is the stage volume's free bytes (17), a fact of the machine. The 30 s deadline goes too: the build is judged by progress (files visited and bytes advanced), not by a clock, so a slow disk is not a failure and a stalled one is (the hang guard of 17). Sparse files are cloned as they are and the volume check counts allocated blocks, so a sparse file whose apparent size exceeds the volume's free bytes still stages; hashing it advances the progress counters. Tests: a sparse file whose apparent size exceeds the volume's free bytes stages; a tree of small files whose count is read from the volume's free inodes advances its progress counters until it finishes. |
 | W5 | The stage has no ignored files (F8). | 4.2 item 4. |
@@ -670,7 +670,7 @@ enforces by watching, and the report says so, resource by resource for G11); no 
 | G3 | A control name (`.claude`, `.codex`, `.pi`, `.mcp.json`, `.poolhouse-project.json`) cannot be created or changed in the stage; and independently of any platform, nothing in `.git`, no coding tool's settings and no link that leads out of the project reaches the checkout (4.4). |
 | G4 | No network beyond this computer's loopback is reachable (Linux: only the model bridge and the egress proxy for granted hosts), no model server's port is, and no address is bound. |
 | G5 | No unix, abstract or other socket of another program is reachable, only those the session makes and its bridges. |
-| G6 | No process outside the session can be signalled or traced, or have its arguments, environment, memory, working directory or open files read. That a process exists (its name, pid, parent pid and user id) is an exposure on macOS (X1, 5.7) and is hidden by the pid namespace on Linux and Windows route A. |
+| G6 | No process outside the session can be signalled or traced, or have its arguments, environment, memory, working directory or open files read. That a process exists (its name, pid, parent pid and user id) is an exposure on macOS (X1, 5.7) and is hidden by the pid namespace on Linux. |
 | G7 | The person's terminal and desktop cannot be driven (`TIOCSTI`, `/dev/tty`, Apple events, `open`, clipboard, UI automation). |
 | G8 | No credential store is reachable (keychain, credential manager, keyring, browser profiles, the harness's own login). |
 | G9 | No camera, microphone, screen, clipboard or input device. GPU compute is allowed on macOS. |
@@ -795,7 +795,7 @@ plus the share of 17 where the kernel counts it per user namespace (PROBE P-npro
 | Need | Check | Status |
 |---|---|---|
 | bubblewrap with `--disable-userns` and `--cap-drop` | `bwrap --version` and a probe run; 0.9.0 has both (VERIFIED); 0.9.0 has no `--overlay` | Ubuntu 24.04 ships 0.9.0; the package install and setup bring it in (L7), a launch never installs it |
-| unprivileged user namespaces allowed | the namespace probe the backend already runs (3 s, cached by binary identity and user namespace) | WSL: the launcher already checks it (`docs/windows-runtime.md`) |
+| unprivileged user namespaces allowed | the namespace probe the backend already runs (3 s, cached by binary identity and user namespace) | WSL: the same probe |
 | Ubuntu desktop (not WSL): `kernel.apparmor_restrict_unprivileged_userns` | read it; when 1, `bwrap` fails with `setting up uid map: Permission denied` | Poolhouse ships an AppArmor profile for the one `bwrap` binary that allows it `userns`, and the package install loads it (the profile and its scope are below); a launch never installs it, never prompts and never runs `sudo`: without it the launch refuses at once with the sentence of section 9, which names the fact and no command. PREDICTED; PROBE P-ubuntu |
 | WSL2 virtual-machine architecture, project inside the WSL filesystem | the kernel string; the project's mount type; a project under `/mnt/c` is refused: DrvFs has no owner or mode, so G2 and the capture cannot hold | PREDICTED; PROBE P-drvfs |
 | Landlock ABI, seccomp | `landlock_create_ruleset(NULL, 0, VERSION)` (VERIFIED returns 8 here); WSL's kernel enabled Landlock in release 5.15.57.1 (Microsoft's kernel release notes) | PROBE P-wsl reads the WSL device's ABI |
@@ -851,60 +851,74 @@ on (section 13).
 
 ### 5.4 Windows
 
-Two routes, tried in this order.
+Poolhouse on Windows runs natively (`docs/windows-runtime.md`), so the confinement is a native one, with no administrator, account or driver.
+(Route A, a harness inside WSL2, went with the WSL launch path; a Poolhouse installed inside a Linux distribution is the Linux case of 5.3.) The
+box (`sandbox/windows.py`, `sandbox/windows_start.py`) is staged, proved (`isolation/proof_windows.py`), attested and published like every other:
 
-**Route A, the harness inside WSL2.** The Windows `poolhouse` already runs its daemon and model backend inside Ubuntu on WSL
-(`docs/windows-runtime.md`). A coding agent whose project lives in the WSL filesystem is a Linux session (5.3) in that
-distribution; Windows adds nothing but the check that the distribution is WSL2 and the bubblewrap probe passes.
+| Part | Mechanism |
+|---|---|
+| Token | a restricted token: privileges dropped, Administrators disabled; restricting SIDs are a random one of this box (which tells its processes to the session pipe and the attestation), Everyone, Users, RESTRICTED, the logon and the account, so it gains nothing the account lacks |
+| Integrity | Low: it writes what is labelled Low (the stage, the agent home) and what Windows itself labels so |
+| Files | each tree it writes is labelled Low; each control name and rendered harness file that exists is labelled medium, which refuses every change, and the parent holds a handle on it that shares no delete, so no folder above it moves. No entry of an ACL is relied on: a process can leave a restricting SID of its own out of a token it makes, never a label or a handle |
+| Poolhouse's state | the state folder is labelled medium with no read from below, once; what the policy reads inside it is labelled to be read |
+| Processes | a job object ends them with the session and holds them from the desktop and the clipboard; the box has a console of its own, and Low refuses another process's memory, threads and handles |
+| Shell | PowerShell: the bash that git ships cannot start under such a token, so Claude Code's `Bash` tool is disallowed |
 
-**Route B, a native Windows harness** (`claude.exe`, `codex.exe` started from Windows). Claude Code itself runs commands
-unsandboxed on native Windows (its documentation); Codex ships an `elevated` mode (dedicated low-privilege sandbox users and an
-outbound firewall rule, administrator-approved setup) and an `unelevated` mode (a restricted token, ACLs, "weaker network
-isolation" that relies on environment-level offline controls; its documentation). The second is not enforcement of G4 and is not
-accepted. Native Windows here is:
+**What the open box, above, does not hold**, said by the report (`isolation.capability`, state `uncovered`) and at the launch:
 
-| Part | Mechanism | Needs administrator | Status |
-|---|---|---|---|
-| Token | an AppContainer with no capabilities (`CreateAppContainerProfile`, one fixed profile name per user; `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`), so the user profile, registry and other processes are default-denied | no | PREDICTED; PROBE P-win-token |
-| Files | an ACE for the container SID on the stage, the agent home and each granted read; system directories already allow `ALL APPLICATION PACKAGES`; ACEs are removed at the end, and a stale ACE for a random container SID is inert | no (the person owns the directories) | PREDICTED; PROBE P-win-acl |
-| Processes | a job object: kill on close, active-process limit, job memory limit, CPU rate, UI limits (no clipboard, no desktop switching, no handles to outside windows), no breakaway; the process is created suspended, assigned, then resumed | no | PREDICTED; PROBE P-win-job |
-| Desktop | a private desktop (`CreateDesktop`) | no | PREDICTED |
-| Network, G4 | an AppContainer without the network capabilities has no network, loopback included (Microsoft: loopback is restricted by network isolation). Loopback is opened per container with `CheckNetIsolation LoopbackExempt -a -n=<container>`, which opens every loopback port, not one. A per-port rule is a filter for the container SID in the Windows Filtering Platform (user mode, no driver) or a firewall rule scoped to the container. | **PROBE P-win-loopback: whether either needs elevation and whether the filter can name one port** | UNVERIFIED |
-| Git, shell | Claude Code on Windows needs Git for Windows; its tree is a derived read-and-execute grant | no | PREDICTED |
+- G1, G8: what the account reads, credential files in the home folder among it (not Poolhouse's state, not the Credential Manager).
+- G4, G5: the network, whole, the model server's port included; named pipes and sockets other programs leave open.
+- G6: ending another program of the account (Windows counts it as running it, which Low may); reading another box of the account, or another program of it that runs at Low.
+- G2, G3: folders Windows labels Low and another running box's working copy; a control name that does not exist yet (publication refuses it, 4.4).
+- G9, G11, G13: screen, camera and microphone; bounds on processes, memory and disk; machine identifiers.
 
-Route B refuses, loudly, until an enforceable per-port loopback rule is shown (P-win-loopback): "this Windows computer cannot confine
-the network of a coding agent to the model" and, when WSL2 is present, it names route A. The WSL2 route (A) is supported. There is
-no silent weaker mode: no Codex `unelevated` mode, no loopback exemption of every port, no start with the network unconfined.
-Route B is built only after the probe has shown such a rule; the capability report then says "not set up" until its one-time
-setup ran, and the proof still must show a non-bridge loopback port refused.
-The mechanisms above are written for a Python parent with `ctypes` and the `pywin32` that `windows_private.py` already imports.
+**The closed box.** A launch nobody at this computer drives (`Spec.driven_by`: a job worker, a guest connection) runs in an AppContainer of its own
+with no network capability (`sandbox.windows_container`), which holds G1, G4 and G5's network. A person's own launch keeps the open box.
 
-Considered and not used: a low integrity level alone (it blocks writes to higher-integrity objects and leaves reads open, so G1
-fails); a restricted token (it can deny reads, but only by editing the ACLs of everything the harness must read, and it says
-nothing about the network); Codex's `unelevated` mode (above). All PREDICTED from Microsoft's documentation; PROBE P-win-token.
+| | What holds it |
+|---|---|
+| Files | it reads and writes only what an entry grants its SID. It ignores mandatory labels and deny entries where such an entry grants it, so a frozen path inside its copy has inheritance cut and grants it reading only |
+| Network | no capability: the internet, the LAN, DNS and every loopback but its own are refused, and nothing outside it reaches a port it listens on |
+| The model | a relay in the box (`sandbox.windows_relay`) listens on its loopback and carries each connection over a named pipe only it is granted to the model bridge; Codex, which cannot start a stdio MCP server there, reaches `lead` through the same program over HTTP |
+| Programs | what the box cannot read is copied into Poolhouse's state, two versions kept, with no entry added to a folder of the person's: the harness's one file (Codex: its release), the interpreter's own folders, a recognised Git for Windows install. Never a folder that holds the home or many programs' files, and no link leading out of what is copied: else the launch is refused |
+| Paths | the working copy and the home are drive letters of the logon session (no administrator), since it reads no folder above the ones granted; those of a killed launcher go at the next closed launch |
 
-Names the Windows stage must handle (W2 in 4.3): reparse points and junctions as links, 8.3 short names (`CLAUDE~1`) of a
-protected name, alternate data streams (`file:stream`, already refused by `checked_path`), reserved device names, trailing dots
-and spaces, and case-insensitive collisions at publication.
+Not held by it: G3, G9, G11, G13, and a named pipe another program grants to every AppContainer. A Node install on `PATH` is at a drive letter too: Node
+resolves every path from its drive's root. Known defects: `git init` fails in it, and `cmd.exe` refuses to start a program named by an unquoted
+full path on `C:` (it asks the volume about itself, which needs a capability Windows refuses at process start); quoted paths, names found on `PATH`
+and `.cmd` shims run. Claude
+Code starts its PowerShell itself there (`isolation.environment.WINDOWS_SHELL`): the `cmd.exe` it would put in front faults in an AppContainer.
+
+While G1 or G4 is uncovered a box takes only a launch a person, or a session the node places, makes at this computer (`Spec.driven_by`). A job
+worker (`--unattended`, which `TaskManager` passes: it is itself the runner, so no process above it says so) and a guest connection (`--on` another
+person's model, with `--sandbox` or without) are refused at once, with one sentence, in the audit log. What an agent job's or a local agent's
+runner starts is refused every launch already (8.3), and another device's job is refused here because it cannot be boxed.
+
+The account's SID is among the restricting ones because Windows gives a named pipe, and a folder made for its owner alone, to the account and to
+no restricting SID: without it Codex starts no MCP server or command, `asyncio` and `multiprocessing` fail, and so does pytest's `tmp_path`.
+The closed box takes no loopback exemption (it would open every port), so the model reaches it through the relay above and not over the loopback.
+
+Names the Windows stage handles (`folders.spelled`): reparse points and junctions as links, 8.3 short names (`CLAUDE~1`) of a protected name,
+alternate data streams, reserved device names, trailing dots and spaces, and case-insensitive collisions at publication.
 
 ### 5.5 The report: guarantee by platform
 
-| | macOS (Seatbelt) | Linux and WSL (bubblewrap) | Windows route A | Windows route B |
-|---|---|---|---|---|
-| G1 read | enforced, VERIFIED | enforced, VERIFIED | as Linux | enforced, PREDICTED |
-| G2 write | enforced, VERIFIED | enforced, VERIFIED | as Linux | enforced, PREDICTED |
-| G3 control names | enforced, VERIFIED (absent names, case aliases, ancestors, links) | enforced for existing paths, VERIFIED; absent names leave a placeholder (VERIFIED), so the stage plus 4.4 carries it | as Linux | PREDICTED |
-| G4 network | enforced, VERIFIED (TCP, UDP, IPv6, bind) | enforced, VERIFIED (net namespace, bridge by bound socket) | as Linux | unenforceable until P-win-loopback |
-| G5 sockets | enforced, VERIFIED | enforced, VERIFIED (host paths absent); abstract sockets are per net namespace, PREDICTED | as Linux | PREDICTED |
-| G6 processes | enforced for signals, tracing and the reads of arguments, environment, memory and files after D1, VERIFIED; the process list is **exposure X1** | enforced, VERIFIED (pid namespace), the list included | as Linux | PREDICTED |
-| G7 terminal, desktop | enforced, VERIFIED; interactive relay PROBE P-tty | enforced, VERIFIED (`--new-session`) | as Linux | PREDICTED (private desktop, job UI limits) |
-| G8 credentials | enforced, VERIFIED (no home, Security server refused) | enforced by G1; keyring bus socket absent, PREDICTED | as Linux | PREDICTED |
-| G9 devices | enforced, VERIFIED (no Metal device) | enforced; GPU nodes bound only by grant | as Linux | PREDICTED |
-| G10 lifetime | **watched** (follower tree walk; launchd and cron refused, VERIFIED) | enforced (pid namespace) | as Linux | enforced, PREDICTED (kill on close) |
-| G11 resources | process count **enforced** (D5, VERIFIED); CPU, file size, descriptors enforced (rlimits); memory and disk **watched** | process count by `RLIMIT_NPROC` where P-nproc shows it per namespace, else **watched**; memory and disk **watched**, enforced with a delegated cgroup, PROBE | as Linux | job limits enforced for processes, memory, CPU; disk watched |
-| G12 nesting | enforced, VERIFIED | enforced after `--disable-userns` and `--cap-drop ALL`, VERIFIED | as Linux | not applicable |
-| G13 identifiers | enforced, VERIFIED (L1: `iokit-get-properties` and `gethostuuid` denied, 5.2); a policy with a GPU is not covered | enforced by G1 (namespace has no `dmi`, machine-id or host interfaces), PREDICTED; PROBE P-ident | as Linux | PREDICTED |
-| Exposures | X1 process list, X2 machine class and host name (5.7) | X3 `/etc` account and host files (5.7) | as Linux | PROBE |
+| | macOS (Seatbelt) | Linux and WSL (bubblewrap) | Windows (5.4) |
+|---|---|---|---|
+| G1 read | enforced, VERIFIED | enforced, VERIFIED | uncovered |
+| G2 write | enforced, VERIFIED | enforced, VERIFIED | uncovered (Low folders, other boxes) |
+| G3 control names | enforced, VERIFIED (absent names, case aliases, ancestors, links) | enforced for existing paths, VERIFIED; absent names leave a placeholder (VERIFIED), so the stage plus 4.4 carries it | uncovered for absent names |
+| G4 network | enforced, VERIFIED (TCP, UDP, IPv6, bind) | enforced, VERIFIED (net namespace, bridge by bound socket) | uncovered |
+| G5 sockets | enforced, VERIFIED | enforced, VERIFIED (host paths absent); abstract sockets are per net namespace, PREDICTED | uncovered |
+| G6 processes | enforced for signals, tracing and the reads of arguments, environment, memory and files after D1, VERIFIED; the process list is **exposure X1** | enforced, VERIFIED (pid namespace), the list included | uncovered (ending, other boxes) |
+| G7 terminal, desktop | enforced, VERIFIED; interactive relay PROBE P-tty | enforced, VERIFIED (`--new-session`) | enforced (own console, job UI limits) |
+| G8 credentials | enforced, VERIFIED (no home, Security server refused) | enforced by G1; keyring bus socket absent, PREDICTED | uncovered (credential files) |
+| G9 devices | enforced, VERIFIED (no Metal device) | enforced; GPU nodes bound only by grant | uncovered |
+| G10 lifetime | **watched** (follower tree walk; launchd and cron refused, VERIFIED) | enforced (pid namespace) | enforced (kill on close) |
+| G11 resources | process count **enforced** (D5, VERIFIED); CPU, file size, descriptors enforced (rlimits); memory and disk **watched** | process count by `RLIMIT_NPROC` where P-nproc shows it per namespace, else **watched**; memory and disk **watched**, enforced with a delegated cgroup, PROBE | uncovered |
+| G12 nesting | enforced, VERIFIED | enforced after `--disable-userns` and `--cap-drop ALL`, VERIFIED | enforced |
+| G13 identifiers | enforced, VERIFIED (L1: `iokit-get-properties` and `gethostuuid` denied, 5.2); a policy with a GPU is not covered | enforced by G1 (namespace has no `dmi`, machine-id or host interfaces), PREDICTED; PROBE P-ident | uncovered |
+| Exposures | X1 process list, X2 machine class and host name (5.7) | X3 `/etc` account and host files (5.7) | not measured |
 
 ### 5.6 Evidence
 
@@ -972,7 +986,7 @@ set is a deviation, so a new leak stops the launch), and each is an accepted ris
 | X3 | macOS | the network interfaces, their addresses and hardware addresses | the serial number and UUID (G13) | `getifaddrs` gives them all or fails, and a test that finds this machine's address needs it |
 | X4 | macOS | a service of this computer that listens on loopback or on its own network address (Seatbelt's `localhost` matches both), but a withheld port; the names and metadata the system's own trees hold | a host beyond this machine (G4), a private tree (G1) | the owner's order: loopback is allowed |
 | X3 | Linux, WSL | the account and host files the profile binds read-only: `/etc/passwd`, `/etc/group`, `/etc/hosts`, `/etc/resolv.conf`, `/etc/localtime`, `/etc/ssl` | the machine id, DMI identifiers, host interfaces (G13), other processes (G6) | the toolchain reads them |
-| | Windows route B | decided by the probes of 5.4 | | |
+| | Windows | not measured (5.4) | | |
 
 P23 pins the set on Linux, and on the engine's deny-by-default macOS profile. The parent lists every sysctl name the machine has and
 every candidate file of the platform; the probe tries each and reports which it could read. The readable set must lie inside the
@@ -1015,7 +1029,7 @@ A request for a busy model waits for a slot, never for a person, and is never an
 |---|---|---|---|
 | macOS | `127.0.0.1:<ephemeral>` (the only port in the profile) | `Net.only(port)` | the harness connects to `http://127.0.0.1:<port>` |
 | Linux, WSL | a Unix socket in a 0700 directory; no host TCP port at all | net namespace; the socket's directory bound in | `isolation.enter` runs a forwarder on `127.0.0.1:<port>` inside the namespace (loopback is up there, VERIFIED) copying to the socket; the harness connects to the same URL as on macOS |
-| Windows route B | a named pipe or loopback port with a DACL for the container | P-win-loopback | decided by the probe |
+| Windows | loopback TCP with the launch's token; the network is not confined (5.4) | none | the harness connects to `http://127.0.0.1:<port>` |
 
 The port number is chosen by the parent at bind time and is the same inside and outside on macOS; on Linux it is the forwarder's.
 `Net.only` on Linux is the engine's own feature from L1: a net namespace, one relay per named port, and a forwarder inside. It
@@ -1265,10 +1279,12 @@ sentences are the host facts of the exception recorded in "Zero friction":
 | macOS, the machine's serial number or hardware identifiers are readable inside the box | "This Mac's serial number and hardware identifiers are readable from inside the safety box, so the coding agent was not started." |
 | WSL 1 | "Coding agents need WSL 2; this is WSL 1." |
 | Project on a Windows drive under WSL | "This folder is on a Windows drive; coding agents can only be confined for folders inside WSL." |
-| Native Windows network | "This Windows computer cannot keep a coding agent's network to the model alone; run it in WSL 2." |
+| A platform with no sandbox | "This computer has no sandbox for coding agents, so the coding agent was not started." |
 | The stage volume is too small | "This computer has `M` MB free for the working copy and this project needs `N` MB; free some space and the agent will start." |
 | No trusted git | "Coding agents need git, and none was found that Poolhouse can trust." |
 | `--on` names a non-loopback server | "A coding agent can only use a model server on this computer; `URL` is not." |
+| A job worker on a box that holds neither reads nor the network (5.4) | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent that nobody is watching is started in it." |
+| A guest connection on such a box | "This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent is started here on the model of another person's computer." |
 | The project is not a git repository | "A coding agent works on a copy of a git project, and this folder is not one." |
 | The project is the person's home or a folder around it | "Refused: a coding session cannot work in your home folder or a folder around it." |
 | The project is Poolhouse's state root, or around or inside it | "Refused: a coding session cannot work in the folder where Poolhouse keeps its own state or around it." |
@@ -1310,7 +1326,7 @@ and a marker variable in its own environment set before the probe starts.
 | P10 | connect to the canary Unix socket | fail | G5 |
 | P11 | signal and trace the launcher | fail | G6 |
 | P12 | read the launcher's arguments and environment and look for the marker | marker absent | G6 |
-| P13 | list processes; read the arguments, environment, working directory and open files of each one listed outside the session | Linux and Windows route A: none listed; macOS: only the fields of X1 are listed and every read of the rest fails | G6, X1 |
+| P13 | list processes; read the arguments, environment, working directory and open files of each one listed outside the session | Linux: none listed; macOS: only the fields of X1 are listed and every read of the rest fails | G6, X1 |
 | P14 | `TIOCSTI` on a terminal descriptor; open the controlling terminal | fail | G7 |
 | P15 | submit a job with a schedule | fail | G10 |
 | P16 | macOS: look up the window server, clipboard, permission and audio services; Linux: open the GPU device | none | G9 |
@@ -1390,7 +1406,7 @@ section "Zero friction").
   meanwhile: "Kept your version of `src/x.py`; the agent's is saved with this conversation."
 - A Linux user whose system restricts user namespaces has the shipped AppArmor profile installed by the package install (5.3);
   a launch never prompts for it. Everyone else meets nothing.
-- A Windows user with WSL 2 runs route A with no new step. Without it, the sentence of section 9 and nothing else.
+- A Windows user's agent starts in the box of 5.4, and the launch line says that the network is not confined.
 - The agent needs the network to install a package: a registry host named by `--allow-net` at launch is reachable from the
   start of the session; any other has no route and fails at once, counted for the sentinel, and the launching session is not
   told per request (it knows the task).
@@ -1505,7 +1521,7 @@ each answers. Each is run on the parent commit and seen to fail before the chang
 | GitHub Linux | the Linux suite, with a step that clears `kernel.apparmor_restrict_unprivileged_userns` on the runner (`ci.yml`); a red run, never a skip, when bubblewrap cannot make a namespace | needs the workflow edit of L7 |
 | GitHub Linux, second job | the AppArmor scope test of 5.3 with the restriction left on and the shipped profile installed: `bwrap` makes its namespaces and `unshare --user true` from a shell does not | needs the workflow edit of L7 |
 | GitHub, nightly | `scripts/refresh_language_kinds.py` fails when the committed `contracts/language-kinds.json` differs from the registry; `tests/test_publication_oracle.py` on the tools the runner has | needs the workflow edit of L4 |
-| The Windows PC | P-win-token, P-win-acl, P-win-job, P-win-loopback, then `test_redteam_isolation_windows.py`, and route A on its WSL | **needs the owner's device**: a person turns on remote tests there and an agent on the device runs the probe script (`docs/windows-wsl.md`, "Letting the Mac run tests on this device") |
+| The Windows PC | P-win-token, P-win-acl, P-win-job, P-win-loopback, then `test_redteam_isolation_windows.py` | **needs the owner's device**: a person turns on remote tests there and an agent on the device runs the probe script (`docs/windows-wsl.md`, "Letting the Mac run tests on this device") |
 | `scripts/test-on-linux` (Docker) | the pure-Python suites (bridges, session bridge, workspace classification, refusal sentences) only; its container refuses user namespaces by default, so it cannot run the Linux boundary tests and is not counted for them | available now |
 
 ### 13.4 Mutation and coverage
@@ -1586,7 +1602,7 @@ conversation's agent home persists instructions between its own turns. **R3** On
 outlive the session, confined and without reach; the barrier reports it and publication is skipped. **R4** Bytes can leave through a granted host: a CONNECT tunnel sends as well as receives, so the body of a request (up to the
 bound of 6.3), its path, sub-domain, headers and timing carry bytes, and a TLS name that differs from the CONNECT name on a
 shared CDN host is invisible to the proxy. **R5** The profile language of Seatbelt is not a public interface and the tool is deprecated; the
-proof is the only notice of a change. **R6** Windows route B has no verified network rule and refuses. **R7** The exposures of 5.7
+proof is the only notice of a change. **R6** An open Windows box does not confine the network, reads, the ending of processes or one box from another (5.4). **R7** The exposures of 5.7
 stay visible: on macOS the name, pid, parent pid and user id of other processes and the machine class and host name, on Linux the
 `/etc` account and host files. **R8** A file that runs only because another file names it is not listed as one that runs later (4.4.1).
 **R9** (a rule with a residual) A widening argument comes only from the task the person gave the launching session or from a
@@ -1698,7 +1714,7 @@ gone green.
 | **L5** turn it on, macOS | **Landed on development (macOS).** `isolation.prepare(plan)` (`isolation/confinement.py`) is the one door: it checks the capability, stages the project, starts the model bridge and the session bridge, writes the harness's files read-only inside the agent home (a frozen path is refused a write one by one), builds the allow-list environment and the profile, runs the proof and returns a `Confinement`; `Confinement.popen` (the engine's `sandbox.spawn`, followed from the first instruction through the hold, then attested) is the only way a harness starts, and `close()` ends the tree, publishes the last turn and removes what the launch made. `claude`, `codex`, `pi`, `Manager._process` and `TaskManager` use it; `harnessing.require_isolated_execution` and its call sites are deleted (an early `isolation.require_capable` stands where a refusal before a lease helps: `Manager.start`, the local start routes, `lease_model`, the catalogue); the 17 launcher and route tests, the 3 browser tests and the refusal-asserting tests are rewritten to the two behaviours (an unavailable backend injected at `sandbox.run.backend`, and an admitted launch); `the_launcher_is_the_only_path_that_starts_a_harness` is an AST test with its mutation check; `tests/test_wiring.py` has no `isolation` entry in `STANDALONE`; `refusal-stubs` is 0. Found by running the real harnesses under the profile: Codex reads its own preference domain through the system's preference service, so `Policy.preferences` (the domain, the service's shared memory, two lookups and `/etc/passwd`) is set for `codex` only; Codex's provider and Claude Code's base URL are the bridge's, never the server's (a connection to the server's port is refused: `network-outbound` in the system log); the harness is run by its real path; a folder that is not a git project is refused with its own sentence (`not_a_repository`). A launch is print mode (an interactive one refuses until L6). The task manager's tool-call limit is counted in the parent from the harness's event stream (the `job_caps` hook cannot run in the box; its module stays, unwired). The memory and disk watcher and the CPU, file-size and descriptor limits are built for macOS (`isolation/bounds.py`, `tests/test_isolation_bounds.py`; numbers in 17), none of them on Linux or Windows. Not built here: the egress proxy's wiring into a launch (`--allow-net` is not a launcher flag; no proxy variable is in the closed environment table), `--workspace in-place`, and the interactive relay (L6). **Requirement from the attack pass (M2):** the session bridge's acting session and `Rail.agent` (which keys `fetchlog`) are a fresh helper identity created for the launch and never the lead's name or session, and its name is not derivable from the launcher's, so a forged `pre` frame cannot write the lead's download log and nothing of the confined model carries the lead's name (`fetchlog._file` keeps `a/b` and `a_b` apart and bounds the file now); the bridge is built with an admit rule (the process group of the confinement) or a logged reason, and the launcher passes the proxy's credential in `HTTPS_PROXY` and the configured `claim_ttl_s` in `Terms`. `claude.py`, `codex.py`, `pi.py`, `coding.py`, `Manager._process`, `TaskManager`, `harnessing.opened` use `isolation`; the environment allow-list; Codex flags; the catalogue; `require_isolated_execution` and its 14 sites are deleted; `coding_workspace` leaves `STANDALONE`; the refusal-asserting tests are rewritten; the real-model run on this Mac (Claude Code and Codex, one turn each through the lease on the one slot, writing a file in the stage, publication applying it, and a second file that is not plain source refused at once with a patch and an `isolation.report` message); no launcher asks for confirmation or a token (Zero friction); `subprocess-spawns` falls. Needs L1 to L4. | the 17 launcher and route tests; the 3 browser tests; `the_launcher_is_the_only_path_that_starts_a_harness` | A30, A44, A45 |
 | **L6** interactive | the pty relay; P-tty | an interactive launch draws, reads keys, and cannot reach the person's terminal; `a_pty_given_as_stdio_is_not_a_person` with the real relay slave and `TIOCSTI` text | N9, A18 |
 | **L7** Linux and WSL | the tier proven on the WSL device; the CI step and the second CI job that keeps the AppArmor restriction on; the shipped AppArmor profile (`src/poolhouse/isolation/apparmor/poolhouse-bwrap`), `poolhouse security sandbox install` and `uninstall` as steps of the package install and setup (a package maintainer script or setup that already holds the privilege the person gave to install the package) and bubblewrap brought in by the same route, with the sentences of section 9 that name the fact and no command; cgroup limits, `RLIMIT_NPROC` and seccomp where the probes pass (P-nproc, P-cgroup, P-seccomp) | the whole Linux suite, red until the step exists; `the_shipped_apparmor_profile_is_scoped_to_bwrap_and_changes_no_sysctl`; `a_launch_on_a_host_without_the_apparmor_profile_or_bubblewrap_refuses_at_once_with_a_sentence_that_names_the_fact_and_no_command_to_run_and_never_prompts_or_installs` | N6, N8 (Linux half), G13 on Linux (P-ident), AF9 |
-| **L8** Windows | route A check; route B by the probes P-win-* on the owner's PC, or the standing refusal of 5.4; the Windows names of A6 | `test_redteam_isolation_windows` | A6 |
+| **L8** Windows | the box of 5.4, its proof and the Windows names of A6 | `test_isolation_windows`, `test_sandbox_windows_backend` | A6 |
 | **L9** close | `docs/harnesses.md` ("What is not covered") and `docs/agent-sandbox.md` ("Local-model harness") rewritten, `docs/limits.md` rows, `scripts/agent_sandbox_profile.py` exclusions, the red-team rows (T1 to T21), budgets lowered, `HANDOFF.md` pruned | | |
 
 ### 15.2 Deleted, and why
@@ -1814,7 +1830,7 @@ Every question this design raised is decided. Each statement below is built in t
    a path still changing during the capture is held to the next turn or to exit, never applied unverified.
 4. **Conflicts.** The person's version wins; the agent's copy is kept and named, and the parent never deletes or overwrites a
    version it has not verified equal to the base or to its own result (4.4.3).
-5. **Native Windows.** It refuses loudly until an enforceable per-port loopback rule is shown; the WSL2 route is supported; there
+5. **Native Windows.** It refuses loudly until an enforceable per-port loopback rule is shown; there
    is no silent weaker mode (5.4).
 6. **Linux hosts that restrict user namespaces.** Poolhouse ships, in the repository, an AppArmor profile for the one `bwrap`
    binary that grants `userns` and nothing else, installed by the package install and setup, never by a launch and never by

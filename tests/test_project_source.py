@@ -117,7 +117,8 @@ def test_checkout_uses_verified_blobs_without_filters(repository, tmp_path):
 
 
 def test_registry_requires_explicit_selection_and_unshare_closes_source(repository, tmp_path):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     with pytest.raises(source.ProjectError):
         registry.share(str(repository))
     project = registry.share(registry.candidates()[0]["id"])
@@ -127,8 +128,98 @@ def test_registry_requires_explicit_selection_and_unshare_closes_source(reposito
         registry.snapshot(project.id, project.source_hash)
 
 
+def test_unshare_during_share_prevents_publish(repository, tmp_path):
+    """Unshare during an in-progress share prevents the share from publishing."""
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
+    project = registry.share(registry.candidates()[0]["id"])
+    
+    unshare_completed = threading.Event()
+    share_started = threading.Event()
+    original_build = source.build
+    
+    def slow_build(root, identifier):
+        share_started.set()
+        unshare_completed.wait()
+        return original_build(root, identifier)
+    
+    source.build = slow_build
+    try:
+        share_error = [None]
+        
+        def do_share():
+            try:
+                registry.share(registry.candidates()[0]["id"])
+            except source.ProjectError as e:
+                share_error[0] = e
+        
+        share_thread = threading.Thread(target=do_share)
+        share_thread.start()
+        share_started.wait()
+        registry.unshare(project.id)
+        unshare_completed.set()
+        share_thread.join()
+    finally:
+        source.build = original_build
+    
+    # The share should have failed
+    assert share_error[0] is not None
+    assert "unshared while" in str(share_error[0])
+    # The project should still be unshared
+    assert not registry.get(project.id).shared
+    with pytest.raises(source.ProjectError):
+        registry.snapshot(project.id, project.source_hash)
+
+
+def test_unshare_during_first_share_prevents_publish(repository, tmp_path):
+    """Unshare during the first share (when project was never shared) still prevents publishing."""
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
+    project_id = registry.candidates()[0]["id"]
+    
+    unshare_completed = threading.Event()
+    share_started = threading.Event()
+    original_build = source.build
+    
+    def slow_build(root, identifier):
+        share_started.set()
+        unshare_completed.wait()
+        return original_build(root, identifier)
+    
+    source.build = slow_build
+    try:
+        share_error = [None]
+        
+        def do_share():
+            try:
+                registry.share(project_id)
+            except source.ProjectError as e:
+                share_error[0] = e
+        
+        share_thread = threading.Thread(target=do_share)
+        share_thread.start()
+        share_started.wait()
+        
+        # Unshare fails because project was never shared, but bumps generation
+        with pytest.raises(source.ProjectError, match="not shared here"):
+            registry.unshare(project_id)
+        
+        unshare_completed.set()
+        share_thread.join()
+    finally:
+        source.build = original_build
+    
+    # The share should have failed
+    assert share_error[0] is not None
+    assert "unshared while" in str(share_error[0])
+    assert not registry.get(project_id).shared
+
+
+
+
 def test_http_source_requires_auth_and_transfers_verified_checkout(repository, tmp_path):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     project = registry.share(registry.candidates()[0]["id"])
     runner = JobRunner(tmp_path / "jobs")
     token = macauth.derive(b"p" * 32)
@@ -155,7 +246,8 @@ def test_http_source_requires_auth_and_transfers_verified_checkout(repository, t
 @pytest.mark.parametrize("payload", [{"action": "share", "candidate_id": "../../etc"},
                                     {"action": "unknown", "candidate_id": "x"}])
 def test_ui_project_share_refuses_arbitrary_paths(repository, tmp_path, payload):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     answers = []
     signed_in = SimpleNamespace(projects=registry, credentialed=lambda cookie: True)
     request = SimpleNamespace(ui=signed_in, cookie="", path="/ui/projects", method="POST",
@@ -183,20 +275,11 @@ def test_standalone_bootstrap_contains_verified_checkout_helpers(repository, tmp
 
 @pytest.mark.parametrize("address", ["", "127.0.0.1", "0.0.0.0", "224.1.2.3", "8.8.8.8", "::1"])  # noqa: S104
 def test_lan_host_refuses_non_network_addresses(monkeypatch, address):
-    monkeypatch.delenv("POOLHOUSE_WSL_NETWORK", raising=False)
     monkeypatch.setattr(projects, "primary_ip", lambda: address)
     assert lan_host(8770) == ""
 
 
 @pytest.mark.parametrize("address, expected", [("192.168.40.2", "192.168.40.2"), ("fd00::2", "[fd00::2]")])
 def test_lan_host_uses_current_route_address(monkeypatch, address, expected):
-    monkeypatch.delenv("POOLHOUSE_WSL_NETWORK", raising=False)
     monkeypatch.setattr(projects, "primary_ip", lambda: address)
     assert lan_host(8770) == f"https://{expected}:8770"
-
-
-def test_wsl_lan_host_uses_authenticated_bridge_address(monkeypatch):
-    monkeypatch.setenv("POOLHOUSE_WSL_NETWORK", json.dumps({"address": ["192.168.2.59", 4321]}))
-    assert lan_host(8770) == "https://192.168.2.59:8770"
-    monkeypatch.setenv("POOLHOUSE_WSL_NETWORK", json.dumps({"address": ["127.0.0.1", 4321]}))
-    assert lan_host(8770) == ""

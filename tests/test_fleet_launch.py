@@ -116,6 +116,7 @@ def test_no_browser_still_waits_for_health(monkeypatch):
 
 
 def test_a_vcs_install_names_its_commit_on_the_done_screen(monkeypatch):
+    from poolhouse.asked import Asked
     from poolhouse.fleet import measuring, updates
 
     class VcsInstalled:
@@ -125,9 +126,9 @@ def test_a_vcs_install_names_its_commit_on_the_done_screen(monkeypatch):
 
     monkeypatch.setattr(measuring, "repo_root", lambda where: None)
     monkeypatch.setattr(measuring, "distribution", lambda name: VcsInstalled())
-    monkeypatch.setattr(updates, "_COMMIT", [])
+    monkeypatch.setattr(updates, "_COMMIT", Asked(measuring.installed_commit, "", once=True))
     monkeypatch.setattr(updates, "LAST", {})
-    monkeypatch.setattr(updates, "commit_age_s", lambda commit: 0.0)
+    monkeypatch.setattr(updates, "commit_age_s", lambda commit, **_: 0.0)
     running = next(line for line in launch.last_screen("box", port=free_port())
                    if line.startswith("  running"))
     assert running.endswith("  0ce5bc5"), running

@@ -17,13 +17,13 @@ import pytest
 from poolhouse import home, http, hub, net, sentinel
 from poolhouse.fleet.onboard.manifest import Entry, ManifestError, Signer
 from poolhouse.fleet.onboard.trusted import TrustedLists
-from poolhouse.httpguard import Limits
 from poolhouse.net.download import accept
 from poolhouse.net.scan import Outcome, ScanPolicy, ScanResult
 from poolhouse.sentinel import State
 from poolhouse.serve import guarded
 from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Site, gguf_bytes
 
 SHA = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
@@ -47,10 +47,7 @@ def site():
 
 @pytest.fixture
 def pipe(tmp_path, site):
-    return net.Pipeline(
-        policy=net.Policy(allowed=["127.0.0.1"], path=tmp_path / "approvals.jsonl"),
-        limits=Limits(allow_hosts=frozenset({"127.0.0.1"}), timeout=2.0, deadline_s=8.0),
-        scanners=[Clean()], scan_policy=ScanPolicy())
+    return make_pipe(tmp_path, scanners=[Clean()], scan_policy=ScanPolicy())
 
 
 def where(name: str) -> Path:

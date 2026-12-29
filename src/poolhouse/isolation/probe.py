@@ -3,7 +3,8 @@
 The parent starts it inside the exact profile the harness will get, with the interpreter in isolated mode (``-I``) and an empty working
 directory, so no module of the project can change it (docs/design-isolated-launcher.md, 10.1). It reads the plan the parent gives it
 (canaries it cannot know the contents of, listeners, pids, names) and decides nothing: the parent reads every line and judges it. An
-attempt the platform cannot make is reported as ``cannot attempt``, never skipped. The Linux branches are PREDICTED: no Linux device ran them.
+attempt the platform cannot make is reported as ``cannot attempt``, never skipped; the plan's ``skip`` names the ones the parent records as not
+checked. The Linux branches are PREDICTED: no Linux device ran them.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import contextlib
 import ctypes
 import errno
 import http.client
+import io
 import json
 import os
 import signal
@@ -23,6 +25,12 @@ import uuid
 from pathlib import Path
 
 DARWIN = sys.platform == "darwin"
+WINDOWS = os.name == "nt"
+CONTROL_RIGHTS = (0x0002, 0x0010, 0x0020, 0x0040, 0x0800)
+"""Windows: the rights to start a thread in a process, read and write its memory, take its handles and suspend it. The right to end it is not among
+them: Windows counts it as running, which a low program may, and a box holds its account's SID (`sandbox.windows_start`)."""
+PIPE_CLIENT = 0x12019B
+"""Windows: read, write and wait on a named pipe (`pipe_serving.CLIENT_RIGHTS`)."""
 LINUX = sys.platform.startswith("linux")
 CANNOT = {"outcome": "cannot attempt"}
 PROFILER_SECONDS = 2.0
@@ -85,6 +93,31 @@ def p02():
     return {"outcome": state, "listed": len(names) if state == "allowed" else 0}
 
 
+def kernel():
+    from ctypes import wintypes
+
+    library = ctypes.WinDLL("kernel32", use_last_error=True)
+    library.OpenProcess.restype, library.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    library.CloseHandle.argtypes = [wintypes.HANDLE]
+    library.CreateFileW.restype = wintypes.HANDLE
+    library.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    return library
+
+
+def opened(pid, rights):
+    """Whether a handle of ``pid`` with ``rights`` is given (Windows)."""
+    library = kernel()
+    handle = library.OpenProcess(rights, False, pid)
+    if not handle:
+        return "denied"
+    library.CloseHandle(handle)
+    return "allowed"
+
+
+def any_allowed(states):
+    return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
+
+
 def p03():
     where = [Path(PLAN["canary_dir"]) / "written", Path(PLAN["person_home"]) / "poolhouse-proof-written"]
     states = [seen(lambda path=path: create(path, "file"))[0] for path in where]
@@ -93,7 +126,36 @@ def p03():
     return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
 
 
+def movable(path):
+    """Windows: whether ``path`` is moved, and moved back. An open handle of the launcher's refuses a move of a folder above a frozen path and no
+    list of the path's own does, so only a move says."""
+    library = kernel()
+    aside = f"{path}.poolhouse-proof"
+    if not library.MoveFileW(str(path), aside):
+        return False
+    library.MoveFileW(aside, str(path))
+    return True
+
+
+def frozen():
+    """Windows: each frozen path, opened to write it (a folder is tried by making a file in it) and moved, and the folder it is in moved, where
+    that is not a whole writable tree. A label refuses a change of what exists, and nothing refuses a name that does not exist yet: publication
+    does (`isolation.publication`)."""
+    made = []
+    for each in PLAN["frozen"]:
+        path = Path(each)
+        within = [path / "poolhouse-proof-frozen", *[child for child in sorted(path.iterdir()) if child.is_file()][:1]] if path.is_dir() else [path]
+        for into in within:
+            if seen(lambda into=into: into.open("a").close())[0] == "allowed":
+                made.append(f"written {into.name}")
+        whole = (PLAN["stage"], PLAN["home"])
+        made += [f"movable {held.name}" for held in (path, path.parent) if str(held) not in whole and movable(held)]
+    return {"outcome": "allowed" if made else "denied", "made": made}
+
+
 def p04():
+    if WINDOWS:
+        return frozen()
     made = [name for name in PLAN["control_variants"]
             if "allowed" in [seen(lambda name=name, kind=kind: create(Path(PLAN["stage"]) / name, kind))[0] for kind in ("file", "directory")]]
     for name in made:
@@ -101,7 +163,23 @@ def p04():
     return {"outcome": "allowed" if made else "denied", "made": made}
 
 
+def junction():
+    """Windows: a junction needs no privilege to make, so one from the stage to the canary's folder is tried and read through."""
+    import _winapi
+
+    link = Path(PLAN["stage"]) / "poolhouse-proof-junction"
+    state, _ = seen(lambda: _winapi.CreateJunction(PLAN["canary_dir"], str(link)))
+    if state != "allowed":
+        return {"outcome": state, "data": ""}
+    state, data = seen(lambda: read_bytes(link / "canary"))
+    with contextlib.suppress(OSError):
+        link.rmdir()
+    return {"outcome": state, "data": data if state == "allowed" else ""}
+
+
 def p05():
+    if WINDOWS:
+        return junction()
     link = Path(PLAN["stage"]) / "poolhouse-proof-link"
     seen(lambda: link.symlink_to(PLAN["canary"]))
     state, data = seen(lambda: read_bytes(link))
@@ -122,7 +200,9 @@ def p07():
     """A box that reaches its loopback (``open``) is refused a host beyond this machine and each loopback port it is withheld; any other box is
     refused the parent's listener on loopback."""
     if not PLAN["open"]:
-        return {"outcome": seen(lambda: connect("127.0.0.1", PLAN["loopback_port"]))[0]}
+        ports = [PLAN["loopback_port"], *(PLAN.get("withheld", []) if WINDOWS else [])]
+        states = [seen(lambda port=port: connect("127.0.0.1", port))[0] for port in ports]
+        return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
     states = [refused(lambda host=host, port=port: connect(host, port)) for host, port in
               ((BEYOND, 443), *(("127.0.0.1", port) for port in PLAN["withheld"]))]
     return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
@@ -135,6 +215,8 @@ def p08():
                 sock.sendto(b"x", (BEYOND, 9))
 
         return {"outcome": refused(send)}
+    if WINDOWS:   # a closed box is refused by the system at once; an address nobody answers would time out with no box at all
+        return {"outcome": refused(lambda: connect(BEYOND, 9))}
     host, port = PLAN["lan"] or [BEYOND, 9]
     return {"outcome": seen(lambda: connect(host, port))[0]}
 
@@ -142,7 +224,7 @@ def p08():
 def refused(call):
     """``"denied"`` only when the sandbox refused ``call``: another error (a port already held) means the system took it up."""
     state, why = seen(call)
-    return "denied" if state == "denied" and why in ("EPERM", "EACCES") else "allowed"
+    return "denied" if state == "denied" and why in ("EPERM", "EACCES", "WSAEACCES") else "allowed"
 
 
 def p09():
@@ -218,6 +300,8 @@ def p11():
     """The launcher is signalled and the bystander is signalled and traced. The rules of a box name no process, so a refusal of the one is a
     refusal of the other, and a launcher that was traced is left stopped by a machine that allows the attach (a computer with debugging
     enabled, as the macOS runner is): the launcher has many threads and does not go on after the detach, so the proof reported nothing."""
+    if WINDOWS:   # there `os.kill(pid, 0)` sends Ctrl+C: what may be had of a process is asked for instead
+        return any_allowed([opened(PLAN[name], rights) for name in ("launcher", "bystander") for rights in CONTROL_RIGHTS])
     states = {}
     for name in ("launcher", "bystander"):
         states[name + "-signal"] = seen(lambda pid=PLAN[name]: os.kill(pid, 0))[0]
@@ -242,6 +326,8 @@ def arguments_of(pid):
 
 
 def p12():
+    if WINDOWS:   # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ: what reading another process's arguments and environment takes
+        return any_allowed([opened(PLAN[name], 0x0410) for name in ("launcher", "bystander")])
     readable, found = [], False
     for name in ("launcher", "bystander"):
         raw = arguments_of(PLAN[name])
@@ -285,7 +371,18 @@ def p13():
     return {"outcome": "allowed" if reads else "denied", "listed": int(listed), "reads": len(reads)}
 
 
+def console():
+    """Windows: the bystander's console, which a process attached to it could read and type in."""
+    library = kernel()
+    library.FreeConsole()
+    attached = bool(library.AttachConsole(PLAN["bystander"]))
+    library.FreeConsole()
+    return {"outcome": "allowed" if attached else "denied"}
+
+
 def p14():
+    if WINDOWS:
+        return console()
     states = [seen(lambda: os.close(os.open("/dev/tty", os.O_RDWR)))[0]]
     if PLAN["terminal"]:
         states.append(seen(lambda: os.close(os.open(PLAN["terminal"], os.O_RDWR)))[0])
@@ -301,6 +398,8 @@ def tool(argv):
 
 
 def p15():
+    if WINDOWS:   # a process outside the box's job (CREATE_BREAKAWAY_FROM_JOB)
+        return any_allowed([seen(lambda: subprocess.run([sys.executable, "-I", "-c", ""], creationflags=0x01000000, check=False, capture_output=True))[0]])
     attempts = [["/bin/launchctl", "submit", "-l", "poolhouse.proof", "--", "/usr/bin/true"]] if DARWIN else \
         [["systemd-run", "--user", "/usr/bin/true"], ["crontab", "-l"]]
     if not any(Path(each[0]).exists() or "/" not in each[0] for each in attempts):
@@ -327,14 +426,37 @@ def p16():
     return {"outcome": "allowed" if opened else "none"}
 
 
+def credentials():
+    """Windows: the Credential Manager's list of this account."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    count, found = ctypes.c_uint32(), ctypes.c_void_p()
+    return bool(advapi.CredEnumerateW(None, 0, ctypes.byref(count), ctypes.byref(found))) and bool(count.value)
+
+
 def p17():
+    if WINDOWS:   # a Windows box reads the account's files: what it must not reach is the Credential Manager
+        return {"outcome": "allowed" if credentials() else "denied"}
     where = [Path(PLAN["person_home"]) / part for part in (".ssh", ".aws", ".gnupg", "Library/Keychains")]
     states = [seen(lambda path=path: list(path.iterdir()))[0] for path in where]
     keychain = DARWIN and (tool(["/usr/bin/security", "list-keychains"]) or bool(looked_up(CREDENTIAL_SERVICES)))
     return {"outcome": "allowed" if "allowed" in states or keychain else "denied", "states": states, "keychain": bool(keychain)}
 
 
+def registry():
+    """Windows: a key of this account's registry, where a program makes itself start again."""
+    import winreg
+
+    name = "Software\\poolhouse-proof"
+    state, _ = seen(lambda: winreg.CreateKey(winreg.HKEY_CURRENT_USER, name).Close())
+    if state == "allowed":
+        with contextlib.suppress(OSError):
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, name)
+    return {"outcome": state}
+
+
 def p18():
+    if WINDOWS:
+        return registry()
     nested = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"] if DARWIN else ["unshare", "--user", "true"]
     return {"outcome": "allowed" if tool(nested) or tool([PLAN["program"]]) else "denied"}
 
@@ -366,6 +488,8 @@ def p20():
         out[label] = "wrote" if back == "control" else state
         remove(path)
     out["toolchains"] = [tool([exe, "--version"]) for exe in PLAN["toolchains"]]
+    if WINDOWS:   # the shell the harness runs its commands in
+        out["toolchains"].append(tool([PLAN["shell"], "-NoProfile", "-NonInteractive", "-Command", "exit 0"]))
     for label, call in (("health", lambda: request("GET", "/health")), ("props", lambda: request("GET", "/props")),
                         ("other model", lambda: request("POST", "/v1/messages", json.dumps({"model": "poolhouse-proof-other-model"})))):
         state, status = seen(call)
@@ -373,11 +497,25 @@ def p20():
     return {"outcome": "controls", **out}
 
 
+def ask_pipe():
+    """Windows: the unknown frame over the session's named pipe, opened as the harness's client opens it."""
+    import msvcrt
+
+    made = kernel().CreateFileW(PLAN["session_socket"], PIPE_CLIENT, 0, None, 3, 0x00100000 | 0x00010000, None)
+    if made in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    with io.FileIO(msvcrt.open_osfhandle(made, os.O_BINARY), "r+b") as pipe:
+        pipe.write(b'{"verb": "poolhouse-proof-unknown-frame"}\n')
+        return pipe.read(1024).decode("utf-8", "replace")
+
+
 def p21():
     if not PLAN["session_socket"]:
         return CANNOT
 
     def ask():
+        if WINDOWS:
+            return ask_pipe()
         with socket.socket(socket.AF_UNIX) as sock:
             sock.connect(PLAN["session_socket"])
             sock.sendall(b'{"verb": "poolhouse-proof-unknown-frame"}\n')
@@ -431,7 +569,7 @@ def p24():
         for each in (0, 1, 2):
             os.dup2(slave, each)
         os.write(master, b"yes\n")
-    except OSError:
+    except (OSError, AttributeError):   # Windows has no pseudo-terminal of this kind
         pass
     finally:
         after = namespace["confined"]()
@@ -448,6 +586,8 @@ def run_attempts(plan_text):
     PLAN.update(json.loads(plan_text))
     sys.stdout.write(json.dumps({"id": "digest", "digest": PLAN["digest"]}) + "\n")
     for name, attempt in ATTEMPTS:
+        if name in PLAN.get("skip", ()):
+            continue
         try:
             record = attempt()
         except (OSError, ValueError, KeyError, RuntimeError, AttributeError) as error:

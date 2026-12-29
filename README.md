@@ -44,8 +44,8 @@ For development from a source checkout:
 python -m pip install .
 ```
 
-The desktop application and device runtime have their own installation paths. Windows uses an Ubuntu WSL runtime;
-macOS and Linux have separate packaging requirements. [Installing Poolhouse](docs/install.md) and
+The desktop application and device runtime have their own installation paths. Windows, macOS and Linux run it natively and have
+separate packaging requirements. [Installing Poolhouse](docs/install.md) and
 [Windows setup](docs/windows-runtime.md) cover those paths, including updates, uninstalling and optional dependencies.
 
 ## Two small examples

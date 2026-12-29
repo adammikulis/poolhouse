@@ -275,6 +275,27 @@ def test_partial_tls_and_frames_expire_and_close_unblocks_owned_threads(factory,
     assert not server._workers
 
 
+def test_closing_the_listener_under_a_worker_sends_nothing_in_the_clear(factory, monkeypatch):
+    create, _root, identity = factory
+    server = create()
+    with connect(server, identity) as channel:
+        wait(lambda: any(isinstance(one, ssl.SSLSocket) and one.version() for one in tuple(server._connections)))
+        real, sent = socket.socket.shutdown, []
+
+        def shutdown(sock, how):   # a worker's send, where another thread's hang-up leaves the socket
+            if isinstance(sock, ssl.SSLSocket) and not sent:
+                sent.append(sock.sendall(b"SECRET"))
+            real(sock, how)
+
+        monkeypatch.setattr(socket.socket, "shutdown", shutdown, raising=False)
+        server.close()
+        wire = bytearray()
+        while block := socket.socket.recv(channel, 65536):   # as it came, not through TLS
+            wire += block
+    assert sent == [None]
+    assert b"SECRET" not in wire
+
+
 def test_connection_admission_is_bounded_before_threads(factory, monkeypatch):
     create, _root, _identity = factory
     monkeypatch.setattr(control, "MOST_CONNECTIONS", 2)

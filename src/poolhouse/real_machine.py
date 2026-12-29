@@ -4,8 +4,9 @@ its administrator password dialog or `security`.
 No environment variable or argument switches it on: a copied environment, a script that forgot a flag, a test child, a checkout
 run with ``PYTHONPATH=src`` and a worktree all fail it by what they are. It is true only when the process is not a test run, its
 state root (symlinks resolved) is the account's own ``~/.poolhouse`` (the account's home from the password database, whatever
-``HOME`` says), and this code is the copy installed under that home's ``runtimes`` directory. `poolhouse.keystore` and every
-place that starts ``osascript``, ``security`` or an administrator prompt ask first.
+``HOME`` says), and this code is the copy installed under that home's ``runtimes`` directory, or is what the packaged Windows app
+carries and no agent started it. `poolhouse.keystore` and every place that starts ``osascript``, ``security`` or an administrator prompt
+ask first.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from poolhouse import accountroots, home
+from poolhouse import accountroots, caller, home
 
 __all__ = ["Refused", "allowed", "refusal", "require"]
 
@@ -28,6 +29,13 @@ def _under_test() -> bool:
 
 def _module_file() -> Path:
     return Path(__file__)
+
+
+def _packaged(module: Path) -> bool:
+    """Whether ``module`` is one the frozen Windows app unpacked for itself, in a process no agent started. Windows only: on macOS
+    the same answer would let the bundle run `security`, whose dialog nobody asked for."""
+    unpacked = getattr(sys, "_MEIPASS", "") if sys.platform == "win32" and getattr(sys, "frozen", False) else ""
+    return bool(unpacked) and not caller.marked() and _resolved(module).is_relative_to(_resolved(Path(unpacked)))
 
 
 def _resolved(path: Path) -> Path:
@@ -50,7 +58,8 @@ def refusal(*, under_test: bool | None = None, root: Path | None = None, module:
     if state != real:
         return f"the state directory is {state}, not your own {real}, so this is not the installed Poolhouse on this computer"
     installed = _resolved(real / "runtimes")
-    if not _resolved(module or _module_file()).is_relative_to(installed):
+    code = module or _module_file()
+    if not _resolved(code).is_relative_to(installed) and not _packaged(code):
         return f"this copy of Poolhouse is not the one installed under {installed}, so it does not touch this computer's keystore"
     return ""
 

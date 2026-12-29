@@ -134,9 +134,24 @@ class DownloadService : Service() {
             }
         }
 
-        /** Starts downloading the model; the screen asks about a metered network before it calls this. */
-        fun start(context: Context, model: String) {
+        /** Starts downloading the model. */
+        fun start(context: Context, model: String) = start(model) {
             context.startForegroundService(Intent(context, DownloadService::class.java).putExtra(MODEL, model))
+        }
+
+        /**
+         * The download is said to run before Android is asked for the service, which starts later: a screen that reads the
+         * state as soon as it has asked must find it running, or it stops looking and shows nothing happening.
+         */
+        internal fun start(model: String, service: () -> Unit) {
+            val before = current.value
+            synchronized(this) { if (active == null) current.value = DownloadState(model, 0, true) }
+            try {
+                service()
+            } catch (refused: RuntimeException) {
+                current.value = before
+                throw refused
+            }
         }
 
         /** Copies in the models of the folder the person just opened in the system's picker. */

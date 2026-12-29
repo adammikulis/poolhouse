@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -33,11 +34,13 @@ from poolhouse.board import credentials, person, session as board_session
 from poolhouse.board.client import Denied as NodeDenied
 from poolhouse.harnesspolicy import decide
 from poolhouse.interventions import Call
+from poolhouse.isolation.profile import base_python
 from tests.isolation_kit import short_root
 
 SRC = str(Path(__file__).resolve().parent.parent / "src")
 pytest_plugins = ["tests.confined_kit"]
 CLIENT = str(Path(__file__).resolve().parent.parent / "src" / "poolhouse" / "isolation" / "client.py")
+
 
 
 def context(tmp_path, socket="/tmp/ph-x/s", client=CLIENT, pid=4242):
@@ -204,8 +207,10 @@ class TestSessionFiles:
     def test_the_hook_command_names_this_interpreter_the_client_and_quotes_its_paths(self, tmp_path):
         odd = tmp_path / "a dir"
         cmd = context(tmp_path, socket=str(odd / "s p"), client=str(odd / "client.py")).hook("pre")
-        assert shlex.split(cmd) == [os.path.realpath(sys.executable), "-I", str(odd / "client.py"), "--socket", str(odd / "s p"), "--pid", "4242",
-                                    "hook", "pre"]
+        windows = os.name == "nt"   # where the command is a Windows command line, and the client reads and writes UTF-8
+        argv = [os.path.realpath(sys.executable), "-I", *(("-X", "utf8") if windows else ()), str(odd / "client.py"), "--socket", str(odd / "s p"),
+                "--pid", "4242", "hook", "pre"]
+        assert cmd == subprocess.list2cmdline(argv) if windows else shlex.split(cmd) == argv
 
     def test_generated_hook_executes_with_quoted_project_paths_against_a_real_bridge(self, tmp_path):
         """The hook a harness runs is the client: it asks a real session bridge, whose rail the launcher fixed, and prints the answer."""
@@ -218,7 +223,8 @@ class TestSessionFiles:
         try:
             cmd = context(tmp_path, socket=socket_path, pid=os.getpid()).hook("pre")
             payload = {"tool_name": "Read", "tool_input": {"file_path": str(odd / "source.py")}, "cwd": str(odd)}
-            done = subprocess.run(shlex.split(cmd), input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False)
+            done = subprocess.run(cmd if os.name == "nt" else shlex.split(cmd), input=json.dumps(payload), capture_output=True, text=True, timeout=60,
+                                  check=False)
         finally:
             bridge.stop()
         assert done.returncode == 0, done.stderr
@@ -313,8 +319,10 @@ class TestLaunch:
         assert seen["model"] == harnessing.DEFAULT_MODEL and seen["want"].ctx == 0 and seen["want"].slots == 1
         assert seen["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "262144"
         assert seen["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "262144"
-        command = seen["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        assert shlex.split(command)[-2:] == ["hook", "pre"] and "--permissions" not in command, "the rail is the launcher's, in no command"
+        hook = seen["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]
+        # a Windows box runs no shell, so there the hook is a program and its arguments
+        words = [hook["command"], *hook["args"]] if os.name == "nt" else shlex.split(hook["command"])
+        assert words[-2:] == ["hook", "pre"] and "--permissions" not in words, "the rail is the launcher's, in no command"
         assert not seen["writable"] and not seen["path"].exists() and seen["released"]
 
     def test_codex_gets_its_own_home_with_the_provider_and_the_hook_flag(self, monkeypatch, tmp_path):
@@ -339,7 +347,8 @@ class TestLaunch:
         assert list(seen["config"]["mcp_servers"]) == ["lead"], "one server, the lead's"
         scope = seen["config"]["mcp_servers"]["lead"]
         assert scope["required"] is True
-        assert scope["command"] == os.path.realpath(sys.executable)
+        # a Windows box runs the computer's Python: an environment may sit inside Poolhouse's state, which no box reads
+        assert scope["command"] == (base_python() if os.name == "nt" else os.path.realpath(sys.executable))
         assert scope["args"][-1] == "mcp" and "--socket" in scope["args"] and "env" not in scope
         assert "POOLHOUSE_WORKSPACE_TOKEN" not in seen["text"] and "POOLHOUSE_BOARD" not in seen["text"]
         assert "--dangerously-bypass-hook-trust" in seen["command"] and seen["command"][-2:] == ["exec", "fix it"]
@@ -540,7 +549,8 @@ class TestCodingAgent:
             seen["command"] = list(confinement.argv)
             return 0
 
-        monkeypatch.setattr(codex.harnessing.shutil, "which", lambda n, path=None: str(binary))
+        which = shutil.which
+        monkeypatch.setattr(codex.harnessing.shutil, "which", lambda n, path=None: str(binary) if n == "codex" else which(n, path=path))
         assert coding.launch_coding_agent("", coding_policy.Policy("guarded"), tmp_path / "proj", harness="codex", orders_from=["reviewer"],
                                           harness_args=["exec", "go"], say=lambda _: None, run_codex=run, sandbox=True) == 0
         assert seen["model"] == harnessing.DEFAULT_MODEL == "Qwen3.8-27B-UD-Q3_K_XL.gguf"

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 asks before an app speaks to a computer on the home network (and Tailscale's addresses). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- The phone is a node of its own: it keeps running (`NodeService`, a foreground service) and hears the pools nearby,
+         whose beacons Android drops without a multicast lock. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A phone in a pool is a node again after it restarts, with nobody opening the app. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <service
+            android:name="app.poolhouse.phone.bridge.NodeService"
+            android:exported="false"
+            android:process=":node"
+            android:foregroundServiceType="connectedDevice" />
+        <!-- After a restart (once unlocked) and after an update of the app. -->
+        <receiver
+            android:name="app.poolhouse.phone.bridge.NodeStarter"
+            android:exported="false"
+            android:process=":node">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

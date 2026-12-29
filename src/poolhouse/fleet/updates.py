@@ -14,9 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import runtime, runtime_git
+from poolhouse.asked import PEEK_S, Asked
 from poolhouse.lock import Busy
 from poolhouse.paths import repo_root
-from poolhouse.platform import reap_in_background
+from poolhouse.platform import detached_kwargs, reap_in_background
 
 from .measuring import installed_commit
 from .runtime_wheel import source_checkout
@@ -25,6 +26,7 @@ __all__ = [
     "checkout_here",
     "current_version",
     "follow_runtime",
+    "hand_to_setup",
     "in_the_way",
     "note",
     "quiet",
@@ -73,10 +75,20 @@ def running_path() -> Path | None:
     return exe
 
 
+_SETUP: list[Path] = []
+"""The Windows installer an update downloaded, which the next `relaunch` runs in place of the program (`releases.install`)."""
+
+
+def hand_to_setup(setup: Path) -> None:
+    """Have the next `relaunch` run ``setup``, the installer that replaces this copy and the window installed with it."""
+    _SETUP[:] = [setup]
+
+
 def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
     """Start the replaced copy and stop this one. False when this is not a bundle.
 
-    The wait is so an answer already being written reaches the browser first.
+    The wait is so an answer already being written reaches the browser first. What is started unpacks for itself: the folder
+    this process runs from goes when it exits.
     """
     target = running_path()
     if target is None:
@@ -84,11 +96,13 @@ def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
 
     def go() -> None:
         time.sleep(delay_s)
+        fresh = {**runtime.environment(), "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+        if _SETUP:   # its hooks end this daemon; /UPDATE keeps the shortcuts and settings, /R reopens the window, which starts the daemon
+            argv = [str(_SETUP[0]), "/S", "/UPDATE", "/R"]
+        else:
+            argv = ["open", "-n", str(target)] if target.suffix == ".app" else [str(target)]
         try:
-            if target.suffix == ".app":
-                reap_in_background(subprocess.Popen(["open", "-n", str(target)]))
-            else:
-                reap_in_background(subprocess.Popen([str(target)], start_new_session=True))
+            reap_in_background(subprocess.Popen(argv, env=fresh, **detached_kwargs()))
         finally:
             if stop:
                 os._exit(0)
@@ -135,8 +149,8 @@ LAST: dict[str, Any] = {"tracking": "off", "checked_at": 0.0, "error": "", "comm
 """The last look either loop took, for ``/health`` and so ``poolhouse pool status`` can
 show a member's mode and when it last asked. Written by the loops, read by `state`."""
 
-_AGE: dict[str, float] = {}
-_COMMIT: list[str] = []
+_AGE: dict[str, Asked[float]] = {}
+_COMMIT: Asked[str] = Asked(lambda: installed_commit(), "", once=True)
 
 
 def note(**fields: Any) -> None:
@@ -144,34 +158,33 @@ def note(**fields: Any) -> None:
     LAST.update(fields)
 
 
-def commit_age_s(commit: str = "", checkout: Path | None = None) -> float:
-    """How old the commit this machine runs is, in seconds; 0 when there is no telling.
+def commit_age_s(commit: str = "", checkout: Path | None = None, *, wait_s: float | None = None) -> float:
+    """How old the commit this machine runs is, in seconds; 0 when there is no telling, or git has not said within ``wait_s``.
 
     Cached on the sha, because the beacon rebuilds its report every ten seconds and the
     answer cannot change without the process restarting onto a different commit.
     """
     if not commit:
         return 0.0
-    if commit in _AGE:
-        return _AGE[commit]
+    if commit not in _AGE:
+        _AGE[commit] = Asked(lambda: _age_s(commit, checkout), 0.0, once=True)
+    return _AGE[commit].ask().get(wait_s)
+
+
+def _age_s(commit: str, checkout: Path | None) -> float:
     where = checkout if checkout is not None else checkout_here()
-    made = 0.0
-    if where is not None:
-        said = runtime_git.git(where, "log", "-1", "--format=%ct", check=False, timeout=15,
-                               env=runtime_git.environment(account=True))
-        if said.isdigit():
-            made = max(0.0, time.time() - float(said))
-    _AGE[commit] = made
-    return made
+    if where is None:
+        return 0.0
+    said = runtime_git.git(where, "log", "-1", "--format=%ct", check=False, timeout=15,
+                           env=runtime_git.environment(account=True))
+    return max(0.0, time.time() - float(said)) if said.isdigit() else 0.0
 
 
-def _installed_commit() -> str:
+def _installed_commit(wait_s: float | None = None) -> str:
     """`measuring.installed_commit`, asked once: it shells out to git, and the beacon
     rebuilds its report every ten seconds. It cannot change without the process
-    restarting."""
-    if not _COMMIT:
-        _COMMIT.append(installed_commit())
-    return _COMMIT[0]
+    restarting. "" when git has not said within ``wait_s``."""
+    return _COMMIT.ask().get(wait_s)
 
 
 def state() -> dict[str, Any]:
@@ -182,9 +195,9 @@ def state() -> dict[str, Any]:
     ``following`` is where this process stands against the runtime `ensure` selected: on it, moving onto it, or what it waits for
     first (`follow_runtime`).
     """
-    commit = _installed_commit()
+    commit = _installed_commit(PEEK_S)   # a report goes without what git has not said: the folder may be one macOS withholds
     return {"version": current_version(), "commit": commit,
-            "commit_age_s": commit_age_s(commit),
+            "commit_age_s": commit_age_s(commit, wait_s=PEEK_S),
             "tracking": str(LAST.get("tracking") or "off"),
             "update_checked_at": float(LAST.get("checked_at") or 0.0),
             "update_error": str(LAST.get("error") or ""),

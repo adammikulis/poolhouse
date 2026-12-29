@@ -174,7 +174,7 @@ def build_from_release(args) -> tuple[Path, str]:
             (dest / "BUILD.json").write_text(json.dumps(
                 {"commit": tag, "built_at": now_iso(), "version": version,
                  "source": "release", "asset": match, "patches": [],
-                 "arches": sorted(arches_at(tag))}, indent=2))
+                 "architectures": sorted(arches_at(tag))}, indent=2))
             return dest, tag
 
     raise BuildFailed(
