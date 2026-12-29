@@ -31,7 +31,7 @@ from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
-from tests.kit.broker_helpers import release_permit
+from tests.kit.release_permit_helpers import release_permit
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
