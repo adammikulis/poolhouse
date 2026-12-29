@@ -29,11 +29,11 @@ from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.registry import record_server
+from tests.kit.backend_helpers import SRC
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
 
-SRC = str(Path(__file__).resolve().parent.parent / "src")
 KEYED_STAND_IN = """
 import sys, threading
 from poolhouse.testing.canned import CANNED_MARKER, Canned, CannedServer

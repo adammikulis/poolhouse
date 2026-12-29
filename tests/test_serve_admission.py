@@ -27,12 +27,12 @@ from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary
 from poolhouse.testing.registry import record_server
 from poolhouse.ui.verdict import THRESHOLDS
+from tests.kit.backend_helpers import SRC
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
 
 GIB = 1024 ** 3
-SRC = str(Path(__file__).resolve().parent.parent / "src")
 
 
 class ServedBackend(ServerBackend):
