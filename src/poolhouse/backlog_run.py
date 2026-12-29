@@ -460,7 +460,7 @@ def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
         model, url = _serving(host, need)
         if model and not host.takes(model):
             return f"the server of {model} is not one an agent takes as it stands, and the runner never starts another", ""
-        if not model and not status.get("servers") and not host.servers() and hold is None:
+        if not model and not status.get("servers") and not any(map(host.live, host.servers().values())) and hold is None:
             return "", SERVE
         if not model:
             return (f"{host.model} is not being served with room for a job's session, and another server is up or the runner's own is coming; "

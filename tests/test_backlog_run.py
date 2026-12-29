@@ -31,7 +31,7 @@ from poolhouse import (
     jobs,
 )
 from poolhouse.board import session as sessions
-from poolhouse.serve import broker_wire, holding
+from poolhouse.serve import admission, broker_wire, holding
 from poolhouse.serve.broker import Broker
 from poolhouse.workspace import screen
 
@@ -217,6 +217,17 @@ def test_a_model_that_is_used_claimed_or_not_served_with_room_starts_no_job(root
         setattr(computer, name, value)
     kind, text = backlog_run.step(root, computer.host())
     assert (kind, computer.asked) == ("waiting", []) and said in text
+
+
+def test_the_record_of_a_server_that_has_gone_is_no_server_up_and_the_job_model_is_asked_for(root):
+    release(root)
+    computer = Computer()
+    computer.status = lambda: {"claims": {}, "claim_waiters": [], "queue": [], "requests": {}, "servers": []}
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait(timeout=10)
+    computer.servers = {8080: {**SERVER, "pid": gone.pid}}
+    host = dataclasses.replace(computer.host(), live=admission.live)
+    assert backlog_run.step(root, host) == ("serving", "asked the broker for the job model: queued")
 
 
 def canary(pid: int = 6) -> dict:

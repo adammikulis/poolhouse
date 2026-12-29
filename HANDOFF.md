@@ -31,7 +31,6 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Updates need nothing from a person | Built. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | A hung older daemon keeps port 8770 after an update | `runtime restart-host` stops at no `/health` answer: end it without a person | `runtime_host.py` |
 | `backlog run` from a source checkout holds itself | From its `.venv`: reports success, then holds on runtime overlap. Use the installed launcher or refuse at once | `backlog_cli.py`, `runtime.module_argv` |
-| A dead model server's record stops the backlog runner | The runner waits until `serve down --port N`. Drop a record whose process is gone | `backlog_run.py`, `serve/broker.py` |
 | On Windows no kept agent branch is pushed | git's alternates file gets CRLF, so each push fails ("src refspec does not match any") and floods `runner.log`. Write LF, with a test | `keeping._clean` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
 | A job that only repeats itself ends | A self-check looped 2h45m (one missing-file read 157 times). Count identical results as no progress | `agent_job_resume.py` |

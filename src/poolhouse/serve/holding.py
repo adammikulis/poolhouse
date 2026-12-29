@@ -372,9 +372,10 @@ def _hold(hold_id: str, *, manager: Any,
     hold.lease, hold.since, hold.adopted = granted.lease, time.time(), bool(granted.shared)
     _write(hold)
     idle_s, quiet = float(request.get("idle_s") or 0.0), time.monotonic()
+    server = (recorded_servers(manager.state_file).get(granted.port) or {}).get("pid")   # read now: the record goes once the server has
     try:
         while not stop.wait(tick_s):
-            if _server_gone(manager, granted.port):
+            if isinstance(server, int) and not procscan.alive(server):
                 break
             if busy(granted.base_url) is not False:
                 quiet = time.monotonic()
@@ -417,13 +418,6 @@ def _await_grant(manager: Any, ask: Ask, wait_s: float, stop: threading.Event, t
         if not asking.is_alive() and not answer.done():
             raise RuntimeError("the wait for the broker ended with no answer; the holder's log says why")
     return answer.result()
-
-
-def _server_gone(manager: Any, port: int) -> bool:
-    """Whether the server recorded on ``port`` has died, so there is nothing to hold."""
-    entry = recorded_servers(manager.state_file).get(port)
-    pid = entry.get("pid") if entry else None
-    return isinstance(pid, int) and not procscan.alive(pid)
 
 
 def _refused(why: str) -> str:
