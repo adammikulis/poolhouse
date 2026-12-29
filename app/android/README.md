@@ -47,6 +47,20 @@ asks for the local network permission as soon as the phone's node is on (joining
 scanned join code is read by the app itself (ZXing, in the plugin): the WebView's own detector is a Google Play services module
 that is often absent, and then reads nothing without saying so.
 
+## Still to build
+
+**Approve or deny.** No request waits on any device yet: `board/autoapprove.py` decides each one in the call that makes it. In order:
+
+1. The person's choices of actions that wait, all off; `autoapprove` leaves those pending.
+2. Members list and decide each other's requests, which now stay on the asking node (`app/poolhouse-node/src/approvals`).
+3. A key on the phone that needs the person's unlock. The device's person key is readable by agents, so it cannot be the one.
+4. The phone's screen.
+
+Then a notification: `NodeService` posts one when a member's request arrives.
+
+**Other devices' work.** The Agent jobs page lists, steers, stops and starts runs on the pool devices that gave the phone a project
+(`poolhouse project share <phone>` there; `poolhouse.agent_devices`). Still to do: check it on a phone.
+
 ## Build and install
 
 The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0`,
