@@ -9,10 +9,7 @@ import psutil
 import pytest
 
 from poolhouse import node_health, node_launch, node_supervise, procscan
-
-
-def sleeper():
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+from tests.kit.sleeper_helpers import sleeper
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zombies are a POSIX process state")
@@ -31,7 +28,7 @@ def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
 
 
 def test_a_supervisor_stops_when_the_process_that_owns_its_node_has_exited():
-    owner = sleeper()
+    owner = sleeper(120)
     try:
         stopping = node_supervise._until_parent_gone(lambda: False, owner.pid)
         assert stopping() is False
