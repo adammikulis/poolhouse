@@ -33,8 +33,10 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | `backlog run` from a source checkout holds itself | From its `.venv`: reports success, then holds on runtime overlap. Use the installed launcher or refuse at once | `backlog_cli.py`, `runtime.module_argv` |
 | On Windows no kept agent branch is pushed | git's alternates file gets CRLF, so each push fails ("src refspec does not match any") and floods `runner.log`. Write LF, with a test | `keeping._clean`, `workspace/worktree_archive.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
-| A job that only repeats itself ends | A self-check looped 2h45m (one missing-file read 157 times). Count identical results as no progress | `agent_job_resume.py` |
+| A job that only repeats itself ends | A self-check looped for hours. Count identical results as no progress | `agent_job_resume.py` |
 | A session on any device uses a model on any pool device | `--on DEVICE` built; a pooled daemon takes members' calls unflagged. Open: two-device proof; app chat takes no lease; no remote model start | `src/poolhouse/member_model.py` |
+| A relaunch can strip a server's leases | `reap` should skip a held relaunch lock | `serve/broker.py` |
+| A failed relaunch leaves a holder for ever | A pid-less record stays | `serve/broker_launch.py` |
 | `serve up` of a listed model needs `--context` | Without it, `hf:owner/repo/file.gguf` raises a traceback: "not a GGUF file on this machine" | `serve/fitted.py` |
 | `serve up` on Windows is not announced to the fleet | `[WinError 32]`, a file in use | `fleet/serving.py` |
 | A shared-board message from another computer skips the inbox | It shows only in `digest`. It should reach the inbox and wake the agent | `app/poolhouse-node` |
