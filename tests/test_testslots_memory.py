@@ -16,6 +16,7 @@ import pytest
 from test_testslots_storm import broker  # noqa: F401  (fixture)
 
 from poolhouse.hub import memory
+from tests.kit.waiting import wait_until
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -42,10 +43,13 @@ def small_machine(broker, tmp_path, monkeypatch):
 def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(small_machine, tmp_path):
     broker, said = small_machine, []
     first_in, release, second_in = threading.Event(), threading.Event(), threading.Event()
+    # The first permit is for a small child's work: what the meter measures of it comes off what it is still expected to grow by, and the
+    # machine's memory left is a fixed figure here, so measuring this pytest process would free room as it happens to be large.
+    work = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
 
     def first():
         broker.EXPORT_LEASE.set(False)
-        with broker.lease(1, 1, label="tests/x.py::one", say=quiet):
+        with broker.held_by(work.pid), broker.lease(1, 1, label="tests/x.py::one", say=quiet):
             first_in.set()
             release.wait(30)
 
@@ -61,8 +65,10 @@ def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(smal
     waiter.start()
     try:
         time.sleep(1.5)
+        # On a loaded machine the waiter's thread may not have made its admission pass by now: wait for the pass that records it.
+        allocation = wait_until(lambda: (found := json.loads((tmp_path / "slots" / broker.ALLOCATION).read_text()))["why"] and found,
+                                what="an admission pass records the second permit as waiting")
         assert not second_in.is_set(), "the second permit was granted although 600 MiB of the 1000 MiB room is spoken for"
-        allocation = json.loads((tmp_path / "slots" / broker.ALLOCATION).read_text())
         why = next(iter(allocation["why"].values()))
         assert why.startswith("memory: it needs 600 MiB (measured)") and "reserve" in why, why
         assert allocation["used"] == 1 and allocation["cap"] == 8
@@ -70,6 +76,8 @@ def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(smal
         release.set()
         holder.join(30)
         waiter.join(30)
+        work.kill()
+        work.wait(timeout=10)
     assert second_in.is_set()
 
 

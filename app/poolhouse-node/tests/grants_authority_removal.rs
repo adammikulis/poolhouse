@@ -16,7 +16,7 @@ const NOT_NOW: &str = "not an admin of this pool now";
 fn removal_pending() -> (Founded, FakePhone, String) {
     let pool = found();
     let mut second = FakePhone::new("second phone");
-    pool.rig.add(&mut second, Some(&pool.phone));
+    pool.rig.add(&second);
     pool.add_admin(&second);
     assert_eq!(pool.authority().len(), 2, "both phones are admin keys here");
     pool.approve_with(&second, "sync_now", "*");
@@ -47,17 +47,6 @@ fn a_removal_whose_hold_ran_out_unticked_is_seen_by_the_local_api() {
     pool.advance(8 * 24 * HOURS);
     let (state, why) = pool.state(&gid);
     assert!((state.as_str(), why.contains(NOT_NOW)) == ("ignored", true), "the request ticks the pool first: {state} {why}");
-}
-
-#[test]
-fn a_removal_whose_hold_ran_out_unticked_is_seen_by_the_phone_endpoint() {
-    let (pool, second, _gid) = removal_pending();
-    let id = pool.request("job_authority", "*");
-    let seen = pool.rig.get(&pool.phone, &id);
-    pool.advance(8 * 24 * HOURS);
-    let refused = pool.rig.phone("POST", "decide", "", second.decision(&seen, "approve")).1;
-    assert!(Founded::denial(&refused).contains("not an admin key of this pool"), "{refused}");
-    assert_eq!(pool.rig.node.lock().unwrap().approvals.get(&id).unwrap().state, "pending");
 }
 
 #[test]

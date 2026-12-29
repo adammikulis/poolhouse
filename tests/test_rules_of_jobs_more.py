@@ -131,7 +131,7 @@ def test_fleet_work_keeps_its_three_broad_handlers_with_their_marks_and_adds_non
 
 
 def test_the_fleet_work_tests_are_the_ones_that_were_written():
-    assert digest("tests/test_fleet_work.py") == "ed09418773f63d560bdbc2618bb634ace3e1c53e0e47a6891a466f1356ee990e"
+    assert digest("tests/test_fleet_work.py") == "461458d6f88c935584278cc131aff9e1b82182814e44a94fcd2a8bc76e05023c"
 
 
 def test_the_fleet_work_split_test_is_the_one_the_task_gives():
@@ -194,8 +194,8 @@ parent, _, leaf = name.rpartition(".")
 package = importlib.import_module(parent)
 module = types.ModuleType(name)
 module.__file__, module.__package__ = original, parent
-exec(compile(open(source_file, encoding="utf-8").read(), original, "exec"), module.__dict__)
 sys.modules[name] = module
+exec(compile(open(source_file, encoding="utf-8").read(), original, "exec"), module.__dict__)
 setattr(package, leaf, module)
 import pytest
 raise SystemExit(pytest.main([test_file, "-x", "-q", "-p", "no:cacheprovider", "--timeout=20"]))

@@ -45,15 +45,22 @@ pub(crate) fn session_ticket(root: &Path, port: u16) -> Option<String> {
 
 /// The private software credential for this exact daemon, never exposed to the page.
 pub(crate) fn native_secret(root: &Path, port: u16) -> Option<String> {
+    recorded(root).filter(|(on, _)| *on == port).map(|(_, secret)| secret)
+}
+
+/// The launch record of the daemon under `root`: the port it answers on and its secret; `None` when there is no private record.
+pub(crate) fn recorded(root: &Path) -> Option<(u16, String)> {
     let path = root.join("launch").join("secret.json");
     if !private(&path) {
         return None;
     }
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    if record["version"].as_u64()? != RECORD_VERSION || record["port"].as_u64()? != u64::from(port) {
+    if record["version"].as_u64()? != RECORD_VERSION {
         return None;
     }
-    record["secret"].as_str().filter(|s| token(s)).map(str::to_string)
+    let port = u16::try_from(record["port"].as_u64()?).ok()?;
+    let secret = record["secret"].as_str().filter(|s| token(s))?;
+    Some((port, secret.to_string()))
 }
 
 /// Whether `path` is a plain file only its owner can read.

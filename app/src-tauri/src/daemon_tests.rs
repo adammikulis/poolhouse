@@ -1,5 +1,5 @@
-use super::{gone_within, healthy, valid_health};
-use crate::identity::{self, SECRET_FILE};
+use super::{gone_within, stop_words};
+use crate::identity::{self, healthy, valid_health, SECRET_FILE};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -131,7 +131,6 @@ fn a_process_that_outlives_the_grace_is_reported_still_there() {
     assert!(!gone && started.elapsed() >= std::time::Duration::from_millis(60));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
     let root = scratch("slow");
@@ -142,4 +141,9 @@ fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
         answer(challenge)
     });
     assert!(healthy(port, &root));
+}
+
+#[test]
+fn a_stop_names_the_daemon_the_window_started() {
+    assert_eq!(stop_words("8771", "C:\\state"), ["--stop", "--port", "8771", "--root", "C:\\state"]);
 }

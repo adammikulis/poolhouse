@@ -27,7 +27,7 @@ def test_mobile_shared_workspace_failure_never_falls_back_and_escapes_labels(tmp
             page.route(f'**/ui/projects/{project}/board/**', unavailable)
             page.goto(f'http://127.0.0.1:{server.port}/ui/#board')
             page.screenshot(path=str(tmp_path / 'mobile-workspace-initial.png'))
-            page.get_by_role('button', name='Channels and model chats').click()
+            page.get_by_role('button', name='Message boards and direct messages').click()
             expect(page.locator('#conversation-workspace-name')).to_have_text('<img src=x> Shared workspace')
             expect(page.locator('#conversation-workspace-status')).to_have_text('Connection unavailable')
             expect(page.locator('#conversation-channels')).to_contain_text('Workspace connection unavailable.')
@@ -38,7 +38,7 @@ def test_mobile_shared_workspace_failure_never_falls_back_and_escapes_labels(tmp
             assert page.locator('chat-view poolhouse-board').count() == 0
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.screenshot(path=str(tmp_path / 'mobile-workspace-connection-error.png'))
-            page.get_by_role('button', name='Channels and model chats').click()
+            page.get_by_role('button', name='Message boards and direct messages').click()
             expect(page.locator('#conversation-sidebar')).to_be_hidden()
             page.screenshot(path=str(tmp_path / 'mobile-workspace-return.png'))
     finally:

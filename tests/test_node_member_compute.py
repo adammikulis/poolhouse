@@ -120,7 +120,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     store.mkdir()
     hosting = NoModelStarted()
     (tmp_path / "b" / "ui").mkdir()
-    ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb)
+    ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb, signed_only=False)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
                     service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_box=members_box, ui=ui,
                     models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving),

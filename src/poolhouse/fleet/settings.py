@@ -122,6 +122,8 @@ class Suggestion:
 
 def _has_battery() -> bool:
     """Whether this looks like a laptop. Best effort, standard library only."""
+    if sys.platform == "android":
+        return True  # a phone; Android lets an app list none of its power supplies
     linux = Path("/sys/class/power_supply")
     if linux.is_dir():
         return any(p.name.upper().startswith("BAT") for p in linux.iterdir())

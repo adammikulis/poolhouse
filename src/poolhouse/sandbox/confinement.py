@@ -8,8 +8,8 @@ check cannot be made the answer is yes: a refusal is the safe side.
 macOS asks the kernel whether a sandbox applies to this process and refuses everything by default (``sandbox_check`` of the process and
 of the operation ``default``, VERIFIED on 26.6). Linux looks for the marker file
 the backend binds into the namespace read-only: the null device at a fixed path, which no unprivileged process can make (PREDICTED
-until a Linux device runs the probe, P-wsl). Windows asks for an AppContainer token and a job object, both of which the launcher builds
-(PREDICTED; the backend is not built, docs/design-isolated-launcher.md 5.4).
+until a Linux device runs the probe, P-wsl). Windows asks whether the token is restricted or an AppContainer's: every box of `sandbox.windows`
+is restricted, and a restricted token makes no token that is not.
 """
 
 from __future__ import annotations
@@ -114,6 +114,7 @@ def _windows() -> bool:
     kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
     advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
     advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi.IsTokenRestricted.argtypes = [wintypes.HANDLE]
     me = kernel.GetCurrentProcess()
     token, in_container, size, in_job = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD(), wintypes.BOOL()
     if not advapi.OpenProcessToken(me, TOKEN_QUERY, ctypes.byref(token)):
@@ -122,8 +123,11 @@ def _windows() -> bool:
         if not advapi.GetTokenInformation(token, TOKEN_IS_APP_CONTAINER, ctypes.byref(in_container), ctypes.sizeof(in_container),
                                           ctypes.byref(size)):
             return True
+        restricted = bool(advapi.IsTokenRestricted(token))
     finally:
         kernel.CloseHandle(token)
+    if restricted:
+        return True
     if not kernel.IsProcessInJob(me, None, ctypes.byref(in_job)):
         return True
     return bool(in_container.value)   # an AppContainer is a confinement with or without a job: a missing job must not read as unconfined

@@ -111,7 +111,8 @@ Past the install, every step is a Poolhouse command rather than shell -- `poolho
 | Linux | `poolhouse-linux-x86_64-<version>.zip` |
 
 Each download holds the app and `poolhouse-headless`, for a machine with no screen — the
-same daemon, serving the interface to a browser on your network.
+same daemon, serving the interface to a browser on your network. On Windows the app is a
+setup that also installs the daemon and the `poolhouse` command ([Windows](windows-runtime.md)).
 
 On macOS the graph store needs **macOS 15 or newer**: its engine publishes wheels from that
 release on, so an older Mac has none to install and tries to compile it instead.

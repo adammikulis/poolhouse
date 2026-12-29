@@ -7,6 +7,7 @@ front of both. Nothing here leaves this machine. Every name is invented.
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ NEW = "2222222222222222222222222222222222222222"
 
 @pytest.fixture(autouse=True)
 def _installed(monkeypatch):
-    monkeypatch.setattr(updates, "_installed_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: NEW)
 
 
 class TestNothingIsWalkedOver:
@@ -240,3 +241,61 @@ class TestWhatIsFetchedAndFrom:
         with pytest.raises(releases.UpdateError, match="refusing"):
             releases.install(archive, app_path=target)
         assert target.read_text() == "old" and not (tmp_path / "escaped").exists()
+
+
+class TestACopyTheWindowsInstallerPutThere:
+    """The installer put the window, the daemon and the uninstaller in one folder, so an update runs the next installer."""
+
+    @pytest.fixture
+    def installed(self, tmp_path, monkeypatch):
+        import zipfile
+
+        monkeypatch.setattr(updates, "_SETUP", [])
+        here = tmp_path / "Poolhouse"
+        here.mkdir()
+        (here / "poolhouse-headless.exe").write_text("old daemon")
+        archive = tmp_path / "release.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("Poolhouse_9.9.9_x64-setup.exe", "new installer")
+            zf.writestr("poolhouse-headless.exe", "new daemon")
+        return here, archive
+
+    def test_the_release_installer_replaces_the_window_and_the_daemon_together(self, installed, monkeypatch):
+        here, archive = installed
+        (here / "uninstall.exe").write_text("uninstaller")
+
+        releases.install(archive, app_path=here / "poolhouse-headless.exe")
+
+        assert (here / "poolhouse-headless.exe").read_text() == "old daemon", "the installer replaces it, not the update"
+        monkeypatch.setattr(updates, "running_path", lambda: here / "poolhouse-headless.exe")
+        ran, done = [], threading.Event()
+        monkeypatch.setattr(updates.subprocess, "Popen", lambda argv, **kwargs: ran.append((argv, kwargs)) or done.set())
+        monkeypatch.setattr(updates, "reap_in_background", lambda process: None)
+        assert updates.relaunch(delay_s=0.0, stop=False)
+        assert done.wait(5)
+        (argv, kwargs), = ran
+        assert argv[1:] == ["/S", "/UPDATE", "/R"]
+        assert Path(argv[0]).name == "Poolhouse_9.9.9_x64-setup.exe" and Path(argv[0]).read_text() == "new installer"
+        assert kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+
+    def test_a_copy_no_installer_put_there_is_replaced_file_for_file(self, installed):
+        here, archive = installed
+
+        releases.install(archive, app_path=here / "poolhouse-headless.exe")
+
+        assert (here / "poolhouse-headless.exe").read_text() == "new daemon"
+        assert updates._SETUP == []
+
+
+def test_a_restarted_bundle_unpacks_for_itself(monkeypatch, tmp_path):
+    """The folder a frozen program runs from is removed when it exits, so what it starts must not share it."""
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", str(tmp_path))
+    monkeypatch.setattr(updates, "_SETUP", [])
+    monkeypatch.setattr(updates, "running_path", lambda: tmp_path / "poolhouse-headless")
+    ran, done = [], threading.Event()
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda argv, **kwargs: ran.append(kwargs) or done.set())
+    monkeypatch.setattr(updates, "reap_in_background", lambda process: None)
+    assert updates.relaunch(delay_s=0.0, stop=False)
+    assert done.wait(5)
+    assert ran[0]["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert "_PYI_APPLICATION_HOME_DIR" not in ran[0]["env"]

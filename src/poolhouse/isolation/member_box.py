@@ -152,5 +152,7 @@ def confine_work(job_id: str, *, output: Path, staged: Path, python: Path, hidde
 
 def unavailable() -> str:
     """Why no member's job can be boxed on this machine, or "" when one can."""
-    state = backend().available()
-    return "" if state.ok else f"this device cannot box another device's job ({state.reason}), so it runs none"
+    chosen = backend()
+    state = chosen.available()
+    reason = state.reason if not state.ok else "" if chosen.confines_network else "its sandbox does not confine the network"
+    return f"this device cannot box another device's job ({reason}), so it runs none" if reason else ""

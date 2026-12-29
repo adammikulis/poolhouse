@@ -1,39 +1,43 @@
 # Windows runtime
 
-The Windows `poolhouse` launcher runs the daemon and model backend in Ubuntu on WSL and opens
-the interface in your Windows browser at `http://127.0.0.1:8770/ui/`.
-Ubuntu must use the virtual-machine WSL architecture. The launcher checks its kernel,
-Python interpreter, and bubblewrap namespaces before starting the application.
+Poolhouse on Windows runs natively: the `poolhouse` command starts the daemon as a Windows process and opens the
+interface in your default browser at `http://127.0.0.1:8770/ui/`. It needs no WSL distribution, and there is no launch
+through one.
 
-Use Windows' WSL setup to install Ubuntu, then install these packages in Ubuntu:
+The daemon keeps its identity, launch secret and settings on the Windows side, under `POOLHOUSE_HOME`
+(`%USERPROFILE%\.poolhouse` by default). Windows has no owner-and-mode bits, so their privacy is their access lists:
+a key another account may read, or a folder another account may write, is refused.
 
-```sh
-sudo apt install python3-venv bubblewrap clamav
-sudo freshclam
-```
+The desktop window attaches to the daemon already answering on its port, else starts the one it carries, and signs in
+with the secrets that daemon writes.
 
-Install the NVIDIA driver on Windows to expose the GPU to Ubuntu. The launcher does not
-change administrator settings, firewall rules, or WSL configuration. Set
-`POOLHOUSE_WSL_DISTRO` to select an Ubuntu distribution with a different name.
+Starting Poolhouse changes no firewall rule. Where the inbound rule that lets your other devices reach it is missing, it
+says so with the one line to run in an administrator prompt. Models download only when you choose one in the interface,
+and the server that runs them is installed the first time it is needed.
 
-Run `poolhouse` from the committed Windows installation. Its first launch creates a
-Python environment under `~/.local/share/poolhouse/runtime` in Ubuntu and installs the
-application and dependencies from its cached runtime wheel. Ubuntu retains the wheel
-by commit for managed library installations. When the Windows installation records a
-source checkout, its path is translated for Ubuntu updates. Subsequent launches reuse
-the environment; a changed runtime wheel refreshes it. Models download only when you choose
-to install one in the interface. State and caches live in Ubuntu by default. Windows
-`POOLHOUSE_HOME`, `POOLHOUSE_CACHE`, and explicit daemon filesystem arguments are translated
-to Linux paths.
+## The installer
 
-The model process runs in bubblewrap with its own network namespace. It communicates
-through a private Unix socket to a loopback relay owned by its server supervisor. The GPU
-device and WSL driver libraries are mounted explicitly. The broker owns the supervisor's
-lease and process lifetime.
+The Windows download holds a setup (`Poolhouse_<version>_x64-setup.exe`). It installs for the signed-in user into
+`%LOCALAPPDATA%\Poolhouse`, with no administrator prompt: the window, the daemon it starts (`poolhouse-headless.exe`,
+which carries its own Python and the pool node) and `poolhouse.cmd`, the `poolhouse` command. `PATH` is left as it is;
+`install.ps1` prints the line that adds the folder.
 
-The Linux model confinement tests cover granted reads, denied reads outside the grant,
-denied access to host loopback, GPU discovery, and streamed relay replies. Model inference
-requires a CUDA-capable managed server and downloaded weights. GPU discovery alone does
-not verify inference or the MTP head. Native Windows model sandboxing is not implemented.
-The generic Linux sandbox's network-sharing modes and executable allow-list need additional
-enforcement; model serving uses the network-denied mode.
+An update downloads the next release, verifies its signature and runs its setup over the copy, so the window and the
+daemon change together and the window reopens. The setup first stops this copy's daemon and the node; your pool, keys and
+settings are in `%USERPROFILE%\.poolhouse` and stay. Uninstalling from Windows' list of apps does the same and leaves
+that folder. The release build installs the setup on a Windows runner and uses it (`packaging/windows_proof.py`).
+
+The setup adds no firewall rule. `install.ps1` adds them when its shell is already an administrator's.
+
+## Not yet on Windows
+
+- **A sandbox for coding agents that does less.** A coding agent writes only its working copy, but its network is not confined, it reads what you
+  read and can end your programs ([the design](design-isolated-launcher.md), 5.4). A model server runs as your user, unconfined.
+  Until network and reads are confined it starts no agent for a job worker.
+- **A signed setup.** The setup is not signed with a Windows publisher certificate, so Windows may warn before running a
+  downloaded one.
+
+## Linux tests from a Windows computer
+
+WSL is one way to have a Linux to test on: `scripts/test-on-linux` and `scripts/setup-wsl-dev`
+([testing](agent-testing.md)). Poolhouse itself does not run there for a Windows user.

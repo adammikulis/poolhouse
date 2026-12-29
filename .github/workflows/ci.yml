@@ -153,7 +153,7 @@ jobs:
   test:
     name: test (ubuntu-latest, 3.13, --slow)
     needs: shards
-    if: always() && github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -457,11 +457,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # the merge commit and its base, which the rule below compares
+
+      # The job is a check that always starts and reports, so it has no path filter and no job `if` of that kind: on a pull request
+      # into development its first step decides. The rule is the base commit's copy, as in `gates`. Only its `run=false` leaves the
+      # steps below out; a missing rule, an error and every other event leave them in (scripts/ci_windows.py).
+      - name: the base commit's rule
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+      - name: can this change affect Windows
+        id: scope
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        run: |
+          trap 'rm -rf trusted' EXIT
+          python -I trusted/scripts/ci_windows.py --event "$GITHUB_EVENT_NAME" --base "$GITHUB_BASE_REF" --repo .
+
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.scope.outputs.run != 'false'
         with:
           python-version: "3.13"
 
       - name: build the wheel install.ps1 installs
+        if: steps.scope.outputs.run != 'false'
         run: |
           python -m pip install --upgrade pip build
           python packaging/build.py
@@ -471,26 +495,38 @@ jobs:
       # owner-only by ACL. The crate's own tests run here, then the launcher starts the real
       # binary under its supervisor and stops it by the stop events (tests/test_node_windows.py).
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        if: steps.scope.outputs.run != 'false'
       # Every test binary runs, also after one fails. The dependencies are optimized, as the tests sign, verify and encrypt thousands
       # of times, and no debug symbols are written; debug assertions and overflow checks stay on.
       - name: crate tests of poolhouse-node
+        if: steps.scope.outputs.run != 'false'
         shell: pwsh
         working-directory: app
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo test --locked -p poolhouse-node --no-fail-fast --config "profile.dev.package.'*'.opt-level=2"
       - name: the node starts under its supervisor and stops on its event
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32
           $env:PYTHONPATH = "src"
-          python -m pytest tests/test_node_windows.py tests/test_confinement_windows.py tests/test_owned_windows.py -q -n 0 -p no:cacheprovider
+          python -m pytest tests/test_node_windows.py tests/test_confinement_windows.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows node tests failed" }
+      # Another thread ends a connection by shutting it down and never frees its descriptor (poolhouse/hangup.py). Whether that
+      # ends a blocked call is each system's own behaviour, so Windows is asked here.
+      - name: a cancel ends a blocked call
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_hangup.py -q -n 0 -p no:cacheprovider --durations=0
+          if ($LASTEXITCODE -ne 0) { throw "cancelling on Windows failed" }
       # What a launcher or a storage folder may grant on Windows is decided by file ACLs, so these tests run here and on no other system.
       - name: the Windows permission rules hold
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -498,7 +534,7 @@ jobs:
           python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
       - name: a chosen folder becomes a project
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -510,7 +546,7 @@ jobs:
       # The ladybug wheel imports OpenSSL 3 by name and carries none (src/poolhouse/native_libs.py): the graph store must open both on
       # a machine that has one installed (this runner) and on one that has none, where Python's own OpenSSL is copied into the state root under the names the wheel imports.
       - name: the graph store opens with and without an OpenSSL on the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -527,7 +563,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the graph store did not open on a machine with no OpenSSL" }
 
       - name: install.ps1 -Headless against a scratch prefix
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -539,6 +575,7 @@ jobs:
           & .\packaging\install.ps1 -Headless
 
       - name: the venv it left behind runs
+        if: steps.scope.outputs.run != 'false'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -548,6 +585,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the installed machine could not import poolhouse" }
 
       - name: install.ps1 -Headless -Uninstall takes the venv away
+        if: steps.scope.outputs.run != 'false'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"

@@ -5,6 +5,9 @@ settings-view #settings { padding:calc(28px * var(--ui-density,1)) calc(32px * v
 settings-view .settings-heading { display:flex; align-items:center; gap:16px; margin-bottom:24px; }
 settings-view .settings-heading h1 { margin:0; }
 settings-view .settings-heading p { margin:6px 0 0; }
+settings-view .settings-account { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+settings-view .settings-account button { width:auto; margin:0; }
+@media(min-width:761px) { settings-view #settings-explore { display:none; } }
 settings-view .settings-icon { display:grid; place-items:center; width:52px; height:52px; background:var(--poolhouse-pink); color:var(--poolhouse-pink-ink,var(--poolhouse-navy)); border-radius:16px; font-size:2.000rem; }
 settings-view .settings-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:32px; }
 settings-view .settings-sections { display:flex; flex-direction:column; gap:5px; align-self:start; }
@@ -32,7 +35,8 @@ settings-view #settings-removal { border-top:1px solid var(--line); padding-top:
 </style>
 <template>
   <main id="settings" hidden>
-    <header class="settings-heading"><span class="settings-icon" aria-hidden="true">⚙</span><div><h1 data-t="settings.title">Settings</h1><p class="sub" id="settings-sub"></p></div></header>
+    <header class="settings-heading"><span class="settings-icon" aria-hidden="true">⚙</span><div><h1 data-t="settings.title">Settings</h1><p class="sub" id="settings-sub"></p></div>
+      <div class="settings-account"><button class="ghost" id="settings-explore" type="button">Explore Poolhouse</button><button class="ghost" id="settings-signout" type="button">Sign out</button></div></header>
     <div class="settings-layout">
       <nav class="settings-sections" aria-label="Settings sections" role="tablist" aria-orientation="vertical">
         <button type="button" role="tab" data-section="appearance" aria-selected="true">Appearance &amp; advanced</button>
@@ -67,6 +71,9 @@ settings-view #settings-removal { border-top:1px solid var(--line); padding-top:
     connectedCallback() {
       if (this.wired) { this.settingsWidth?.addEventListener('change', this.settingsAxis); this.settingsAxis?.(); return; }
       this.wired = true;
+      // the one place to sign out; on a phone the guide is here too, since the bottom bar has no room for it
+      this.querySelector("#settings-signout").onclick = M.signOut;
+      this.querySelector("#settings-explore").onclick = () => M.explore?.();
       this.connectSettingsState();
     }
 

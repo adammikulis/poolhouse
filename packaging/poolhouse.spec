@@ -42,6 +42,8 @@ hidden = [
     # today (checked in a frozen build); naming them keeps a change to that hook from silently
     # taking the keystore out of the app.
     "keyring.backends.macOS", "keyring.backends.Windows", "keyring.backends.SecretService",
+    # Asked for by name (`provision.module`), so no import shows them: the passphrase-sealed key needs both.
+    "cryptography.hazmat.primitives.kdf.scrypt", "cryptography.hazmat.primitives.ciphers.aead",
 ]
 
 hidden += collect_submodules("agents")
@@ -52,6 +54,11 @@ hidden += project_modules
 # The node the daemon starts, which build.py builds first: an installed bundle has no source and no Rust to make one with.
 binaries = collect_dynamic_libs("ladybug")
 binaries += [(str(made), "node") for made in Path("../dist/carried").glob("poolhouse-node*")]
+
+# The Tailscale library the node loads and its licence notices, which build.py builds first: an installed bundle has no source or Go.
+_tail = Path("../dist/carried/tailnet")
+binaries += [(str(made), "tailnet") for made in _tail.glob("*poolhousetail.*") if made.suffix != ".h"]
+datas += [(str(made), "tailnet") for made in _tail.glob("NOTICES.txt")]
 
 a = Analysis(["launcher-headless.py"], datas=datas, hiddenimports=hidden,
              binaries=binaries,

@@ -40,13 +40,15 @@ SENTENCES: dict[str, str] = {
                              "coding agent was not started."),
     "wsl1": "Coding agents need WSL 2; this is WSL 1.",
     "windows_drive": "This folder is on a Windows drive; coding agents can only be confined for folders inside WSL.",
-    "windows_network": "This Windows computer cannot keep a coding agent's network to the model alone; run it in WSL 2.",
+    "no_backend": "This computer has no sandbox for coding agents, so the coding agent was not started.",
     "stage_too_small": ("This computer has {free} MB free for the working copy and this project needs {need} MB; free some space and "
                         "the agent will start."),
     "no_git": "Coding agents need git, and none was found that Poolhouse can trust.",
     "not_a_repository": "A coding agent works on a copy of a git project, and this folder is not one.",
     "on_not_loopback": "A coding agent can only use a model server on this computer; {url} is not.",
     "interactive": "A sandboxed coding agent runs in its print mode only; a launch without the sandbox is interactive.",
+    "open_box_nobody": ("This computer's safety box does not confine what a coding agent reads or the network it reaches, so no coding agent that "
+                        "nobody is watching is started in it."),
     "service_failed": "The coding agent's helper ({name}) could not start, so the agent was not started.",
     "proof_failed": ("Poolhouse could not confirm that the safety box holds on this computer (it allowed {attempt}), so the coding "
                      "agent was not started."),

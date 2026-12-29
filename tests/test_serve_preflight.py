@@ -11,14 +11,17 @@ socket, the same way the rest of this suite prefers a real server to a mocked tr
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
 from conftest import LLAMA_SERVER_HELP, fake_binary
 
 import poolhouse.serve.preflight as preflight
+from poolhouse import setup as stack_setup
 from poolhouse.serve import backend as backend_module
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
+from poolhouse.serve.build_platform import arches_in
 from poolhouse.serve.preflight import Preflight, PreflightFailed, read_gguf_header
 from poolhouse.serve.tensors import shard_names
 from poolhouse.testing.canned import canned_binary
@@ -34,6 +37,13 @@ def _no_source_table(monkeypatch, tmp_path):
     """The tests fake a build's architectures; the machine's real source checkout must not
     add the 144 names it reads (it did, and three refusals stopped refusing)."""
     monkeypatch.setattr("poolhouse.serve.preflight.source_dir", lambda: tmp_path / "no-src")
+
+
+@pytest.fixture
+def source_table(tmp_path):
+    """A source table beside the faked build: without one, what `strings` finds refuses nothing."""
+    (tmp_path / "no-src" / "src").mkdir(parents=True)
+    (tmp_path / "no-src" / "src" / "llama-arch.cpp").write_text('{ LLM_ARCH_GEMMA4, "gemma4" },\n')
 
 
 LLAMA_META = {
@@ -125,6 +135,7 @@ class TestLocalShards:
 
 
 class TestArchitecture:
+    @pytest.mark.usefixtures("source_table")
     def test_an_architecture_the_build_reads_passes(self, tmp_path, monkeypatch):
         import poolhouse.setup as setup_module
 
@@ -134,6 +145,7 @@ class TestArchitecture:
         arch = next(c for c in report.checks if c.name == "architecture")
         assert arch.ok and arch.detail == "llama"
 
+    @pytest.mark.usefixtures("source_table")
     def test_an_architecture_the_build_does_not_read_fails(self, tmp_path, monkeypatch):
         import poolhouse.setup as setup_module
 
@@ -405,6 +417,7 @@ class TestHfReference:
         assert "thing-00002-of-00002.gguf" in shards.detail
         assert report.weights_bytes == 7_000_000_000
 
+    @pytest.mark.usefixtures("source_table")
     def test_every_shard_present_locally_is_complete(self, tmp_path, monkeypatch):
         import poolhouse.hub as hub_module
         import poolhouse.setup as setup_module
@@ -452,6 +465,7 @@ class TestStartRunsPreflight:
     """The integration: `LlamaServerBackend.start` runs `Preflight` itself, and refuses
     before `Popen` when it comes back wrong."""
 
+    @pytest.mark.usefixtures("source_table")
     def test_a_failing_preflight_stops_the_launch(self, tmp_path, monkeypatch):
         import poolhouse.setup as setup_module
 
@@ -664,6 +678,7 @@ class TestSeams:
         assert not by_name["flags"].ok and "--cache-type-k" in by_name["flags"].detail
         assert not report.ok
 
+    @pytest.mark.usefixtures("source_table")
     def test_handing_in_nothing_reads_the_file_as_before(self, tmp_path, monkeypatch):
         import poolhouse.setup as setup_module
 
@@ -804,3 +819,36 @@ class TestAHeaderThatLies:
         (tmp_path / "w.safetensors").write_bytes((2**50).to_bytes(8, "little") + b"{}")
         with pytest.raises(ValueError, match="not a safetensors file"):
             resident_bytes(tmp_path)
+
+
+ARCH_TABLE = """static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
+    { LLM_ARCH_LLAMA,          "llama"          },
+    { LLM_ARCH_MUSE_GLIMMER,   "muse-glimmer"   },
+    { LLM_ARCH_ERNIE4_5_MOE,   "ernie4_5-moe"   },
+    { LLM_ARCH_UNKNOWN,        "(unknown)"      },
+};
+"""
+
+
+class TestRecordedArchitectures:
+    def test_every_name_in_the_source_table_is_read(self):
+        assert arches_in(ARCH_TABLE) == {"llama", "muse-glimmer", "ernie4_5-moe"}
+
+    @pytest.mark.parametrize("checkout", [True, False], ids=["source-checkout", "no-source"])
+    def test_an_old_arches_record_does_not_refuse_a_hyphenated_name(self, tmp_path, monkeypatch, checkout):
+        build = tmp_path / "build"
+        build.mkdir()
+        (build / "BUILD.json").write_text(json.dumps({"commit": "517de4be6", "arches": ["llama"]}))
+        (build / "llama-server").write_bytes(b"\x00llama\x00muse-glimmer\x00")
+        if checkout:
+            (tmp_path / "no-src" / "src").mkdir(parents=True)
+            (tmp_path / "no-src" / "src" / "llama-arch.cpp").write_text(ARCH_TABLE)
+        gguf = write_gguf(tmp_path / "m.gguf", {"general.architecture": "muse-glimmer"})
+        check = preflight._architecture_check(gguf, build / "llama-server")
+        assert check.ok
+        assert check.detail == "muse-glimmer" if checkout else "no opinion" in check.detail
+
+    def test_a_name_with_an_underscore_is_read_from_a_binary_with_no_table(self, tmp_path):
+        server = tmp_path / "llama-server"
+        server.write_bytes(b"\x00\x01nemotron_h\x00unrelated\x00")
+        assert stack_setup._arches(server) == {"nemotron_h"}

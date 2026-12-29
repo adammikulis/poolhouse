@@ -88,10 +88,10 @@ impl OwnedExecutor {
             // SAFETY: `info` is a zeroed structure of the type `waitid` fills; the pid is this handle's own child.
             let rc = unsafe { libc::waitid(libc::P_PID, self.child.id() as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
             if rc != 0 { return Err(io::Error::last_os_error()); }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android"))]
             // SAFETY: the structure was filled by `waitid`.
             let seen = unsafe { info.si_pid() };
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
             let seen = info.si_pid;
             Ok(seen != 0)
         }
@@ -265,7 +265,7 @@ fn facts(pid: i32) -> Option<Facts> {
     (got == size).then(|| Facts { ppid: info.pbi_ppid as i32, uid: info.pbi_uid, started: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn facts(pid: i32) -> Option<Facts> {
     use std::os::unix::fs::MetadataExt;
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -274,16 +274,47 @@ fn facts(pid: i32) -> Option<Facts> {
     Some(Facts { ppid: fields.get(1)?.parse().ok()?, uid: std::fs::metadata(format!("/proc/{pid}")).ok()?.uid(), started: fields.get(19)?.parse().ok()? })
 }
 
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux", target_os = "android"))))]
 fn facts(_pid: i32) -> Option<Facts> { None }
 
-/// The processes of group ``group`` and whether each is a zombie, from the system's process list; None when it cannot be read.
-#[cfg(unix)]
+/// The processes of group ``group`` and whether each is a zombie, from the system's process list; None when it cannot be read. macOS is asked
+/// directly: its `ps` is setuid, and a node under a sandbox is refused every setuid program.
+#[cfg(target_os = "macos")]
+fn members(group: i32) -> Option<Vec<(i32, bool)>> {
+    // SAFETY: the call writes no more than the size it is told into the slots it is given.
+    members_with(|slots| unsafe { libc::proc_listpgrppids(group, slots.as_mut_ptr().cast(), std::mem::size_of_val(slots) as libc::c_int) })
+}
+
+/// `members` of the numbers ``list`` writes into the slots it is given, answering how many it wrote.
+#[cfg(target_os = "macos")]
+fn members_with(mut list: impl FnMut(&mut [i32]) -> libc::c_int) -> Option<Vec<(i32, bool)>> {
+    let mut slots = vec![0i32; 64];
+    let listed = loop {
+        // SAFETY: this thread's own errno. A refused list answers 0, as an empty group does, and says why only there.
+        unsafe { *libc::__error() = 0 };
+        let got = list(&mut slots);
+        if got <= 0 && io::Error::last_os_error().raw_os_error() != Some(0) { return None; }
+        let got = usize::try_from(got).unwrap_or(0);
+        if got < slots.len() { break got; }
+        slots.resize(slots.len() * 2, 0); // full: there may be more
+    };
+    Some(slots[..listed].iter().filter_map(|&pid| {
+        // SAFETY: as in `facts`; the 1 asks about a zombie too.
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 1, std::ptr::addr_of_mut!(info).cast(), size) };
+        if got == size { return Some((pid, info.pbi_status == libc::SZOMB)); }
+        // One that ended since it was listed is not there; one that may not be asked about (another user's) is not shown to be a zombie.
+        (io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)).then_some((pid, false))
+    }).collect())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn members(group: i32) -> Option<Vec<(i32, bool)>> {
     members_with("ps", group)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn members_with(program: &str, group: i32) -> Option<Vec<(i32, bool)>> {
     let out = Command::new(program).args(["-A", "-o", "pid=,pgid=,stat="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     if !out.status.success() { return None; }
@@ -301,7 +332,7 @@ fn wait_for_none_alive(group: i32, until: Instant) -> bool {
     loop {
         if members(group).is_some_and(|all| all.iter().all(|(_, zombie)| *zombie)) { return true; }
         if Instant::now() >= until { return false; }
-        // Each look runs `ps` over the whole process list: asked again a little later each time, so a list that cannot be read is not hammered.
+        // Asked again a little later each time, so a list that cannot be read is not hammered.
         std::thread::sleep(pause.min(until.saturating_duration_since(Instant::now())));
         pause = (pause * 2).min(Duration::from_secs(1));
     }
@@ -566,6 +597,16 @@ mod tests {
     fn a_process_list_that_cannot_be_read_is_not_taken_for_a_group_with_nothing_alive() {
         // SAFETY: a plain system call with no argument.
         let own = unsafe { libc::getpgrp() };
+        #[cfg(target_os = "macos")]
+        {
+            // SAFETY: this thread's own errno, set as a refused call sets it.
+            let refused = |_: &mut [i32]| { unsafe { *libc::__error() = libc::EPERM }; 0 };
+            assert!(members_with(refused).is_none(), "a list that was not read is None, not empty");
+            let me = std::process::id() as i32;
+            let long = members_with(|slots| { let got = slots.len().min(100); slots[..got].fill(me); got as libc::c_int });
+            assert_eq!(long.map(|all| all.len()), Some(100), "a list longer than the room first given is asked for again with more");
+        }
+        #[cfg(not(target_os = "macos"))]
         assert!(members_with("/nonexistent/ps", own).is_none(), "a list that was not read is None, not empty");
         assert!(members(own).is_some_and(|all| all.iter().any(|(pid, _)| *pid == std::process::id() as i32)), "and a list that was read has this process in its own group");
     }

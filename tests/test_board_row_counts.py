@@ -9,13 +9,14 @@ from pathlib import Path
 import board_tally
 import pytest
 
+from tests.kit.team_helpers import create_lead
+
 pytest_plugins = ["node_kit"]
 
 
 @pytest.fixture
 def team(workspace_node):
-    workspace_node.lead = workspace_node.member("lead")
-    return workspace_node
+    return create_lead(workspace_node)
 
 
 def rows(team) -> Counter:

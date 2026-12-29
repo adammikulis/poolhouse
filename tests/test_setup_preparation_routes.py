@@ -36,7 +36,7 @@ def preparing(serving, tmp_path, monkeypatch, studio_node):  # noqa: F811
     serving.ui.models = Models(store=store, roots=[store])
     monkeypatch.setattr(serving.ui.models, 'library', lambda: [row])
     monkeypatch.setattr(setup_preparation.llama, 'ensure_server', lambda *a, **k: pytest.fail('Unexpected runtime installation'))
-    case = SimpleNamespace(device=serving, cookie=cookie,
+    case = SimpleNamespace(serving=serving, cookie=cookie,
                            body={'model_id':setup_preparation._model_id(row), 'download':False,
                                  'idempotency_key':'a' * 32})
     with lock.held(root / 'setup-install.lock'):

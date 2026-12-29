@@ -48,6 +48,23 @@ class Spec:
     it fits; empty where the agent home holds the temporary files."""
     withheld: tuple[int, ...] = ()
     """Loopback ports of this machine's services that a box which reaches its loopback may still not reach: the model server's."""
+    identity: str = ""
+    """On Windows, the SID of the launch's box (`sandbox.windows.new_sid`): the proof, the preflight and the harness are one box."""
+    closed: bool = False
+    """On Windows, a closed box (`sandbox.windows_container`): it reaches no network but the model bridge and reads only what it is granted."""
+    python: str = ""
+    """In a closed box, the interpreter as the box reads it; empty for the installed one (`profile.base_python`)."""
+    git: str = ""
+    """In a closed box, the folder of the git as the box reads it; empty for the one on this computer."""
+    node: str = ""
+    """In a closed box, the folder of a Node install at the drive letter the box sees it on; empty for none."""
+    helper: tuple[str, ...] = ()
+    """In a closed box, the command run in the box that carries the model port to the bridge (`closed_box.Relay`)."""
+    start: str = ""
+    """In a closed box, where a process of it starts: its working copy as it sees it (`closed_box.Drives`); empty for ``stage``."""
+    driven_by: str = ""
+    """``nobody`` where no person or session of this computer drives the session (a job worker); empty otherwise. A box that does not hold what
+    it reads and where it reaches does not take it (`capability.UNDRIVEN_NEEDS`); on Windows its box is ``closed``."""
 
     @property
     def read_only_stage(self) -> bool:

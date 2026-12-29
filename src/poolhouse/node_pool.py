@@ -87,7 +87,7 @@ def rows(pool: dict) -> list[dict]:
     return [{"name": m.get("name") or m["fingerprint"][:12], "fingerprint": m["fingerprint"], "addr": m.get("addr") or "",
              "state": "this machine" if m.get("self") else "connected" if m.get("connected") else "known",
             "build": str(m.get("build", ""))[:7], "build_state": m.get("build_state", "unknown"), "fix": m.get("fix", ""),
-            "reach": m.get("reach", "unknown"), "reach_hint": m.get("reach_hint", "")}
+            "reach": m.get("reach", "unknown"), "reach_hint": m.get("reach_hint", ""), "boards": m.get("boards")}
             for m in pool.get("members", []) if m.get("status") == "active"]
 
 
@@ -136,7 +136,7 @@ def build_findings(pool: dict | None = None) -> list[Finding]:
     """The doctor's rows: this device's build and each member's, a stale or incompatible one as a failure with its fix."""
     pool = pool if pool is not None else status()
     if pool is None:
-        return [Finding(name="build", good=True, said="no node answers, so no member's build is known")]
+        return [Finding(name="build", good=False, said="not checked: no node answers, so no member's build is known")]
     state = str((pool.get("build") or {}).get("state", "unknown"))
     out = [Finding(name="build", good=state in ("current", "pinned"), said=build_line(pool).removeprefix("build        "),
                    fix=[] if state in ("current", "pinned") else [sys.executable, "-m", "poolhouse.runtime_cli", "update"])]

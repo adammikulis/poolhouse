@@ -32,6 +32,7 @@ REQUESTS = {"open_stream", "request_json", "request_bytes", "request_stream", "h
 PIPELINE = ("net/",)
 
 ALLOWED: dict[str, str] = {
+    "pool_tailscale.py": "Tailscale's API, for the founder's own OAuth client: a fixed HTTPS host, no redirects, replies never shown",
     "http.py": "the client for model servers on this machine and network; urllib lives here",
     "httpguard.py": "the guarded connection the pipeline is built on",
     "branches.py": "the checkout's own `origin`, the repository the person develops: it deletes one landed branch at the sha it recorded "
@@ -43,7 +44,6 @@ ALLOWED: dict[str, str] = {
     "fleet/studio_webhook_setup.py": "fixed loopback sender, exact current TLS identity/port, HMAC body and no redirects",
     "fleet/serving.py": "a port check on loopback",
     "fleet/project_client.py": "sealed project source from a LAN member; exact redirects and require_local_url at every request",
-    "fleet/wsl_network.py": "WSL LAN bridge; require_local before each TCP connection and restricted discovery destinations",
     "fleet/api.py": "proxies an inference call to a fleet member",
     "fleet/infer_proxy.py": "relays /infer/* to the model server on this machine's own 127.0.0.1 port (the one `Serving.port_for` names), "
                             "through poolhouse.http's guarded opener with a destination check that refuses every other address and "
@@ -54,7 +54,6 @@ ALLOWED: dict[str, str] = {
     "fleet/daemon_control.py": "asks the running daemon on its own loopback port to be replaced; "
                                "any other endpoint is refused",
     "fleet/launch_open.py": "asks the recorded daemon on 127.0.0.1 for a one-use launch ticket",
-    "fleet/wsl_ui.py": "relays stdio to the daemon through a Linux loopback connection",
     "train/recipes/tool_calls_mlx.py": "resolves a base model already on disk (local_files_only=True); "
                                        "it downloads nothing",
     "fleet/ui.py": "a /metrics address a person typed into the fleet view (needs a session)",
@@ -78,6 +77,7 @@ ALLOWED: dict[str, str] = {
     "fleet/launch_health.py": "one request to the daemon's loopback health endpoint, with a guard that refuses any other address and no redirects",
     "isolation/egress_proxy.py": "the sandbox's own way out for the hosts a launch was granted; it resolves each and refuses blocked addresses",
     "isolation/model_bridge.py": "forwards a sandboxed harness to the model server this launch leased or was pointed at",
+    "isolation/closed_box.py": "carries the closed Windows box's one connection to the model bridge on loopback",
     "isolation/probe.py": "the sandbox check, run inside the box, asking the model bridge on loopback",
     "fleet/onboard/routes.py": "asks a member's address for its certificate; a public address "
                                "is refused first and only the pinned certificate counts "

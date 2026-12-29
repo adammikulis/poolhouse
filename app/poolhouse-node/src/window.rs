@@ -84,7 +84,7 @@ pub fn describe(op: &str, pool: &str, name: &str, args: &Map<String, Value>) -> 
             };
             let body = json!({"op": op, "pool": pool, "device": device, "board": board, "shared": shared});
             let what = if board.is_empty() { "every board of this computer".into() } else { format!("the board {board}") };
-            (body, format!("Poolhouse - {} {what} with the device {}.", if shared { "share" } else { "stop sharing" }, crate::phone::words(device)))
+            (body, format!("Poolhouse - {} {what} with the device {}.", if shared { "share" } else { "stop sharing" }, crate::cert::words(device)))
         }
         _ => return Err(Error::Invalid("a ticket opens add_device, join_pool or board_share".into())),
     };

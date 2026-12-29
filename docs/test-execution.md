@@ -118,7 +118,14 @@ role (coordinator, test, build) has nothing running is granted whatever the memo
 and a running run is never stalled behind one that cannot start. A request that waits says why, with the figure that limits
 it, in its queued line, in `scripts/testslots.py status` and in the wait-limit error. The pool of workers a run starts is cut
 to what the room holds. Cargo builds started by the repo's scripts get `CARGO_BUILD_JOBS` equal to the permits they were
-granted (a quarter of the cores asked for), and the Android build's Gradle `--max-workers` is its grant.
+granted (a quarter of the cores asked for), and the Android build's Gradle `--max-workers` is its grant. A cargo build a
+test starts runs on the test's one permit, so it gets `CARGO_BUILD_JOBS=1`, and one under `testslots.py run` gets the permits
+that command holds.
+
+Everything a run starts has low CPU priority, whatever its class: `poolhouse test`, the gate and `testslots.py run` lower
+themselves (`nice` 10; the below-normal priority class on Windows), and tests, builds and browsers inherit it
+(`testslots_policy.lower_priority`). It costs nothing on an idle machine. macOS background QoS (`taskpolicy -b`) is not
+used: it kept a 0.17 s single-thread probe on the efficiency cores for 5.0 s.
 
 A process the broker saw below a lease holder that has since died is ended, by the start time it was seen with and never by
 its name: the next waiting request, `scripts/testslots.py status` or a run's start does it, and the queue doctor ends the job
@@ -127,8 +134,7 @@ Existing active permits finish before new work enters. A run that waits for its 
 how many permits are in use and `N run(s) ahead` with their labels; the seconds it waited are in its run record
 and in the job status as `queued_s`, so a time limit on the run counts from the grant. The gate's
 check scripts (`scripts/budgets` with ruff and pyright, the reference and coverage checks) run beside
-the structure tests without a permit; they start at lower priority (`nice` +10) so they yield to
-admitted tests. Load that is not ours (an editor's pyright server, a virtual machine, the window
+the structure tests without a permit. Load that is not ours (an editor's pyright server, a virtual machine, the window
 server) is not admitted by this broker.
 
 The supervisor admits pytest startup, then each worker's configuration and collection, and each
@@ -336,7 +342,7 @@ dependencies; a Cargo.lock or compiler that has never been built costs everythin
 `CARGO_BUILD_JOBS=1` and 38 s with 4; a target folder new as well took 116 s and 40 s.
 
 `tests/native_cargo.py` therefore compiles in two steps. `NodeUnits.prepare` builds every target a module names in `NATIVE_TARGETS` (`testunits.LIB` for the library's unit tests) or
-its tests are parametrized on in one `cargo test --no-run` call at a quarter of the cores (`testunits.build`), in the module's
+its tests are parametrized on in one `cargo test --no-run` call at the job count of its permit (`testunits.build`), in the module's
 `native_targets_built` fixture; a test that uses it carries `@pytest.mark.timeout(N, func_only=True)`, so N counts the run and
 the build has its own deadline (`testnode.BUILD_TIMEOUT_S`). `run_targets` then runs the executables cargo reported, in the
 package folder, and never asks cargo again: a run no longer waits behind another cargo's lock on the shared target folder or

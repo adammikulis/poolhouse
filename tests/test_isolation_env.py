@@ -23,6 +23,7 @@ from poolhouse.isolation.environment import (
     SHELL,
     SHELL_BOUNDS,
     WINDOW,
+    WINDOWS_SHELL,
 )
 from poolhouse.isolation.profile import search_path
 from tests.isolation_kit import world
@@ -47,7 +48,7 @@ def made(harness: str, **changes):
 def test_the_environment_is_exactly_the_allow_list(hostile, tmp_path):
     expected = {
         "claude": {*ALWAYS, "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", *MODEL_VARS, *OFFLINE,
-                   *SHELL_BOUNDS},
+                   *SHELL_BOUNDS, *(WINDOWS_SHELL if os.name == "nt" else ())},
         "codex": {*ALWAYS, "CODEX_HOME", "POOLHOUSE_API_KEY"},
         "pi": {*ALWAYS, "PI_CODING_AGENT_DIR", "PI_OFFLINE", "POOLHOUSE_NONINTERACTIVE"},
     }
@@ -55,14 +56,14 @@ def test_the_environment_is_exactly_the_allow_list(hostile, tmp_path):
         env = made(harness)
         assert set(env) == names, harness
         assert not set(HOSTILE) & set(env) and not set(HOSTILE.values()) & set(env.values()), "nothing of the launcher's reaches the harness"
-        assert env["HOME"] == "/agent/home" and env["PATH"] == "/agent/home/bin:/usr/bin" and env["POOLHOUSE_AGENT"] == "1"
+        assert env["HOME"] == "/agent/home" and env["PATH"] == os.pathsep.join(("/agent/home/bin", "/usr/bin")) and env["POOLHOUSE_AGENT"] == "1"
     claude = made("claude", context=200000, interactive=True, terminal={"TERM": "xterm", "COLORTERM": "truecolor", "NO_COLOR": "1", "SHELL": "/the/persons/shell"},
                   extras={"CLAUDE_CODE_EXTRA_BODY": "{}", "CLAUDE_CODE_EFFORT_LEVEL": "low", "GH_TOKEN": "x"})
     assert set(claude) == {*expected["claude"], *INTERACTIVE, *WINDOW, "BASH_MAX_OUTPUT_LENGTH", "CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_EFFORT_LEVEL"}
     assert claude["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:9" and claude["ANTHROPIC_AUTH_TOKEN"] == "bridge-token"
-    assert claude["SHELL"] == SHELL and "GH_TOKEN" not in claude, "the shell is the launcher's choice, never the person's"
+    assert claude.get("SHELL") == (None if os.name == "nt" else SHELL) and "GH_TOKEN" not in claude, "the shell is the launcher's choice, never the person's"
     assert set(made("claude", context=1000)) - expected["claude"] == {"CLAUDE_CODE_MAX_CONTEXT_TOKENS", "BASH_MAX_OUTPUT_LENGTH"}, "below the compaction window the caps"
-    assert made("claude", sources=("/stage/src", "/stage"))["PYTHONPATH"] == "/stage/src:/stage", "the launcher's own folders, never the person's"
+    assert made("claude", sources=("/stage/src", "/stage"))["PYTHONPATH"] == os.pathsep.join(("/stage/src", "/stage")), "the launcher's own folders, never the person's"
     assert allowed("claude") == frozenset(expected["claude"] | set(BY_HARNESS["claude"]) | set(DERIVED))
     assert "TERM" in allowed("pi", True) and "TERM" not in allowed("pi")
     with pytest.raises(ValueError, match="no coding harness"):

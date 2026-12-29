@@ -31,6 +31,7 @@ from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.broker_helpers import release_permit
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -68,10 +69,6 @@ def model(tmp_path):
 def ask(path: Path) -> Ask:
     return Ask(purpose="chat", models=(str(path),), pid=os.getpid(), label="test",
                spec={"context": 512})
-
-
-def release_permit(record):
-    return permit.mint("release", record.id, env={})
 
 
 def test_a_hand_placed_model_is_pinned_as_it_is_and_served_without_anyone_asked(broker, model):

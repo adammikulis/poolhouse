@@ -3,6 +3,8 @@ compacts that window, and what the model is served in is read from its server, e
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from backlog_kit import project, spec
 
@@ -43,3 +45,19 @@ def test_the_model_is_sized_by_its_real_served_window_else_by_the_one_the_runner
     assert backlog_keep.window() == 262_144, "a slot of the live server of the job model, never another model's"
     monkeypatch.setattr(backlog_keep.admission, "live", lambda _entry: False)
     assert backlog_keep.window() == backlog_keep.JOB_SERVE["context"] // backlog_keep.JOB_SERVE["parallel"] == 1_048_576
+
+
+def test_a_device_that_cannot_hold_the_owners_quant_is_asked_for_one_it_does(monkeypatch):
+    """PLUMBING: the installed list and the fit are stand-ins; no model is read or served."""
+    small = f"{backlog_keep.JOB_MODEL}-UD-IQ1_S.gguf"
+    owners = str(backlog_keep.JOB_SERVE["model"])
+    fits = {owners: SimpleNamespace(verdict="red", context=0), small: SimpleNamespace(verdict="yellow", context=600_000)}
+    monkeypatch.setattr(backlog_keep.hub, "discover", lambda **_how: [])
+    monkeypatch.setattr(backlog_keep.hub, "installed_find", lambda _name, _pool: [SimpleNamespace(filename=small, size_bytes=1)])
+    monkeypatch.setattr(backlog_keep.hub, "located", lambda name: name)
+    monkeypatch.setattr(backlog_keep.suggest, "largest_fit", lambda path: fits[path])
+    monkeypatch.setattr(backlog_keep, "recorded_servers", dict)
+    assert backlog_keep.shape() == {**backlog_keep.JOB_SERVE, "model": small, "context": 600_000}
+    assert backlog_keep.window() == 600_000
+    fits[small] = SimpleNamespace(verdict="red", context=0)
+    assert backlog_keep.shape() is None

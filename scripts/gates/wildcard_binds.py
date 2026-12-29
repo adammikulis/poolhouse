@@ -22,16 +22,14 @@ LAN = {
     "src/poolhouse/fleet/daemon.py": "LAN mode of the pool daemon, behind lan.allowed()",
     "src/poolhouse/fleet/onboard/share_cli.py": "share serves a folder to the LAN because the person ran it",
     "tests/pool_check/device.py": "a container listens in a network namespace of its own; a CI runner's node on its own",
-    "app/poolhouse-node/src/main.rs": "--lan: the node's own listener and beacon",
-    "app/poolhouse-node/src/beacon.rs": "the beacon sockets, joined only under --lan",
+    "app/poolhouse-node/src/beacon.rs": "the beacon sockets, joined only under --lan, and the node's --lan listen address",
     "app/poolhouse-node/src/probe.rs": "the Local Network permission probe the person asks for",
     "app/poolhouse-node/src/netif.rs": "the route lookup, run on Linux only",
-    "app/poolhouse-node/src/presence/mod.rs": "the phone address a status line shows",
 }
 """Every file that may name a wildcard listener, with why. A development or test file is not here."""
 
 WILD = re.compile(r"(?:0\.0\.0\.0|\[::\]|::|\*)(?::\d*)?|")
-FLAGS = frozenset({"--host", "--bind", "--listen", "--beacon-bind", "--phone", "-b"})
+FLAGS = frozenset({"--host", "--bind", "--listen", "--beacon-bind", "-b"})
 LISTENERS = frozenset({"bind", "create_server", "start_server", "HTTPServer", "ThreadingHTTPServer", "Server", "TCPServer",
                        "ThreadingTCPServer", "UDPServer", "ThreadingUDPServer", "run_app", "serve", "run"})
 RUST_BIND = re.compile(r"0\.0\.0\.0:|Ipv[46]Addr::UNSPECIFIED|\[::\]:")

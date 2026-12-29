@@ -143,7 +143,7 @@ def _socket_server_pid(stream: socket.socket) -> int:
     """The connected server process as reported by the local socket, not by its reply."""
     if sys.platform == "darwin":
         pid = stream.getsockopt(0, 2)  # SOL_LOCAL, LOCAL_PEERPID (Darwin libc).
-    elif sys.platform.startswith("linux"):
+    elif sys.platform.startswith(("linux", "android")):
         pid, _, _ = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
     else:
         raise OSError("the local socket cannot identify its server process")
@@ -242,8 +242,15 @@ def request_body(method: str, params: dict | None = None, *, board: str = "", to
 
 
 def result_of(body: bytes) -> dict:
-    """The result in a node's reply, or `Refused` when the reply says it was."""
-    reply = json.loads(body)
+    """The result in a node's reply, `Refused` when the reply says it was, and `ValueError` when the reply is not a JSON object that says
+    what a node says (an object for any error, a result when it is ``ok``): whatever listens on the socket chose these bytes, and a caller
+    catches `ValueError`."""
+    try:
+        reply = json.loads(body)
+    except RecursionError:
+        raise ValueError("the reply on the node's socket is nested too deeply to read") from None
+    if not isinstance(reply, dict) or not isinstance(reply.get("error") or {}, dict) or (reply.get("ok") is True and "result" not in reply):
+        raise ValueError("the reply on the node's socket is not one a node sends")
     if reply.get("ok") is not True:
         error = reply.get("error") or {}
         raise Refused(str(error.get("message", "refused")), error.get("grant"), str(error.get("code", "")))

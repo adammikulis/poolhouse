@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import isolation
+from poolhouse import caller, coding_policy, harnessing, isolation
 from poolhouse.isolation.capability import WATCHABLE, cause_of, drop_cache
 from poolhouse.isolation.refusals import (
     DECISION_LINES,
@@ -23,7 +23,9 @@ from poolhouse.isolation.refusals import (
     refusal_line,
     sentence,
 )
+from poolhouse.net import git
 from poolhouse.sandbox.seatbelt_open import EXPOSURES
+from tests.isolation_kit import OpenBackend, open_box, without_a_sandbox
 from tests.sandbox_kit import AbsentBackend
 
 SRC = Path(__file__).resolve().parent.parent / "src"
@@ -65,7 +67,7 @@ def test_a_backend_that_is_not_on_this_computer_refuses_every_guarantee_with_the
     ("linux", "bwrap is not installed (apt install bubblewrap)", "no_bubblewrap"),
     ("linux", "the installed bubblewrap cannot stop a confined process from starting sandboxes of its own (it lacks --disable-userns)", "no_disable_userns"),
     ("linux", "bubblewrap namespace probe failed: setting up uid map: Permission denied", "userns_off"),
-    ("win32", "this Windows computer cannot confine the network of a coding agent to the model", "windows_network"),
+    ("win32", "a Windows box is made only on Windows", "no_backend"),
     ("darwin", "/usr/bin/sandbox-exec is missing", "no_sandbox_tool"),
 ])
 def test_what_the_engine_says_is_mapped_to_one_sentence_per_platform(family, reason, key):
@@ -117,3 +119,36 @@ def test_nothing_in_the_library_asks_prompts_or_waits_for_anyone():
                          if banned.search(line.split("#", 1)[0].replace(polling.get(path.name, "\0"), ""))]
              for path in (SRC / "poolhouse" / "isolation").glob("*.py")}
     assert {name: lines for name, lines in found.items() if lines} == {}
+
+
+def test_a_box_that_holds_neither_reads_nor_the_network_takes_no_agent_nobody_here_drives(monkeypatch, tmp_path):
+    refused = []
+    monkeypatch.setattr(caller, "record", lambda event, **fields: refused.append((event, fields["why"])))
+    open_box(monkeypatch)
+    spec = isolation.Spec("claude", "", "", "", 0, driven_by="nobody")
+    expected = sentence("open_box_nobody")
+    with pytest.raises(IsolationRefused, match=re.escape(expected)):
+        isolation.require_capable(spec)
+    assert refused == [("refused", "open_box_nobody")], "a protection that refuses says so in the audit log"
+    plan = isolation.Plan("claude", "", str(tmp_path), coding_policy.Policy(), "http://127.0.0.1:1", isolation.Lease("unused", 1, 1), "", "helper",
+                          None, None, None, None, driven_by="nobody")
+    with pytest.raises(IsolationRefused, match=re.escape(expected)):
+        isolation.prepare(plan)
+    assert isolation.require_capable(isolation.Spec("claude", "", "", "", 0)).can_start, "the person's own launch starts"
+    without_a_sandbox(monkeypatch, OpenBackend)   # read as a Mac, whose box holds both
+    drop_cache()
+    assert isolation.require_capable(spec).can_start
+
+
+def test_an_unattended_launch_from_the_command_line_is_refused_in_an_open_box(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    git.run(["init", str(project)])
+    open_box(monkeypatch)
+    monkeypatch.setattr(harnessing, "decided", lambda *_: isolation.Launch((), (), False, False))
+    monkeypatch.setattr(harnessing, "check_project", lambda named, **_: Path(named))
+    for asked, started in ((["--unattended"], False), ([], True)):
+        args = harnessing.parser("codex", "Codex", 1, 1).parse_args(["--on", "http://127.0.0.1:9", "--sandbox", "--project", str(project), *asked])
+        said: list[str] = []
+        assert harnessing.checked(args, "codex", said.append, interactive=False) is started, said
+        assert started or sentence("open_box_nobody") in said[-1], said
+

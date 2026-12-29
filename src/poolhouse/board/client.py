@@ -56,9 +56,9 @@ class Client:
         """For a client a person is running: asked with the token and what a refusal named, it returns the token to send the request again
         with once the person's key allowed it (an empty string when it did not)."""
 
-    def call(self, method: str, board: str = "", token: str = "", **params: Any) -> Any:
+    def call(self, method: str, board: str = "", token: str = "", /, **params: Any) -> Any:
         """Send one request and return its result; a refusal raises `NodeError`. A refusal for want of a grant is tried
-        once more, with the token `person` returns, when it allowed it."""
+        once more, with the token `person` returns, when it allowed it. A method's own ``board`` (`board_share`) is a param."""
         try:
             return self._send(method, board, token, params)
         except Denied as err:

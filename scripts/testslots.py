@@ -908,6 +908,7 @@ def _run_command(argv: list[str], elastic: bool = False) -> int:
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
         ap.error("give a command after --")
+    policy.lower_priority()
     if elastic:
         import testscope
         import testslots_runner
@@ -918,7 +919,9 @@ def _run_command(argv: list[str], elastic: bool = False) -> int:
             return 4
     with lease(a.want, a.minimum, label=a.label, run_class=a.run_class) as got:
         print(f"testslots: running with {got.workers} worker(s) (waited {got.waited:.0f}s)", file=sys.stderr, flush=True)
-        return subprocess.run(cmd, env={**os.environ, "DEV_TEST_WORKERS": str(got.workers)}).returncode
+        environment = {**os.environ, "DEV_TEST_WORKERS": str(got.workers)}
+        environment.setdefault("CARGO_BUILD_JOBS", str(got.workers))
+        return subprocess.run(cmd, env=environment).returncode
 
 
 def main(argv: list[str] | None = None) -> int:

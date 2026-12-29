@@ -2,23 +2,18 @@
 from __future__ import annotations
 
 import importlib
-import json
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests.kit.proposal_helpers import proposal_fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-load = importlib.import_module('node_contract.load').load
 check = importlib.import_module('node_contract.wire').check
 
-
-@pytest.fixture(scope='module')
-def proposal():
-    meta, rows, _ = load(ROOT / 'contracts/node')
-    evidence = json.loads((ROOT / 'contracts/node/domain-evidence/training_jobs.json').read_text())
-    return meta, rows, evidence
+proposal = proposal_fixture('training_jobs.json')
 
 
 def test_training_and_revised_repair_views_refuse_legacy_shape_and_injection(proposal):

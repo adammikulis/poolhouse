@@ -27,7 +27,7 @@ else:
     resource = None
 
 from poolhouse import procscan
-from poolhouse.platform import start_process
+from poolhouse.platform import detached_kwargs, start_grouped, start_process
 from poolhouse.sandbox import process_tree
 from poolhouse.sandbox.backend import (
     SILENT_REFUSAL_LOG,
@@ -100,7 +100,7 @@ class Result:
 
 
 def backend() -> Backend:
-    """The backend this platform uses; one that reports unavailable when there is none (native Windows has none yet)."""
+    """The backend this platform uses; one that reports unavailable when it cannot run here."""
     if sys.platform == "darwin":
         return Seatbelt()
     return Windows() if sys.platform == "win32" else Bubblewrap()
@@ -115,13 +115,18 @@ def wrapped(argv: Sequence[str], policy: Policy, *, via: Backend | None = None,
         raise PolicyError("protected path exclusions cannot run without a sandbox")
     chosen = via or backend()
     state = chosen.available()
+    reason = state.reason
     if state.ok:
-        made = chosen.wrap(argv, policy)
-        chosen.watch(made.tag)
-        return made.argv, made.tag, chosen
+        try:
+            made = chosen.wrap(argv, policy)
+        except SandboxUnavailable as exc:   # a backend that runs here but cannot hold this policy (a Windows box and a network rule)
+            reason = str(exc)
+        else:
+            chosen.watch(made.tag)
+            return made.argv, made.tag, chosen
     if unsandboxed is None:
         raise SandboxUnavailable(
-            f"{policy.name}: no sandbox is available ({chosen.name}: {state.reason}); the "
+            f"{policy.name}: no sandbox is available ({chosen.name}: {reason}); the "
             f"command was not run. Pass AllowUnsandboxed(reason) to run it without one.")
     logger.warning("running WITHOUT a sandbox (%s): %s", unsandboxed.reason, argv[0])
     return list(argv), "", None
@@ -198,6 +203,9 @@ class _Capture(threading.Thread):
         self.drain = 0
 
     def finish(self) -> None:
+        if os.name == "nt":   # read to the end of the pipe: it ends when the box's last process does
+            self.finished.set()
+            return
         try:
             pending = array.array("i", [0])
             fcntl.ioctl(self.stream.fileno(), termios.FIONREAD, pending, True)
@@ -207,9 +215,29 @@ class _Capture(threading.Thread):
         finally:
             self.finished.set()
 
+    def _take(self, chunk: bytes) -> bool:
+        """Keep ``chunk`` up to the cap and hand it on; False once the cap is passed."""
+        room = len(chunk) if self.cap is None else max(0, self.cap - len(self.data))
+        self.data += chunk[:room]
+        if room < len(chunk):
+            self.over = True
+            self.control.cancel()
+            return False
+        if self.deliver:
+            self.control.emit(chunk)
+        return True
+
+    def _blocking(self, descriptor: int) -> None:
+        while chunk := os.read(descriptor, CHUNK):
+            if not self._take(chunk):
+                return
+
     def run(self) -> None:
         descriptor = self.stream.fileno()
         try:
+            if os.name == "nt":   # no selector takes a pipe there
+                self._blocking(descriptor)
+                return
             os.set_blocking(descriptor, False)
             with selectors.DefaultSelector() as reader:
                 reader.register(descriptor, selectors.EVENT_READ)
@@ -228,14 +256,8 @@ class _Capture(threading.Thread):
                         return
                     if self.finished.is_set():
                         self.drain -= len(chunk)
-                    room = len(chunk) if self.cap is None else max(0, self.cap - len(self.data))
-                    self.data += chunk[:room]
-                    if room < len(chunk):
-                        self.over = True
-                        self.control.cancel()
+                    if not self._take(chunk):
                         return
-                    if self.deliver:
-                        self.control.emit(chunk)
         except (OSError, ValueError) as error:
             self.control.cancel(error)
 
@@ -252,6 +274,10 @@ class _Input(threading.Thread):
     def run(self) -> None:
         try:
             descriptor, offset = self.stream.fileno(), 0
+            if os.name == "nt":   # a write to a full pipe waits there; the box's end closes the pipe and ends the wait
+                while offset < len(self.value) and not self.finished.is_set() and not self.control.stopped():
+                    offset += os.write(descriptor, self.value[offset:offset + CHUNK])
+                return
             os.set_blocking(descriptor, False)
             with selectors.DefaultSelector() as writer:
                 writer.register(descriptor, selectors.EVENT_WRITE)
@@ -270,6 +296,10 @@ class _Input(threading.Thread):
 
 
 def _kill_group(pid: int) -> None:
+    if os.name == "nt":   # no process groups to kill: the box's program holds the job, which ends its processes with it
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)
+        return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL)
 
@@ -351,6 +381,23 @@ def _start(full: Sequence[str], argv: Sequence[str], policy: Policy, cwd: str | 
     return proc
 
 
+def _start_boxed(full: Sequence[str], argv: Sequence[str], policy: Policy, cwd: str | os.PathLike[str],  # noqa: PLR0913 - as `_start`
+                 control: Control, follow: Callable[[int], None] | None) -> subprocess.Popen[bytes]:
+    """`_start` in a Windows box: no process group, no resource limits and no inherited channels; the box's program holds what it starts in a job."""
+    if control.io.pipes is not None:
+        raise SandboxUnavailable(f"{policy.name}: a Windows box takes no inherited channels; the command was not run")
+    if control.stopped():
+        raise InterruptedError("The sandbox process was cancelled before execution")
+    try:
+        proc = start_grouped(full, stdin=subprocess.PIPE if control.io.input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, env=HOOKS.environment(policy.env), cwd=cwd, close_fds=True, **detached_kwargs())
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SandboxUnavailable(f"{policy.name}: could not start {argv[0]}: {exc}") from exc
+    if follow is not None:
+        follow(proc.pid)
+    return proc
+
+
 def _complete(proc: subprocess.Popen[bytes], argv: Sequence[str], policy: Policy, control: Control,
               began: float) -> Result:
     """Feed the child, bound its output and invalidate admission before ending its group."""
@@ -426,7 +473,8 @@ def run(argv: Sequence[str], policy: Policy, *,  # noqa: PLR0913 - one keyword p
     with _LIVE_LOCK:
         _LIVE[0] += 1
     try:
-        proc = _start(full, argv, policy, cwd, control, None if chosen is None else partial(chosen.started, tag))
+        start = _start_boxed if isinstance(chosen, Windows) else _start
+        proc = start(full, argv, policy, cwd, control, None if chosen is None else partial(chosen.started, tag))
         result = _complete(proc, argv, policy, control, began)
         result.sandboxed, result.backend = chosen is not None, name
         if chosen is not None:
@@ -476,6 +524,8 @@ def spawn(argv: Sequence[str], policy: Policy, *, cwd: str | os.PathLike[str], s
     full, tag, chosen = wrapped(argv, policy, via=via)
     if chosen is None:
         raise SandboxUnavailable(f"{policy.name}: no sandbox holds this policy; nothing was started")
+    if isinstance(chosen, Windows):
+        return _spawn_boxed(chosen, tag, full, policy, argv, cwd=cwd, stdin=stdin, stdout=stdout, stderr=stderr)
     followed: list[process_tree.Tree] = []
     hold = Hold(lambda pid: followed.append(process_tree.follow(pid)))
     limits = _limits(policy.limits)
@@ -502,6 +552,19 @@ def spawn(argv: Sequence[str], policy: Policy, *, cwd: str | os.PathLike[str], s
     with _LIVE_LOCK:
         _LIVE[0] += 1
     return Started(proc, followed[0], tag, chosen, counted=True)
+
+
+def _spawn_boxed(chosen: Windows, tag: str, full: Sequence[str], policy: Policy, argv: Sequence[str], **streams: Any) -> Started:
+    """`spawn` in a Windows box: the job is made before the command runs, by the program that starts it, and the box is its tree."""
+    try:
+        proc = start_grouped(full, env=HOOKS.environment(policy.env), close_fds=True, **detached_kwargs(), **streams)
+    except (OSError, subprocess.SubprocessError) as exc:
+        chosen.finish(tag)
+        raise SandboxUnavailable(f"{policy.name}: could not start {argv[0]}: {exc}") from exc
+    tree = chosen.tree(tag, proc)
+    with _LIVE_LOCK:
+        _LIVE[0] += 1
+    return Started(proc, tree, tag, chosen, counted=True)
 
 
 def _report(emit: Callable[..., None], argv: Sequence[str], policy: Policy, backend_name: str, result: Result) -> None:

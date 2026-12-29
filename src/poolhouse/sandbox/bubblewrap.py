@@ -175,6 +175,7 @@ class Bubblewrap:
     """Runs a command inside bubblewrap namespaces."""
 
     name = "bubblewrap"
+    confines_network = True
 
     def __init__(self) -> None:
         self._relays: dict[str, netrelay.Relay] = {}

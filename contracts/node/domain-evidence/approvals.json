@@ -314,14 +314,6 @@
         "sha256": "e2d5a229f7a2d2061049314b5bae795b66a94c476563cc4f59f9a7b5115b8299"
       },
       {
-        "path": "app/poolhouse-node/src/phone/admit.rs",
-        "sha256": "da25f2ddb63e9db2c96d0b2b591591bd1775ec642e4a857d62076121a92bd863"
-      },
-      {
-        "path": "app/poolhouse-node/src/phone/enrol.rs",
-        "sha256": "ab4e079c292cb3856a184cfe419a36271f57d103dac1d6f978ea56f0e1e2a7ce"
-      },
-      {
         "path": "app/poolhouse-node/src/gov/phone_verify/request.rs",
         "sha256": "e9beba8b876247e8b720eb0e3125ed6384195db6d95c6d43a61f6eb70d9034c2"
       },

@@ -12,6 +12,7 @@ from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import node_kit
 import pytest
@@ -252,6 +253,27 @@ def test_the_runner_builds_the_node_before_the_gate_runs_a_step_and_names_it_for
     assert order == ["build", "steps"] and os.environ[testnode.ENV] == str(tmp_path / "node")
 
 
+def test_a_quick_run_builds_the_node_for_the_files_the_change_reaches_and_not_only_the_words_named(tmp_path, monkeypatch):
+    """The words named need no node, and a file the change reaches does: its tests failed in setup for want of the binary."""
+    runner = load_runner()
+    keep_app_tests_unbuilt(runner, monkeypatch, tmp_path)
+    monkeypatch.setitem(os.environ, testnode.ENV, "")
+    monkeypatch.setenv("DEV_TEST_ID", "a-job")        # the process a job runs: nothing is queued
+    monkeypatch.setattr(runner.testnode, "ensure", lambda *a, **k: tmp_path / "node")
+    monkeypatch.setattr(runner.testboard, "acting", lambda: None)
+    monkeypatch.setattr(runner, "set_session", lambda *a: None)
+    monkeypatch.setattr(runner.testprelude, "begin", lambda *a: None)
+    monkeypatch.setattr(runner, "doctor_admits", lambda *a: None)
+    monkeypatch.setattr(runner, "reused_files", lambda command: set())
+    monkeypatch.setattr(runner, "reuse_store", lambda: SimpleNamespace(folder=tmp_path))
+    monkeypatch.setattr(runner.affected, "changed_since", lambda root, base: (["tests/test_hookcheck.py"], []))
+    started = []
+    monkeypatch.setattr(runner, "run", lambda command, tier="": started.append((command, os.environ[testnode.ENV])) or 0)
+    assert runner.main(["quick", "tests/test_layers.py"]) == 0
+    (command, named), = started
+    assert "tests/test_hookcheck.py" in command and named == str(tmp_path / "node")
+
+
 def test_a_gate_the_diff_does_not_reach_builds_nothing(monkeypatch):
     runner = load_runner()
     monkeypatch.setattr(runner.testnode, "ensure", lambda *a, **k: pytest.fail("built for a skipped gate"))
@@ -344,3 +366,8 @@ def test_missing_or_stalled_tools_report_a_fix_before_admission(tmp_path, monkey
     with pytest.raises(testnode.BuildError, match="install or select a Rust toolchain"):
         testnode.ensure(tmp_path, cache=tmp_path / "cache", admit=lambda: pytest.fail("admitted a failed probe"))
     assert not (tmp_path / "cache").exists()
+
+
+def test_every_crate_of_the_cargo_workspace_is_staged_for_the_node_build():
+    listed = re.search(r"members = \[(.*?)\]", (REPO / "app" / "Cargo.toml").read_text(encoding="utf-8"), re.S).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) <= set(testnode.MEMBERS)

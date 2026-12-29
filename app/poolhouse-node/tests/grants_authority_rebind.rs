@@ -36,7 +36,7 @@ fn in_a_pool_with_an_admin_phone_a_session_move_is_made_at_once_and_waits_for_no
     assert!(moved["tokens_ended"].as_u64().unwrap() >= 1);
     assert!(!lead_works(&pool), "the tokens it held ended");
     assert_eq!(lineage_of_lead(&pool), vec![there.id()], "the session is registered from the terminal that ran the command");
-    assert!(pool.rig.node.lock().unwrap().approvals.all().is_empty() && pool.rig.pushed.sent().is_empty(), "no request waits on a phone");
+    assert!(pool.rig.node.lock().unwrap().approvals.all().is_empty(), "no request waits on a person");
     assert_eq!(registers_from(&pool, &me())["ok"], true, "the old terminal registers the session again, as a live sibling");
     assert_eq!(lineage_of_lead(&pool), vec![there.id()], "and the session stays with the terminal that took it");
     done(vec![there]);
@@ -48,7 +48,7 @@ fn a_device_with_no_admin_phone_moves_a_session_the_same_way() {
     let there = process(true);
     let moved = ok(rebind(&pool, &peer(&there)));
     assert_eq!(moved["moved"], true, "{moved}");
-    assert!(pool.rig.node.lock().unwrap().approvals.all().is_empty() && pool.rig.pushed.sent().is_empty());
+    assert!(pool.rig.node.lock().unwrap().approvals.all().is_empty());
     done(vec![there]);
 }
 

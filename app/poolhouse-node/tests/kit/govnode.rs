@@ -40,6 +40,8 @@ pub fn pool_of_three() -> (Dev, Dev, Dev) {
     a.join_with_code(&c);
     sync(&b);
     sync(&c);
+    b.share_demo(&c);
+    c.share_demo(&b);
     (a, b, c)
 }
 
@@ -101,7 +103,7 @@ pub fn enrol_as_phone_keys(dev: &Dev, signer: &RigSigner) {
     use poolhouse_node::gov::signer::Signer;
     let mut node = dev.node.lock().unwrap();
     for key in signer.keys() {
-        node.persons.add_phone_key(poolhouse_node::grants::person::ED25519, &key.public, &key.label, poolhouse_node::poolops::wall_ms()).unwrap();
+        node.persons.add_claimed_key(poolhouse_node::grants::person::ED25519, &key.public, &key.label, poolhouse_node::poolops::wall_ms(), poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
     }
 }
 

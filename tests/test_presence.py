@@ -58,7 +58,7 @@ def test_the_device_asks_for_the_first_key_and_has_it_at_once_with_no_terminal_a
 def test_a_guessed_secret_and_the_files_an_agent_can_write_enrol_no_first_key(workspace_node):
     token, agent = register(workspace_node), Signer.generate()
     kept = {"sha256": hashlib.sha256(b"guess").hexdigest(), "at_ms": int(time.time() * 1000)}
-    for name in ("enroll_secret.json", "phone_offer.json"):
+    for name in ("enroll_secret.json",):
         (workspace_node.state / name).write_text(json.dumps(kept))
     for secret in ("", "guess", kept["sha256"], "a" * 43):
         with pytest.raises(Denied):

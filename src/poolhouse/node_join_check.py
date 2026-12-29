@@ -16,12 +16,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from poolhouse import node_binary, node_join, node_launch
+from poolhouse.board.place import DEVICE
 from poolhouse.board.terminal import terminal_id
 from poolhouse.node_health import call
 
 WSLCONFIG = r"%UserProfile%\.wslconfig"
 HYPERV_ID = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
-BOARD = "pool-check"
+BOARD = DEVICE
+"""The join check exchanges its message on the device board, which every invited computer of a pool syncs."""
 SESSION = "pool-check"
 
 

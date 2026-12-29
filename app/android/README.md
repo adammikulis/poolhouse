@@ -1,111 +1,182 @@
 # The Android app
 
-Direct a Poolhouse computer from a phone: talk to Claude sessions, their subagents, local delegates and other agents as
-conversations; see every device of the pool; follow and cancel work; start delegates and serve models. The app speaks only the
-phone API to the computer it is linked to; that API's contract, `docs/phone-api.md`, comes with the computer's side of it (open pull request #111), which is not on this branch, so
-the app has been run only against its own canned stand-in of a computer (`SampleComputer`), never against a Poolhouse daemon.
+The phone runs the same app as the computer: the Tauri app of `app/src-tauri`, built for Android, and it is a node of your pools
+by itself, with no computer. Its own page is the desktop's components, rendered into the app when it is built (`build.py`), with
+`phone-device` adding this phone's node switch, its models and a chat with its model into Pool, Models and Chat; the daemon on the phone
+answers that page's `/ui/` calls. It opens on Chat. It reaches your computers by being in the same pool as they are (Pool, "Join another pool"); nothing else links
+them.
 
-## Without a computer
+## The phone's own node
 
-The app opens on its own screens; nothing asks for a code. **Chats** lists the phone's own conversations (the on-device model,
-when the build has the `llm` module), **Pool** shows this phone (model, Android, chip, memory, storage) and its switch, **Work**
-and **Inbox** say they need a computer, and linking one is offered on those screens and in Settings. A computer that removes the
-phone returns it to this home. Joining a pool as a node on its own is not built yet, and the switch says so.
+The service `NodeService` (foreground, `connectedDevice`, holding the Wi-Fi multicast lock) runs in a process of its own (`:node`),
+apart from the app's screens and its model, and keeps two things running: the node, a thread of that process
+(`app/src-tauri/src/phone_node.rs`), and the daemon, a child process running the CPython the app carries (`python_bundle.py`).
 
-## What is on each screen, linked
+**When it runs.** A phone in a pool runs it from the moment the app is opened, and after a restart of the phone or an update of the
+app with nobody opening it (`NodeStarter`: `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; Android allows a `connectedDevice` service to
+start from both). A phone in no pool starts nothing when the app is opened: **Turn on** under Pool starts the node, to found or join a pool. Swiping the app away from recents
+leaves it running. **Stop** in its notification, or **Turn off** under Pool, ends it, and it stays off across restarts and updates
+until it is turned on there. While it is not running the computer's screens are not drawn, and Pool's switch, models and
+chat still are. No wake lock is held.
 
-- **Chats** (first): every agent the computer sees, subagents under their lead, the ones that need you first; finished agents fold
-  to one line and stay readable. Each row says how a message reaches the agent (at its next step, through its lead, read only).
-  A conversation shows the history, new replies as the computer streams them, the tools run (grouped), the delivery of your
-  messages, and an answer dock when the agent asks a question. A delegate can be stopped there.
-- **Pool**: the one switch for this phone (off by default: the phone only directs), then every device with its state, GPU,
-  memory, load, slots, models served, version, address and when it was last seen, with a detail screen. The linked computer's
-  detail serves and stops models. Pause or resume the pool.
-- **Work**: delegates, jobs and schedules with their state; a detail screen follows the record or log live and cancels.
-- **Inbox**: questions waiting for you and the newest notices.
-- **Direct** (the button above the bar): tell an agent, start a delegate on a project, serve or stop a model, pause the pool.
-- **Settings** (the gear): the linked computer and the key words, unlink, light or dark.
+**What Android does not let it do.** It cannot start before the phone's first unlock after a restart: the app's files and Keystore keys
+are closed until then, and Android sends `BOOT_COMPLETED` only after it. A force-stopped app (Settings, Apps, Force stop) is started
+by nothing until it is opened again. Without the notification permission the service runs, and its Stop button is not shown.
 
-## Linking
+The page's `fetch()` calls go to the app
+(`app/poolhouse-phone/src/shim.js`, then `app/src-tauri/src/phone_page.rs`), which asks the daemon with a session the page never
+sees, and waits while the daemon is starting. Before each request the daemon proves it is the app's own, so a program that took the
+port of one that stopped is given nothing.
 
-On the computer open **Phones** (or run `poolhouse phone link`) and scan the code, open its `poolhouse://link` address on the
-phone, or type the computer's address and the 10 characters. Any app or web page can open such an address, so the app names the
-computer and asks before doing anything with one. The phone's key is made in Android Keystore (StrongBox where there is one) and
-never leaves it; the computer's certificate is pinned. Once the computer has proved it knows the code, the app shows the key's
-words, and it keeps the link only when you say they match the computer's. Android 17 asks once for the local network, which the
-app needs to reach the computer.
+| What listens | Where |
+|---|---|
+| The node: TCP for pool members and joins, UDP 7448 for hearing pools nearby | every interface of the phone, port 7447 |
+| The daemon | `127.0.0.1` only, a port it picks each start, which every app on the phone reaches. Without a session, opened with a launch ticket from a file only the app reads, it answers no `/ui/` data, and `/health` only its name, its job slots, whether it is busy and the proof the app checks |
+| The daemon's decoy (as on a computer) | `127.0.0.1` only, another port; it serves fake data and reports whatever asks for it |
 
-The app keeps the link, what you have seen and the theme. It stores no conversation, is excluded from backups, and talks to
-nothing but the linked computer.
+| Key | Where it is |
+|---|---|
+| The node's key, and the daemon's master key | 32 random bytes each, sealed by an AES key of Android Keystore (StrongBox where there is one) that never leaves it, in the app's files that are excluded from backups |
+
+Not on a phone yet: no graph database (`ladybug` has no Android build), so Studio's datasets and records and the activity graph say
+so; model downloads and producer runtimes that need hard links fail (Android refuses `link()` in an app's files).
+
+The phone's own page may turn its node on, run the model on the phone and ask the phone's daemon; no other page is answered
+(`app/src-tauri/capabilities/phone.json`, `PhonePlugin.allowed`), and the webview stays on that one origin. On Android 17 the app
+asks for the local network permission as soon as the phone's node is on (joining a pool and reaching its members need it). A
+scanned join code is read by the app itself (ZXing, in the plugin): the WebView's own detector is a Google Play services module
+that is often absent, and then reads nothing without saying so.
+
+## Still to build
+
+**Approve or deny.** No request waits on any device yet: `board/autoapprove.py` decides each one in the call that makes it. In order:
+
+1. The person's choices of actions that wait, all off; `autoapprove` leaves those pending.
+2. Members list and decide each other's requests, which now stay on the asking node (`app/poolhouse-node/src/approvals`).
+3. A key on the phone that needs the person's unlock. The device's person key is readable by agents, so it cannot be the one.
+4. The phone's screen.
+
+Then a notification: `NodeService` posts one when a member's request arrives.
+
+**Other devices' work.** The Agent jobs page lists, steers, stops and starts runs on the pool devices that gave the phone a project
+(`poolhouse project share <phone>` there; `poolhouse.agent_devices`). The phone's daemon answers nobody else, so its certificate is
+bound at `service_pool.ASKS_ONLY`, an address no device calls. Still to do: check it on a real phone.
 
 ## Build and install
 
-The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0` and `platform-tools`), a JDK 25
-or newer (the on-device model library's classes are Java 25, and the llm module's unit tests load them on the JVM) and Gradle, and fetches whatever the computer lacks the first time (`android_tools.py`): each a pinned release checked against its SHA-256, kept in the build's own folder,
-never written into an SDK or JDK that is yours. The SDK packages are Google's and are under its terms
-(`https://developer.android.com/studio/terms`); the build says so when it fetches them. The other libraries come from Google's and
-Maven Central's repositories.
+The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0`,
+`platform-tools` and the NDK r29), a JDK 25 or newer (the on-device model library's classes are Java 25, and the llm module's unit
+tests load them on the JVM), Gradle, the Tauri command line and Rust with its Android target. It fetches whatever the computer lacks
+the first time (`android_tools.py`): each a pinned release checked against its SHA-256 (Rust through `rustup`, which checks the
+release's own sums), kept in the build's own folder, never written into an SDK, JDK or Rust that is yours. The SDK packages are
+Google's and are under its terms (`https://developer.android.com/studio/terms`); the build says so when it fetches them.
+
+The APK also carries CPython for Android and the daemon (`python_bundle.py`): python.org's Android package and libffi, each pinned
+by SHA-256, and the versions and digests of `src/poolhouse/requirements.lock`. Python publishes no Android wheel of `psutil`, `cffi`
+or `cryptography`, so the build compiles the three with the NDK and Rust, once for each set of pins.
 
 ```
-python app/android/build.py          # protocol checks and the debug APK
-python app/android/build.py lint     # the same with Android lint (what the `android` workflow runs)
-python app/android/build.py test     # the protocol checks only
+python app/android/build.py          # the checks of :core and :llm, and the debug APK
+python app/android/build.py lint     # the same with Android lint
+python app/android/build.py test     # the checks only
 ```
 
-The build keeps what it fetched (`sdk`, `jdk`, `gradle`), Gradle's cache and the debug key in `~/.cache/poolhouse-android` (on Windows
+The Gradle project is `app/src-tauri/gen/android` (Tauri's Android project, with `:core`, `:llm` and the plugin `phone` from this
+folder); the Tauri command line compiles the Rust half for the phone and runs that project. The build keeps what it fetched (`sdk`,
+`jdk`, `gradle`, `tauri-cli`, `rustup`, `cargo`), Gradle's cache and the debug key in `~/.cache/poolhouse-android` (on Windows
 `%LOCALAPPDATA%\poolhouse-android`), never in Poolhouse's state folder; `--home DIR` moves them. With downloads off
 (`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source) it fetches nothing and names what is missing. The APK is
-`app/android/app/build/outputs/apk/debug/app-debug.apk`, signed with that debug key, so a later build updates the installed app. Install it with a phone that has wireless or USB debugging on:
-`adb install -r <apk>`, or copy it to the phone and open it. A release APK needs `ANDROID_SIGNING_STORE` and
-`ANDROID_SIGNING_PASSWORD` for a keystore whose alias is `poolhouse-preview`.
+`app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`, signed with that debug key, so a later
+build updates the installed app. Install it with a phone that has wireless or USB debugging on: `adb install -r <apk>`, or copy it to
+the phone and open it. A release APK needs `ANDROID_SIGNING_STORE` and `ANDROID_SIGNING_PASSWORD` for a keystore whose alias is
+`poolhouse-preview`.
 
-## Checking it on a phone
+## Checking the app
+
+A change to the phone app is proven on Poolhouse's own emulator first. A person's phone is the last check, for what the emulator
+cannot show (the table below), never the first.
 
 ```
-python app/android/phone_check.py --serial <serial> --apk <apk> --out <folder> [step ...]
+python app/android/phone_check.py --out <folder> [step ...]                                  # the emulator: the standard check
+python app/android/phone_check.py --serial <serial> --out <folder> [--apk <apk>] [step ...]  # a real phone: the last check
+python app/android/emulator.py [--keep-data] [--camera-image <png>]                          # only the emulator, to drive by hand
 ```
 
-`adb` and `aapt2` come from the SDK the build uses (`--sdk DIR` names another); the check fetches `platform-tools` the first time.
+Run them with the project's Python, after `python app/android/build.py` has written the APK (`--apk` names another).
 
-Steps: `install`, `home`, `models`, `download`, `chat`, `reinstall`, `crashes`; with none named, install, home, models and
-crashes. It writes `report.txt`, pictures and the app's own log to the folder. It installs, opens, removes and reads only this
-app; it reads the screen, taps and types only while the app is focused, takes a picture only while nothing of the system is drawn
-over it (status bar cut off), never wakes or unlocks the phone and changes no setting. Where a person has to unlock or allow
-something it says so once and waits. `reinstall` removes the app, which also removes its link and settings, and then needs the
-person to open the models folder to the new install.
+**The emulator.** Without `--serial` the check fetches the Android emulator and an Android 17 system image (pinned in
+`android_tools.py`, checked against SHA-256, about 7 GB once unpacked) into the build's folder, or uses a computer SDK that holds
+them without writing to it. The virtual device, adb's key and the emulator's files stay under the build's folder (`emulator/`),
+never `~/.android`. It starts the emulator headless, on an adb server of its own that takes no USB device and finds no other
+emulator, runs the steps, and stops only what it started, also when a step fails or the run is interrupted (both are guarded, so a
+killed check leaves neither behind). The arm64 image is
+under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
+and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
+
+Steps: `install`, `quiet`, `home`, `models`, `join`, `devices`, `download`, `chat`, `boot`, `swipe`, `off`, `tailscale`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `join`, `devices`, `boot`, `swipe`, `off`, `tailscale`, `crashes`; on a phone `install`, `home`,
+`models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
+(the emulator alone) puts the app in no pool, opens it and holds that nothing of the node runs or
+listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
+then force stops the app and holds that opening it runs the node again; `swipe` swipes
+the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
+runs, and turns it on again. The three never run on a person's phone. `join` is real, a pool: a
+real node in temporary state of its own founds one on this computer (`pool_computer.py`), its join code is shown to the camera, the app scans it and joins, and both sides must list each
+other, the computer reaching the phone. `devices` then has that computer share a project with the phone and run a plumbing-only
+job (no model), which the Jobs page reads, steers and stops; `tailscale` founds a pool on the phone and opens "Reach devices away
+from home", sending nothing. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
+gets `report.txt`, numbered pictures of each place and step, and the app's own log. The emulator's
+pictures are the whole screen; a phone's are cut below the status bar, which also cuts into the app's top row.
+
+**A real phone** is used only when `--serial` names it, and only for what the check may ask of it: it installs, opens and reads only
+this app; reads the screen, taps and types only while the app is focused; takes a picture only while nothing of the system is drawn
+over it (status bar cut off); never wakes or unlocks the phone and changes no setting. Where a person has to unlock or allow
+something it says so once and waits.
+
+### What the emulator cannot show
+
+The check reads this table: a step it names is reported as `NOT CHECKABLE HERE`, never as passed, and the whole table is printed at
+the end of an emulator run. Change it here and the check follows.
+
+<!-- emulator-cannot -->
+| Not shown | Steps | Why | On a real phone |
+|---|---|---|---|
+| Speed, memory and heat of the model on the phone | none | The emulator runs on this computer's processor and memory, so tokens a second, memory use and throttling say nothing about a phone. | `python app/android/llm/measure.py` on the phone. |
+| Real camera optics | none | The emulator's camera is shown a picture file: focus, distance, glare and reading a code off a real screen are not exercised. | Scan the join code on the computer's screen with the phone. |
+| The real network | none | The emulator reaches this computer at 10.0.2.2: no Wi-Fi, discovery, Tailscale, mobile data or the computer's firewall. | Join your computer's pool over the home network and over Tailscale. |
+| Android 17's local network permission | none | The emulator's image grants it unasked and does not enforce it, so a join that nobody asked permission for passes here. | Turn the node on, allow Android's question about nearby devices, and join over Wi-Fi. |
+| Hardware-backed keys | none | The emulator keeps Keystore keys in software; a phone uses its secure hardware (StrongBox where there is one). | Turning the node on uses it; nothing else checks it. |
+| Exact screen drawing | none | The emulator draws the screen in software and can leave parts of the app unpainted in its screenshots (seen over the bottom bar). | Look at the screens on the phone. |
+| A maker's Android | none | The emulator runs Google's own Android 17: a maker changes battery rules, permissions, the WebView and gesture areas. | `phone_check.py --serial` on the phone. |
+| The first unlock after a restart | none | The emulator has no screen lock, so it is unlocked as it starts. | Restart the phone, unlock it, and see the node's notice without opening the app. |
+| Long background running | none | Sleep, battery optimisation and a maker ending background work show only over hours on a phone. | Leave the app with the screen off and see that the computer still reaches the phone. |
+<!-- /emulator-cannot -->
 
 ## Layout
 
-| Module | What |
+| Where | What |
 |---|---|
-| `core` | plain Kotlin, no Android class: the phone API's shapes (`api/`), linking and signing (`link/`), pinned TLS and the stream (`net/`), the app's state (`store/`), the web UI's colours (`theme/`) and the on-device model's interface (`device/`) |
-| `theme` | Poolhouse's look in Compose, shared by every module that draws a screen, and the person's light or dark choice |
-| `app` | the screens (Jetpack Compose), the Keystore key, preferences |
-| `llm` | a model on the phone: its download, chat and pool use. The app finds `app.poolhouse.llm.LlmPlugin` at run time |
+| `app/src-tauri` | the app, the same crate as the computer's (`src/lib.rs` is the phone's entry), and its Android project `gen/android` |
+| `python_bundle.py`, `python_launcher.c`, `wheels` | the CPython and packages the APK carries, and the interpreter's entry |
+| `app/poolhouse-phone` | the Rust half of the phone's plugin: its commands, the fetch shim, which addresses the webview may show |
+| `phone` | the Kotlin half: the node's service and keys, the camera's frames and the model on the phone |
+| `core` | plain Kotlin, no Android class: reading a QR code from a camera frame |
+| `llm` | a model on the phone: its download and chat |
+| `app/phone/dist` | the desktop's shell and components, rendered at build time (`build.py`, with `web/components/phone-device.html` first); not committed |
+| `build.py`, `android_tools.py` | the build and the pinned tools and SDK packages it fetches |
+| `emulator.py`, `phone_check.py` | Poolhouse's own emulator, and the check of the app on it or on a named phone |
 
-## Where a node goes
+## Code from the pool
 
-The phone is to be a pool node inside this one app. The link's key and record stay in `app`'s `platform` package and are used only
-by the app's own process; a module is given only `ComputerLink`, a call of the linked computer, never the key. Whatever runs code
-received from the pool must run in a separate isolated process (`android:isolatedProcess`, which has no permissions, no files of
-the app and no Keystore key) at the app's own target SDK.
+The phone's daemon answers only the phone, so other members send it no jobs. Whatever one day runs code received from it must run in a
+separate isolated process (`android:isolatedProcess`, which has no permissions, no files of the app and no Keystore key) at the
+app's own target SDK.
 
 ## Checks
 
-- `python app/android/build.py test` also runs `app`'s screen tests on a JVM (Robolectric): a fresh install reaches chats and
-  devices with no code (`FreshInstallTest`).
-- `python app/android/build.py test` runs `core`'s tests on a JVM: the bytes of linking and signing against
-  `tests/fixtures/phone-api-vectors.json` (computed by Python, checked by `tests/test_android_phone_api.py`), and the client,
-  the stream and the state against a real TLS 1.3 server that verifies every signature, time and nonce.
-- `tests/test_android_theme.py` holds the app's colours and navigation icons to the web UI's files.
-- `tests/test_android_phone_check.py` holds the phone check to what it may ask of a phone (a canned stand-in for `adb`).
-- **Looking at it without a computer:** `python app/android/build.py sample`, then run
-  `java -cp "$(cat app/android/core/build/sample-classpath.txt)" app.poolhouse.core.SampleDayKt 7450`. It answers canned data on
-  loopback, prints a link for an emulator (`10.0.2.2`) and one for a phone through `adb reverse tcp:7450 tcp:7450`, and the app
-  shows a **CANNED SAMPLE DATA** strip.
-
-## Design
-
-The layout takes its cues from mobile coding-agent apps, OpenCode's among them (its official Android app is public but names no
-licence, so nothing of it is copied): a list of sessions first, a compact transcript with grouped tool steps, a composer with
-delivery state, and a dock for what the agent asks. Colours, the mark and the navigation icons are Poolhouse's own web UI.
+- `python app/android/build.py test` runs `core`'s tests (reading a QR code) and `llm`'s on a JVM.
+- `cargo test -p tauri-plugin-poolhouse-phone` holds the addresses the webview may show.
+- `tests/test_android_theme.py` holds the phone's own page to the web UI's colours; `tests/test_android_page_browser.py` holds where
+  it opens and that a scanned code is read by the plugin (the plugin is canned there).
+- `tests/test_android_phone_check.py` and `tests/test_android_emulator.py` hold the check to what it may ask of a phone and to
+  stopping only its own emulator (canned stand-ins for `adb` and the emulator).

@@ -344,6 +344,8 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         print("quick: the change reaches no test file; running nothing")
         return 0
     print(f"quick: running {len(direct)} test file(s) the change reaches")
+    if failed := build_node(testselectors.native_files([*direct, *rest], ROOT)):
+        return failed
     tier = ["--slow"] if args.slow else FULL
     return clean(run(pytest_command(capped(args.workers, len(direct)), *tier, *direct, *rest), tier="quick"))
 
@@ -374,7 +376,7 @@ STALE_HINTS = {"command reference": "docs/commands.md is stale: run `scripts/ref
 def script_status(name: str, command: list[str]) -> int:
     """Run a check script and show its whole output as one block, so a lane running beside pytest does not interleave."""
     clean_env = {k: v for k, v in os.environ.items() if k not in ("DEV_TEST_REUSE_RECORD", "DEV_TEST_REUSE_ROOT")}
-    done = testprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, env=clean_env)
+    done = testprocess.run(command, cwd=ROOT, env=clean_env)
     text = (done.stdout + done.stderr).rstrip()
     if text:
         print(f"gate: {name} output\n{text}", flush=True)
@@ -625,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_reuse and not os.environ.get("DEV_TEST_ID"):
         print(NO_REUSE_COST, file=sys.stderr, flush=True)
     set_session(testboard.acting(), args.task)
+    testslots_policy.lower_priority()     # after the board connection: a node it had to start keeps the normal priority
     if not os.environ.get("DEV_TEST_ID"):
         queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
     if args.on:
@@ -653,10 +656,10 @@ def main(argv: list[str] | None = None) -> int:
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))
-    if args.tier != "gate" and (failed := build_node(testselectors.native_files(rest, ROOT))):
-        return failed
     if args.tier == "quick":
         return quick(args, rest)
     if args.tier == "gate":
         return gate(args, rest)
+    if failed := build_node(testselectors.native_files(rest, ROOT)):
+        return failed
     return run(pytest_command(args.workers, *TIER_FLAGS[args.tier], *rest), tier=args.tier, artifact_output=args.artifact_output)

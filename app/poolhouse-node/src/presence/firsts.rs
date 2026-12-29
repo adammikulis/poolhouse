@@ -85,7 +85,7 @@ struct Asker {
     founded: Option<Founded>,
 }
 
-/// The prompts, what became of them, and the one secret the first key or phone needs.
+/// The prompts, what became of them, and the one secret the first key needs.
 pub struct Firsts {
     presence: Box<dyn Presence>,
     askers: BTreeMap<String, Asker>,
@@ -144,8 +144,7 @@ impl Firsts {
     }
 
     /// Open a prompt for ``by`` (`board/name`): nothing is made until the person says yes.
-    /// ``bound`` is the public key (hex) the first key will be: the yes is for that key only, and the dialog shows its words (empty for a phone,
-    /// whose key is made by the phone after the scan and shown on both screens then).
+    /// ``bound`` is the public key (hex) the first key will be: the yes is for that key only, and the dialog shows its words (empty for a change).
     pub fn ask(&mut self, purpose: Purpose, by: &str, bound: &str, terminal: &str, now: u64) -> Result<()> {
         if self.askers.get(by).and_then(|a| a.asking.as_ref()).is_some_and(|p| p.purpose == purpose) {
             return Ok(());
@@ -153,8 +152,7 @@ impl Firsts {
         self.admit(by, now)?;
         let key = match (purpose, bound) {
             (Purpose::Key, "") => return Err(Error::Invalid("The first key is asked for with its public key, so the yes is for that key.".into())),
-            (Purpose::Key, public) => format!(" with the key {}", crate::phone::words(&crate::grants::person::fingerprint_of("ed25519", public)?)),
-            (Purpose::Phone, _) => String::new(),
+            (Purpose::Key, public) => format!(" with the key {}", crate::cert::words(&crate::grants::person::fingerprint_of("ed25519", public)?)),
             (Purpose::PoolKey | Purpose::Card, _) => return Err(Error::Invalid("A change is asked for by its card.".into())),
         };
         let what = format!("poolhouse: allow the session {by} to add {}{key} to this computer?", purpose.words());
@@ -258,13 +256,6 @@ impl Firsts {
         }
     }
 
-    /// A live phone yes belonging to this requester, before its one-time secret is read.
-    pub(crate) fn phone_ready(&mut self, by: &str, now: u64) -> bool {
-        self.poll(now);
-        self.offered(Purpose::Phone, now)
-            && matches!(self.askers.get(by).and_then(|a| a.outcome.as_ref()), Some(Outcome::Yes(Some(_), expires, Purpose::Phone)) if now <= *expires)
-    }
-
     /// What became of the prompt ``by`` opened, as a reply: the secret comes once, in the reply that first says yes.
     pub fn status(&mut self, by: &str, now: u64) -> Value {
         self.poll(now);
@@ -289,7 +280,7 @@ impl Firsts {
         if getrandom::fill(&mut raw).is_err() {
             return Outcome::Failed(NO_RANDOM.into());
         }
-        let secret = crate::phone::enrol::b64url(&raw);
+        let secret = b64url(&raw);
         let seed = if done.purpose == Purpose::PoolKey { self.cards.take_generated(by, &done.bound) } else { None };
         let enrol = seed.as_ref().map(|made| (made.public.clone(), made.claim));
         let asker = self.askers.entry(by.into()).or_default();
@@ -305,7 +296,7 @@ impl Firsts {
         if getrandom::fill(&mut raw).is_err() {
             return Outcome::Failed(NO_RANDOM.into());
         }
-        let secret = crate::phone::enrol::b64url(&raw);
+        let secret = b64url(&raw);
         self.secret = Some(Secret { purpose, bound: bound.into(), sha256: sha256_hex(secret.as_bytes()), at_ms: yes_at });
         Outcome::Yes(Some(secret), yes_at + SECRET_FOR_MS, purpose)
     }
@@ -325,9 +316,22 @@ impl Firsts {
         self.secret = None;
     }
 
-    /// Spend the secret of ``purpose`` for the key ``bound`` (the one the yes was for; empty for a phone): it is good once, for ten minutes, and one wrong guess spends it too.
+    /// Spend the secret of ``purpose`` for the key ``bound`` (the one the yes was for): it is good once, for ten minutes, and one wrong guess spends it too.
     pub fn take(&mut self, purpose: Purpose, secret: &str, bound: &str, now: u64) -> bool {
         let found = self.secret.take();
         found.is_some_and(|s| s.purpose == purpose && same(&s.bound, bound) && now >= s.at_ms && now - s.at_ms <= SECRET_FOR_MS && !secret.is_empty() && same(&s.sha256, &sha256_hex(secret.as_bytes())))
     }
+}
+
+/// Standard base64 with the URL alphabet and no padding.
+fn b64url(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..=chunk.len() {
+            out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+        }
+    }
+    out
 }

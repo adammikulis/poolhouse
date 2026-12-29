@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 from pathlib import Path
 
-from poolhouse import home, secretpaths
+from poolhouse import accountroots, home, secretpaths
+from poolhouse.activity import source_snapshot
 
 __all__ = ["STAGE_PREFIX", "SYSTEM", "never", "project_refusal"]
 
@@ -34,7 +36,7 @@ def never(real: str) -> str:
         return "home folder"
     if secretpaths.holds_home_dir(path):
         return "credential location"
-    if _around(path, {home.home().resolve(), home.account_roots()[0].resolve()}):
+    if _around(path, {home.home().resolve(), accountroots.account_roots()[0].resolve()}):
         return "state root"
     return ""
 
@@ -48,7 +50,11 @@ def project_refusal(real: str) -> str:
     path = Path(real)
     if any(path == Path(each) or Path(each) in path.parents for each in SYSTEM):
         return "project_system"
-    stages = Path(os.path.realpath(tempfile.gettempdir()))
-    if stages in path.parents and path.relative_to(stages).parts[0].startswith(STAGE_PREFIX):
-        return "project_stage"
+    folders = [tempfile.gettempdir()]
+    with contextlib.suppress(OSError):   # Windows: where the account has no LocalAppData, no working copy is made there either
+        folders.append(str(source_snapshot.workspaces()))
+    for stages in folders:
+        held = Path(os.path.realpath(stages))
+        if held in path.parents and path.relative_to(held).parts[0].startswith(STAGE_PREFIX):
+            return "project_stage"
     return ""

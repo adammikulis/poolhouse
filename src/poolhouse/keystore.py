@@ -46,7 +46,7 @@ from poolhouse.sentinel.events import Event, Severity
 __all__ = ["ENV_NONINTERACTIVE", "NOTICE", "RATE_WINDOW_S", "READ_CEILING",
            "UNLOCK_COMMAND", "WRITE_CEILING", "Keystore", "KeystoreBusy", "KeystoreDenied", "KeystoreError",
            "KeystoreMissing", "KeystoreUnavailable", "Wires", "aead", "default", "hkdf",
-           "interactive", "is_real", "os_user", "scrypt_key"]
+           "hold_app_master", "interactive", "is_real", "os_user", "scrypt_key"]
 
 SERVICE = "poolhouse"
 ENV_NONINTERACTIVE = "POOLHOUSE_NONINTERACTIVE"
@@ -504,6 +504,35 @@ def aead(key: bytes) -> Any:
     except ImportError as exc:
         raise KeystoreUnavailable(f"the keystore needs cryptography: {exc}") from exc
     return module.AESGCM(key)
+
+
+def hold_app_master(master: bytes) -> None:
+    """On a phone, make ``master`` this process's master key: the app unwrapped it with Android Keystore (`app/android/phone`, `NodeKeys`),
+    to which Python has no road. It is held in memory and answered for the master item alone; a change or a removal is refused, since only
+    the app makes it. Nowhere but on Android: a computer's key is its own keystore's, and nobody hands a process another."""
+    if sys.platform != "android":
+        raise KeystoreUnavailable("only the Android app hands Poolhouse its key; this computer uses its own keystore")
+    if len(master) != 32:
+        raise ValueError("the phone's master key is 32 bytes")
+    from keyring import set_keyring
+    from keyring.backend import KeyringBackend
+    from keyring.errors import PasswordDeleteError, PasswordSetError
+
+    item = "v1:" + base64.b64encode(master).decode()
+
+    class AppMaster(KeyringBackend):
+        priority = 10  # type: ignore[assignment]  # keyring reads a number
+
+        def get_password(self, service: str, username: str) -> str | None:
+            return item if service == SERVICE and username.startswith("master/") else None
+
+        def set_password(self, service: str, username: str, password: str) -> None:
+            raise PasswordSetError("Android Keystore holds the phone's key, and the app alone makes it.")
+
+        def delete_password(self, service: str, username: str) -> None:
+            raise PasswordDeleteError("Android Keystore holds the phone's key; clearing the app's storage removes it.")
+
+    set_keyring(AppMaster())
 
 
 _DEFAULTS: dict[tuple[str, int], Keystore] = {}

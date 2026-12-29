@@ -1,7 +1,9 @@
 """Native bundles require artifacts, verified signing and a runnable installer."""
 
 import importlib.util
+import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -20,7 +22,7 @@ def builder(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "APP", tmp_path / "app")
     monkeypatch.setattr(module, "DIST", tmp_path / "dist")
     monkeypatch.setattr(module, "target_triple", lambda: "test-host")
-    monkeypatch.setattr(module.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(module, "tauri_cli", lambda: Path("cargo-tauri"))
     return module
 
 
@@ -30,6 +32,108 @@ def test_window_refuses_empty_native_build(builder, tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "run", lambda *args, **kwargs: None)
     with pytest.raises(SystemExit, match="no application bundle"):
         builder.window(sidecar)
+
+
+def test_the_window_is_bundled_with_the_pinned_tauri_command_line_and_no_node(builder, tmp_path, monkeypatch):
+    sidecar = tmp_path / "daemon"
+    sidecar.write_bytes(b"daemon")
+    calls = []
+    monkeypatch.setattr(builder, "run", lambda argv, **kwargs: calls.append((argv, kwargs.get("cwd"))))
+    monkeypatch.setattr(builder.shutil, "which", lambda _: pytest.fail("looked for a program on PATH"))
+    with pytest.raises(SystemExit, match="no application bundle"):
+        builder.window(sidecar)
+    (argv, cwd), = calls
+    assert argv[:3] == ["cargo-tauri", "build", "--config"] and len(argv) == 4 and cwd == builder.APP
+    resources = json.loads(argv[3])["bundle"]["resources"]
+    (source, installed), = resources.items()
+    assert installed == "tailscale-notices.txt"
+    assert (builder.APP / "src-tauri" / source).resolve() == (builder.DIST / "carried" / "tailnet" / "NOTICES.txt").resolve()
+
+
+def test_the_frozen_daemon_is_built_after_the_tailscale_library_it_carries(builder, tmp_path, monkeypatch):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append([Path(argv[0]).stem, *argv[1:]])
+        if "host" in argv:
+            out = Path(argv[argv.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            for name in ("poolhousetail.dll", "poolhousetail.h", "NOTICES.txt"):
+                (out / name).write_text(name, encoding="utf-8")
+        if Path(argv[0]).stem == "pyinstaller":
+            made = builder.DIST / "bundle" / ("poolhouse-headless.exe" if sys.platform == "win32" else "poolhouse-headless")
+            made.write_bytes(b"frozen")
+
+    monkeypatch.setattr(builder, "ROOT", tmp_path)
+    monkeypatch.setattr(builder, "run", run)
+    monkeypatch.setattr(builder, "built_from", lambda python: None)
+    node = tmp_path / "node"
+    node.write_bytes(b"node")
+    monkeypatch.setattr(builder, "node", lambda: node)
+    builder.daemon()
+    order = [argv[0] if argv[0] == "pyinstaller" else "tail" for argv in calls if argv[0] == "pyinstaller" or "host" in argv]
+    assert order == ["tail", "pyinstaller"]
+    carried = builder.DIST / "carried" / "tailnet"
+    assert sorted(p.name for p in carried.iterdir()) == ["NOTICES.txt", "poolhousetail.dll"]
+    assert (builder.DIST / "bundle" / "tailscale-notices.txt").read_text(encoding="utf-8") == "NOTICES.txt"
+
+
+@pytest.mark.parametrize("library", ["poolhousetail.dll", "libpoolhousetail.dylib", "libpoolhousetail.so"])
+def test_the_frozen_bundle_carries_the_tailscale_library_and_its_notices(library, tmp_path, monkeypatch):
+    import runpy
+    from types import SimpleNamespace
+
+    hooks = type(sys)("PyInstaller.utils.hooks")
+    hooks.collect_dynamic_libs = hooks.collect_submodules = hooks.collect_data_files = lambda name: []
+    hooks.copy_metadata = lambda name, **kwargs: []
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+    carried = tmp_path / "dist" / "carried" / "tailnet"
+    carried.mkdir(parents=True)
+    (carried / library).write_bytes(b"library")
+    (carried / "NOTICES.txt").write_text("notices", encoding="utf-8")
+    (tmp_path / "packaging").mkdir()
+    monkeypatch.chdir(tmp_path / "packaging")
+    execute = runpy.run_path
+    monkeypatch.setattr(runpy, "run_path", lambda path: {"collect_project": lambda: ([], [])})
+    captured = {}
+
+    def analysis(scripts, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(pure=[], scripts=[], binaries=[], datas=[])
+
+    execute(str(ROOT / "packaging/poolhouse.spec"), init_globals={
+        "SPECPATH": str(ROOT / "packaging"), "Analysis": analysis, "PYZ": lambda pure: None, "EXE": lambda *a, **k: None})
+    taken = {(Path(source).name, into) for source, into in [*captured["binaries"], *captured["datas"]]}
+    assert {(library, "tailnet"), ("NOTICES.txt", "tailnet")} <= taken
+
+
+def test_the_tauri_command_line_is_the_pinned_one_kept_in_the_builds_own_folder(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("desktop_builder_cli", ROOT / "packaging/build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.syspath_prepend(str(ROOT / "app" / "android"))
+    import android_tools
+
+    asked = []
+    monkeypatch.setattr(android_tools, "provide_tauri_cli", lambda root, refused: asked.append(root) or root / "cargo-tauri")
+    assert module.tauri_cli() == ROOT / ".build-work" / "tauri-cli" / "cargo-tauri"
+    assert asked == [ROOT / ".build-work" / "tauri-cli"]
+
+
+def test_the_windows_installer_stops_the_daemon_and_installs_the_poolhouse_command():
+    config = json.loads((ROOT / "app/src-tauri/tauri.windows.conf.json").read_text(encoding="utf-8"))["bundle"]
+    (source, installed), = config["resources"].items()
+    assert installed == "poolhouse.cmd"
+    command = (ROOT / "app/src-tauri" / source).read_bytes()
+    assert command == b'@"%~dp0poolhouse-headless.exe" --cli %*\r\n'
+    hooks = (ROOT / "app/src-tauri" / config["windows"]["nsis"]["installerHooks"]).read_text(encoding="utf-8")
+    for hook in ("NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"):
+        assert f"!macro {hook}\n  !insertmacro PoolhouseStop\n!macroend" in hooks
+    stop = hooks.split("!macro PoolhouseStop")[1]
+    # the setup is a 32-bit program, so its PowerShell is too and Get-Process shows it no path of a 64-bit program; Windows' own process table does
+    assert "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $$env:POOLHOUSE_SETUP_STOPS |" in stop
+    assert "Stop-Process -Id $$_.ProcessId" in stop and "Get-Process" not in stop and "taskkill" not in stop
 
 
 def test_built_desktop_wheel_carries_full_commit_and_distribution_metadata(builder, monkeypatch):
@@ -162,6 +266,7 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
     ]], entry_points=entries, locate_file=lambda file: ROOT / "src" / str(file))
     monkeypatch.setattr(frozen_collector, "distribution", lambda name: installed)
     datas, modules = frozen_collector.collect_project()
+    datas = [(source, Path(into).as_posix()) for source, into in datas]
     assert calls == ["poolhouse.device_report", "poolhouse.ui_routes"]
     assert (str(ROOT / "src/poolhouse/fleet/accelerator.py"), "poolhouse/fleet") in datas
     # a data file a module reads at import (the frozen daemon died without this one) is carried, and compiled files are not
@@ -188,8 +293,23 @@ def test_frozen_leaves_the_build_machines_markers_out(frozen_collector, monkeypa
     monkeypatch.setattr(frozen_collector, "distribution",
                         lambda name: SimpleNamespace(files=files, entry_points=[], locate_file=lambda path: ROOT / "src" / str(path)))
     datas, _ = frozen_collector.collect_project()
+    datas = [(source, Path(into).as_posix()) for source, into in datas]
     assert datas == [(str(ROOT / "src/poolhouse/data/credential-home-dirs.json"), "poolhouse/data"),
                      (str(ROOT / "src/poolhouse/secretpaths.py"), "poolhouse")]
+
+
+def test_frozen_leaves_out_the_source_a_wheel_builds_the_tailscale_library_from(frozen_collector, monkeypatch):
+    from pathlib import PurePosixPath
+    from types import SimpleNamespace
+
+    hooks = type(sys)("PyInstaller.utils.hooks")
+    hooks.collect_entry_point = lambda group: ([], [])
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+    files = [PurePosixPath(path) for path in ("poolhouse/secretpaths.py", "poolhouse/_tail/tail_build.py", "poolhouse/_tail/go.mod")]
+    monkeypatch.setattr(frozen_collector, "distribution",
+                        lambda name: SimpleNamespace(files=files, entry_points=[], locate_file=lambda path: ROOT / "src" / str(path)))
+    datas, modules = frozen_collector.collect_project()
+    assert modules == ["poolhouse.secretpaths"] and [Path(source).name for source, _ in datas] == ["secretpaths.py"]
 
 
 def test_frozen_source_claim_git_module_is_available_for_parsing(frozen_collector, monkeypatch, tmp_path):
@@ -263,3 +383,6 @@ def test_frozen_spec_includes_project_modules_without_project_exclusions(monkeyp
     assert ("openai-agents", True) in metadata_calls
     assert data_calls == ["agents"]
     assert prompt in captured["datas"]
+    by_name = {name for source in (ROOT / "src/poolhouse").rglob("*.py")   # no static import shows the bundler these
+               for name in re.findall(r"""provision\.module\(["'](cryptography[\w.]*)["']""", source.read_text(encoding="utf-8"))}
+    assert by_name and by_name <= set(captured["hiddenimports"])

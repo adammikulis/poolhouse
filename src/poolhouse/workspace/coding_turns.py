@@ -248,7 +248,8 @@ class Manager:
                     args += ["--resume", turn.session]
             args = self._arguments(harness, args)
             # The signed-in owner's coding session uses the selected folder directly.
-            launch_options = {"protected_paths": self._protected_paths(home), "sandbox": True} if self._sandboxed() else {}
+            # only a job worker is sandboxed, and nobody watches it
+            launch_options = {"protected_paths": self._protected_paths(home), "sandbox": True, "unattended": True} if self._sandboxed() else {}
             if harness != "pi" and (extras := self._extras(harness)):
                 launch_options["extras"] = extras
             if harness == "pi":

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import home
+from poolhouse import accountroots
 
 SERVICES = (".config/systemd/user", "Library/LaunchAgents", "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup")
 """The folders of an account's home that start programs: systemd user units, launch agents and the Windows Startup folder."""
@@ -21,7 +21,7 @@ TOOL_HOMES = (("RUSTUP_HOME", "USERPROFILE", (".rustup",)), ("CARGO_HOME", "USER
               ("UV_CACHE_DIR", "LOCALAPPDATA", ("uv", "cache")), ("UV_PYTHON_INSTALL_DIR", "APPDATA", ("uv", "python")),
               ("PIP_CACHE_DIR", "LOCALAPPDATA", ("pip", "Cache")), ("npm_config_cache", "LOCALAPPDATA", ("npm-cache",)))
 """What installed tools find below a variable of `FOLLOW_HOME` on Windows: the tool's variable, what it defaults below, and where."""
-ACCOUNT = home.account_home()
+ACCOUNT = accountroots.account_home()
 """The account's own home, whatever the environment says; read before anything moves it."""
 
 

@@ -268,6 +268,36 @@ def test_what_this_process_makes_is_its_own_and_what_another_owns_is_not(tmp_pat
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+def test_a_folder_not_made_yet_may_be_made_in_a_profile_the_system_owns(tmp_path, monkeypatch):
+    # Windows gives a user's profile folder to SYSTEM, so a first start, with nothing under it yet, was refused as another account's
+    import ntsecuritycon
+
+    from poolhouse import windows_private
+
+    every = ntsecuritycon.FILE_ALL_ACCESS
+    user = _user()
+    profile = _acl((SYSTEM, every, 0), (ADMINISTRATORS, every, 0))
+    profile.AddAccessAllowedAce(2, every, user)
+    _described(monkeypatch, SYSTEM, profile)
+    windows_private.validate(tmp_path / ".poolhouse" / "traind" / "launcher-control")
+    with pytest.raises(ValueError, match="belongs to another user"):
+        windows_private.validate(tmp_path)   # a storage folder itself is still this account's alone
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+@pytest.mark.parametrize("owner, rights", [(SYSTEM, "FILE_ADD_SUBDIRECTORY"), (SYSTEM, "FILE_DELETE_CHILD"),
+                                           ("S-1-5-21-1-2-3-1001", "FILE_READ_DATA")], ids=["others create", "others remove", "another user"])
+def test_a_folder_not_made_yet_is_refused_where_another_account_has_a_hand(tmp_path, monkeypatch, owner, rights):
+    import ntsecuritycon
+
+    from poolhouse import windows_private
+
+    _described(monkeypatch, owner, _acl((EVERYONE, getattr(ntsecuritycon, rights), 0)))
+    with pytest.raises(ValueError, match="belongs to another user"):
+        windows_private.validate(tmp_path / "not-made")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
 def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypatch):
     from poolhouse import windows_private
     from poolhouse.activity import source_snapshot

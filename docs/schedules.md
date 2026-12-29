@@ -261,3 +261,9 @@ read, not an archive unpacked over the folder, inline code that builds the path,
 
 Nothing deletes an ended job: its record, log and copies stay (the code copy of a bench job is some tens of MB), and
 `runner.log` and the log of a run in progress have no cap.
+
+## Open work
+
+The detail of the backlog row of HANDOFF.md that points here.
+
+- Each core flow has a daily automatic check: The device schedules `daily-core-checks` and `daily-card-checks` itself, on until `poolhouse features disable daily-checks`. Live proof on installed Mac and Windows: each answer on the Scheduled page, one made to fail, a Cancel that stays cancelled.

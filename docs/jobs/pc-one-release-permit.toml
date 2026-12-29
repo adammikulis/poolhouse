@@ -1,0 +1,21 @@
+title = "One `release_permit` test helper instead of copies"
+kind = "agent"
+row = "The local model's jobs never run dry"
+prompt = """
+Problem. These test files each define their own `release_permit` at top level: tests/test_sentinel_decoy_endpoint.py, tests/test_sentinel_canaries_scheduled.py, tests/test_sentinel_screens_wired.py, tests/test_sentinel_wiring_serve.py, tests/test_sentinel_score_wiring.py.
+
+Do. Read every definition. Move the ones that do the same job into one new module, tests/kit/release_permit_helpers.py (one definition, taking an argument where copies differ
+only by a value), import it in those files and delete the copies, with any import that is then unused. Move only plain functions and constants: leave every pytest fixture where it is, since your lead registers shared ones. Leave a
+definition that does something different where it is and say which in your report. If no two do the same job, ask your lead.
+
+Rules. The file count of lines must go down. Change no assertion, delete no test, skip nothing, and change no file outside tests/. No re-export, alias or wrapper left behind.
+Every test that passed before passes after. Before you commit, run `python -m ruff check --fix --select F401,I001` on the files you changed.
+
+After you. Your lead reads your branch and lands it; you push nothing. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["tests/test_sentinel_decoy_endpoint.py", "tests/test_sentinel_canaries_scheduled.py", "tests/test_sentinel_screens_wired.py", "tests/test_sentinel_wiring_serve.py", "tests/test_sentinel_score_wiring.py"]
+write = ["tests/kit/release_permit_helpers.py", "tests/test_sentinel_decoy_endpoint.py", "tests/test_sentinel_canaries_scheduled.py", "tests/test_sentinel_screens_wired.py", "tests/test_sentinel_wiring_serve.py", "tests/test_sentinel_score_wiring.py"]
+creates = ["tests/kit/release_permit_helpers.py"]
+check = "test -e tests/kit/release_permit_helpers.py && poolhouse test all tests/test_sentinel_decoy_endpoint.py tests/test_sentinel_canaries_scheduled.py tests/test_sentinel_screens_wired.py tests/test_sentinel_wiring_serve.py tests/test_sentinel_score_wiring.py"
+step = 21
+memory = false

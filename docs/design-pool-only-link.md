@@ -171,7 +171,7 @@ Membership links devices; it does not open projects. A member sees project or jo
 
 Scoping exists in one place and is the wrong shape.
 
-- `sharing.rs:81`: `Node::shares(board, member)` answers every `boards`, `vector`, `pull`, `push` (`peer.rs:227-229`, `hosted` at `peer.rs:148`) and `netsync.rs:45`. A member that joined by a join code is shared **every** board unless this device says otherwise; only a member that joined `open` is shared none (`sharing.rs:5-7,82-85`). The choices are per serving device, in `sharing.json`, never replicated.
+- `sharing.rs:81`: `Node::shares(board, member)` answers every `boards`, `vector`, `pull`, `push` (`peer.rs:227-229`, `hosted` at `peer.rs:148`) and `netsync.rs:45`. A member that joined by a join code is shared the board `pool` and a project's board only once that board is shared (#593); a member that joined `open` is shared none until then. The choices are per serving device, in `sharing.json`, never replicated.
 - `board_share` (`grants/spec.rs:12`, `sharing.rs:105-123`) changes one choice on one device, needs the person's own session (`person_only`) and is a sensitive approval class (`approvals/content.rs:25`). A project held on three devices needs three edits.
 - Test shards: `shard::consent` is `on` by default and is vouched both ways (`shard/consent.rs:95`, `membership.rs:260`); `shard_start` runs `tests/NAME.py` of the sender's tree (`shard/host.rs:300,535`). The fence is macOS-only: elsewhere the test runs as the device user with a cleaned environment (`fleet/shard_box.py:1-3,66-68`; `shard/runtime.rs:93` returns Ok off macOS). A friend who joined by code could run Python on the owner's Windows PC. The shard request has a closed field list with no project (`shard/spec.rs` `FIELDS`), so a receiver has nothing to check.
 - The Python daemon scopes a member's own submissions by submitter: its jobs, files and fetches are visible to it alone (`fleet/api.py:251-258,360,434,448,778`, `member_view.py`). It is scoped to the member, not to a project; a member's job runs in a box and reads no project data. `member_view.SHARED` is readable by every member.
@@ -250,7 +250,7 @@ Test ids are the new or changed test; each fails on the base before the change.
 
 Order and why:
 
-- Slice 2 landed before 1, on the owner's order. Until slice 1 lands, a friend who joins by code is a member like any other: shared every board a device holds unless that device says otherwise, and taking and sending test shards (5.1).
+- Slice 2 landed before 1, on the owner's order. Until slice 1 lands, a friend who joins by code is a member like any other: shared the board `pool`, a project's board once a device shares it, and taking and sending test shards (5.1).
 - Slice 1 changes the admit, charter and fold formats, so the owner's pool is founded again with persons, the PC joins `for=me`, and slice 1 is not merged before that is done; there is no conversion of an existing pool.
 - Slice 3 lands before 4. The app has no approval screens today and the node's phone endpoint has no caller, so nothing that approves is lost between them; before slice 3 merges, a check of the live charters confirms that no pool's only counting admin key is a `phone-keystore` key.
 - Slices 5 and 3 touch none of the same files and run in parallel with each other once 1 is merged.
@@ -269,7 +269,7 @@ Total about 9,970 lines out, 3,560 in.
 | Phone approval of a further phone (`PHONE_ADD`) | a key already held approved each new key | `add_device` needs an admin key, a live admission signer or the person's yes window on the issuing computer (`can_admit`); a key becomes an admin key only by `admin_add` signed by the existing admins and the new key's acceptance |
 | `gov/phone_verify` checkpoint, binding, clock | a phone refused a chain that rolled back or a clock set back | the member's own pool fold; the request check and renderer are kept, so a key signs only an act its holder's copy of the chain shows |
 | Guest list and pinned guest certificate | a stranger got model calls only, and nothing on disk | the friend is a member: no admin key, one-action removal, and from slice 1 no project without access and no shard without `run`. Not covered: until slice 1, what 5.1 gives any member; a friend's model call is served like any member's, with no private server |
-| `device_trust.json` | a member's entries counted only if this device said so | a `job` entry counts when its writer's person holds `run`; the default is no board, stricter than the default of "every board" for a code member today |
+| `device_trust.json` | a member's entries counted only if this device said so | a `job` entry counts when its writer's person holds `run`; the default is no board |
 | Local fence for shards on macOS only, receive on by default | a shard ran in a fence on the one platform that had one | the receiver checks `run` of the sender's person on the project, and refuses where no fence exists |
 | `devices.json` HMAC secrets | per-device secret for file requests | the member certificate, already checked by `identify`; the file holds no row in any install |
 | `sharing.json` | per device, per board choice | the access list; it ends a gap (a code member got every board) |

@@ -6,10 +6,12 @@ administrator prompt is ever raised. The rule is TCP for the daemon's port, on p
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable
 
 from poolhouse.log import warn
+from poolhouse.platform import CREATE_NO_WINDOW
 
 from .onboard.lan import DEFAULT_HTTP_PORT
 
@@ -29,7 +31,7 @@ def powershell(script: str) -> str:
     """What PowerShell prints for ``script``; nothing when it cannot run."""
     try:
         done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
-                              timeout=TIMEOUT_S, check=False)
+                              timeout=TIMEOUT_S, check=False, creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip()
