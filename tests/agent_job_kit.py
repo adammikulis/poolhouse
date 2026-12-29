@@ -33,11 +33,12 @@ STOP_RUN = jobs.stop_run
 
 @pytest.fixture
 def lead_node(workspace_node, tmp_path, monkeypatch):
-    """A node, a project checkout it knows, and a lead session whose native id the command's environment names."""
+    """A node, a linked worktree of a project it knows (where a lead works, and the one kind of checkout `--in-place` may edit), and a lead
+    session whose native id the command's environment names."""
     for key in (*caller.AGENT_MARKERS, session.AGENT_ENV, session.TOKEN_ENV, session.SUBAGENT_ENV, "POOLHOUSE_SESSION_ID",
                 "POOLHOUSE_SESSION_HARNESS", "CODEX_THREAD_ID", place.BOARD_ENV):
         monkeypatch.delenv(key, raising=False)
-    project = checkouts(tmp_path / "work").primary
+    project = checkouts(tmp_path / "work").checkout
     workspace_node.board = place.resolve(workspace_node.client, project)
     lead = workspace_node.member("lead-main")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", lead.session)

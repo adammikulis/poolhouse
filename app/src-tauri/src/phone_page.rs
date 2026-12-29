@@ -30,8 +30,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HEAD_TIMEOUT: Duration = Duration::from_secs(180);
 const HEAD_BYTES: u64 = 64 * 1024;
 
-/// Whether `url` is the app's own page: the only one that may ask this phone's daemon anything. A linked computer's pages
-/// (`computer.localhost`) show what that computer and its models write.
+/// Whether `url` is the app's own page: the only one that may ask this phone's daemon anything.
 pub fn own_page(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") && url.port().is_none()
 }

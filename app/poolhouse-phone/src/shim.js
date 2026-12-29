@@ -1,15 +1,10 @@
-// A page's fetch() that the webview cannot make itself, sent through the app and streamed back as it arrives. On the linked
-// computer's pages: everything to their own origin, over the phone's pinned, signed connection (the plugin's `request`). On the
-// phone's own page: what it asks under /ui/, answered by the daemon on this phone (the app's `node_fetch`). Any other address is
-// fetched as the webview would.
+// A page's fetch() that the webview cannot make itself, sent through the app and streamed back as it arrives: what the phone's own
+// page asks under /ui/, answered by the daemon on this phone (the app's `node_fetch`). Any other address is fetched as the webview
+// would.
 (function () {
-  const own_page = location.hostname === "tauri.localhost";
-  if (!(own_page || location.hostname === "computer.localhost") || window.__poolhousePhoneFetch) return;
+  if (location.hostname !== "tauri.localhost" || window.__poolhousePhoneFetch) return;
   window.__poolhousePhoneFetch = true;
-  if (!own_page) window.poolhousePhone = { home: () => location.assign("http://tauri.localhost/") };
-  const [ASK, CANCEL, LOST] = own_page
-    ? ["node_fetch", "node_cancel", "Poolhouse on this phone did not answer."]
-    : ["plugin:poolhouse-phone|request", "plugin:poolhouse-phone|cancel", "The computer could not be reached."];
+  const [ASK, CANCEL, LOST] = ["node_fetch", "node_cancel", "Poolhouse on this phone did not answer."];
   const own = window.fetch.bind(window);
   const encode = (bytes) => {
     let text = "";
@@ -21,7 +16,7 @@
   window.fetch = async function (input, init) {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    if (url.origin !== location.origin || (own_page && !url.pathname.startsWith("/ui/"))) return own(input, init);
+    if (url.origin !== location.origin || !url.pathname.startsWith("/ui/")) return own(input, init);
     const tauri = window.__TAURI__.core, id = `f${++next}`;
     const cancel = () => tauri.invoke(CANCEL, { id }).catch(() => {});
     const body = request.method === "GET" || request.method === "HEAD" ? "" : encode(new Uint8Array(await request.arrayBuffer()));

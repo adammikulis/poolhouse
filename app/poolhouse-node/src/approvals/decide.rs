@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::approvals::{challenge, Approval, APPROVED, CANCELLED, DENIED, EXPIRED, FAILED, GRANTS, PENDING, PHONE_ADD, PHONE_REMOVE};
+use crate::approvals::{challenge, Approval, APPROVED, CANCELLED, DENIED, EXPIRED, FAILED, GRANTS, PENDING};
 use crate::error::{Error, Result};
 use crate::fsutil::sha256_hex;
 use crate::grants::authority::Authority;
@@ -19,8 +19,6 @@ pub struct Decision<'a> {
     pub sig: &'a str,
     pub text_sha256: &'a str,
     pub pick: &'a str,
-    /// The approving key's signature over the act the request lists a phone with, in hex; empty for a request that lists nothing.
-    pub act_sig: &'a str,
 }
 
 fn denied<T>(why: &str) -> Result<T> {
@@ -45,7 +43,7 @@ pub fn agent_view(node: &Node, a: &Approval) -> Value {
 
 /// Write an audit entry about the request ``a`` to the pool board: its id, the session and what happened, never its text.
 pub fn audit(node: &mut Node, event: &str, a: &Approval, detail: &str) {
-    let who = if a.session.is_empty() { "a phone".to_string() } else { format!("{}/{}", a.board, a.session) };
+    let who = if a.session.is_empty() { "no session".to_string() } else { format!("{}/{}", a.board, a.session) };
     let _ = node.record_event(event, &a.id, &format!("{who}; {detail}"));
 }
 
@@ -65,9 +63,6 @@ pub fn sweep(node: &mut Node) -> Result<()> {
     let now = node.now_ms();
     for a in node.approvals.sweep(now)? {
         audit(node, "approval.expired", &a, "nobody decided it");
-        if a.kind == PHONE_ADD {
-            crate::phone::drop_pending(node, &a);
-        }
     }
     Ok(())
 }
@@ -83,9 +78,6 @@ fn ended(state: &str) -> String {
 }
 
 fn refuse_key(node: &Node, key: &str) -> Error {
-    if node.phones.removed(key) {
-        return Error::Denied("That phone was removed from this device and can no longer approve.".into());
-    }
     if node.persons.was_removed(key) {
         return Error::Denied("That key was removed from this device and can no longer approve.".into());
     }
@@ -135,9 +127,6 @@ pub fn decide(node: &mut Node, d: &Decision) -> Result<Value> {
     if !Authority::of(node).decides(d.key) {
         return denied("That key is not an admin key of this pool, so nothing was decided.");
     }
-    if a.kind == PHONE_ADD && d.decision.starts_with("approve") {
-        crate::phone::admit::check_decision(node, &a, d.key, d.act_sig)?;
-    }
     if !d.text_sha256.is_empty() && d.text_sha256 != sha256_hex(a.text.as_bytes()) {
         return denied("The text you were shown is not the text of this request, so nothing was signed.");
     }
@@ -175,9 +164,6 @@ pub fn decide(node: &mut Node, d: &Decision) -> Result<Value> {
             x.state = FAILED.into();
             x.reason = why.clone();
         })?;
-        if a.kind == PHONE_ADD {
-            crate::phone::drop_pending(node, &a);
-        }
         return denied(&format!("The signature was good but it could not be carried out: {why}"));
     }
     let done = node.approvals.get(&a.id).cloned().unwrap_or(a);
@@ -186,15 +172,11 @@ pub fn decide(node: &mut Node, d: &Decision) -> Result<Value> {
 
 /// What a person's deny or block does besides ending the request.
 fn declined(node: &mut Node, a: &Approval, decision: &str, now: u64) -> Result<()> {
-    match a.kind.as_str() {
-        PHONE_ADD => crate::phone::drop_pending(node, a),
-        GRANTS => {
-            note_declined(node, a)?;
-            if decision == "block" {
-                node.answered.block(&a.asker(), now)?;
-            }
+    if a.kind == GRANTS {
+        note_declined(node, a)?;
+        if decision == "block" {
+            node.answered.block(&a.asker(), now)?;
         }
-        _ => {}
     }
     Ok(())
 }
@@ -223,11 +205,6 @@ fn approved(node: &mut Node, a: &Approval, d: &Decision, now: u64) -> Result<()>
             }
             node.approvals.update(&a.id, |x| x.grants = written)
         }
-        PHONE_ADD => {
-            crate::phone::admit::submit(node, a, d.key, d.act_sig)?;
-            crate::phone::activate(node, a)
-        }
-        PHONE_REMOVE => crate::phone::remove(node, a),
         _ => Err(Error::Invalid("That kind of request is not known.".into())),
     }
 }

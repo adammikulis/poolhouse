@@ -183,7 +183,7 @@ def status() -> Pool:
 
 
 def _words(fingerprint: str) -> str:
-    """The first twenty-four characters of a fingerprint in groups of four, as the node writes them (`phone::words`)."""
+    """The first twenty-four characters of a fingerprint in groups of four, as the node writes them (`cert::words`)."""
     return " ".join(fingerprint[i:i + 4] for i in range(0, 24, 4))
 
 

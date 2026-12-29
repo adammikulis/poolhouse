@@ -12,6 +12,11 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 
 | Release step, in order | Next | Where |
 |---|---|---|
+| Phone: approve or deny (needed for 0.3.0) | Over pool membership only, no link | `app/android` |
+| Phone: notifications (needed for 0.3.0) | Same | `app/android` |
+| Phone: see and direct other devices' work (needed for 0.3.0) | Same | `app/android` |
+| Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
+| Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: the installer (closed #146 `f6c4789b047347d214d0905bdfa613d9b673a5f3`); live proof of a frozen sidecar, fresh install and signed-in window; WSL as a Linux pool device (`device_setup.py`) | `app/`, `packaging/` |
 | A sandboxed coding agent starts on Windows | Lost with the WSL path: it does not start natively. A protection never blocks a core feature: run it, the pull request saying what is not covered | `src/poolhouse/sandbox/windows.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
@@ -27,7 +32,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | #191 merged. Open: live run on two devices, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
-| Phone and devices reach the pool away from home, automatically | Tailscale built into Poolhouse, no separate program or app; design in progress on the Mac. `52f15e5d9c8b4f982a32ca092462dbaa2631ff5a` holds its helper source | #115, `worktree-agent-a083b6fd0ac3a44d1` |
+| Phone and devices reach the pool away from home, automatically | Tailscale in the node, proven between two processes; next: member traffic over it, keys in the join, Android, real phone | `docs/tailscale.md` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself, on until `poolhouse features disable daily-checks`. Live proof on installed Mac and Windows: each answer on the Scheduled page, one made to fail, a Cancel that stays cancelled | `docs/schedules.md`, `src/poolhouse/schedule/checks.py` |
 | `poolhouse doctor --live` proves the installed setup works | On the installed build: start the daemon's job path, lease a real model, send one chat, stop it. `poolhouse test` stays the only test command | `src/poolhouse/doctor.py` |
@@ -79,8 +84,7 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 |---|---|---|
 | Another device's bench jobs (refused to members: the bench starts a model server and writes the measuring store, neither boxed); jobs on a member device on Windows (no box there, so refused) | Box the bench and its model server, then let members measure; the Windows box | `src/poolhouse/fleet/api.py` (`/bench`), `src/poolhouse/isolation/member_box.py` |
 | Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
-| Android app (`app/android`; #527 makes the phone a pool node, #489 gives one UI) | Join or found a pool from the app; run it on a physical phone (none has run it) | `app/android/README.md`, #527, #489 |
-| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, `app/android/` |
+| Android app | Found a pool from the app; run it on a physical phone | `app/android/README.md` |
 
 ## 4. New features (paused)
 
@@ -137,4 +141,4 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 
 ## Not in 0.3.0
 
-Phone founding, further governance slices, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode. Guest access and the old phone link are being removed: a phone or a friend joins the pool as a member.
+Phone founding, further governance slices, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode. Guest access is being removed: a friend joins the pool as a member.

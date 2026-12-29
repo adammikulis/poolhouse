@@ -1,13 +1,9 @@
 ## Default Permission
 
-What the phone's own page may ask: the link, and the model on the phone.
+What the phone's own page may ask: its node, the camera's frames and the model on the phone.
 
 #### This default permission set includes the following:
 
-- `allow-state`
-- `allow-link`
-- `allow-confirm`
-- `allow-unlink`
 - `allow-read-code`
 - `allow-node-state`
 - `allow-set-node`
@@ -31,32 +27,6 @@ What the phone's own page may ask: the link, and the model on the phone.
 <tr>
 <td>
 
-`poolhouse-phone:allow-cancel`
-
-</td>
-<td>
-
-Enables the cancel command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-cancel`
-
-</td>
-<td>
-
-Denies the cancel command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `poolhouse-phone:allow-chat`
 
 </td>
@@ -76,32 +46,6 @@ Enables the chat command without any pre-configured scope.
 <td>
 
 Denies the chat command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:allow-confirm`
-
-</td>
-<td>
-
-Enables the confirm command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-confirm`
-
-</td>
-<td>
-
-Denies the confirm command without any pre-configured scope.
 
 </td>
 </tr>
@@ -154,32 +98,6 @@ Enables the download command without any pre-configured scope.
 <td>
 
 Denies the download command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:allow-link`
-
-</td>
-<td>
-
-Enables the link command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-link`
-
-</td>
-<td>
-
-Denies the link command without any pre-configured scope.
 
 </td>
 </tr>
@@ -265,32 +183,6 @@ Denies the read_code command without any pre-configured scope.
 <tr>
 <td>
 
-`poolhouse-phone:allow-request`
-
-</td>
-<td>
-
-Enables the request command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-request`
-
-</td>
-<td>
-
-Denies the request command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `poolhouse-phone:allow-set-node`
 
 </td>
@@ -310,32 +202,6 @@ Enables the set_node command without any pre-configured scope.
 <td>
 
 Denies the set_node command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:allow-state`
-
-</td>
-<td>
-
-Enables the state command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-state`
-
-</td>
-<td>
-
-Denies the state command without any pre-configured scope.
 
 </td>
 </tr>
@@ -395,32 +261,6 @@ Denies the stop_download command without any pre-configured scope.
 <tr>
 <td>
 
-`poolhouse-phone:allow-unlink`
-
-</td>
-<td>
-
-Enables the unlink command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:deny-unlink`
-
-</td>
-<td>
-
-Denies the unlink command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `poolhouse-phone:allow-use-model`
 
 </td>
@@ -440,19 +280,6 @@ Enables the use_model command without any pre-configured scope.
 <td>
 
 Denies the use_model command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`poolhouse-phone:computer-page`
-
-</td>
-<td>
-
-What the linked computer's pages may ask: their own requests to that computer, signed by the phone, and whether it is linked.
 
 </td>
 </tr>

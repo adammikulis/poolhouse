@@ -1,7 +1,6 @@
 package app.poolhouse.core
 
-import app.poolhouse.core.api.PhoneJson
-import app.poolhouse.core.link.readQr
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -13,7 +12,7 @@ import java.io.File
 
 /** What the phone reads in a camera frame, against the symbols the page's encoder is checked against (tests/fixtures/qr-vectors.json). */
 class QrFrameTest {
-    private val symbols = PhoneJson.parseToJsonElement(
+    private val symbols = Json.parseToJsonElement(
         File(System.getProperty("poolhouse.root"), "tests/fixtures/qr-vectors.json").readText(),
     ).jsonObject.getValue("symbols").jsonArray.map { it.jsonObject }
 
