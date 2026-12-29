@@ -3,6 +3,7 @@
 pub mod gov;
 pub mod govnode;
 pub mod grants;
+pub mod jobs;
 pub mod netkit;
 pub mod p256;
 pub mod phone;

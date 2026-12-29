@@ -35,7 +35,10 @@ class Jobs:
         return jobspec.seconds(self.session.call(method, **params))
 
     def submit(self, spec: dict[str, Any]) -> dict[str, Any]:
-        """Post a job to the board, or return the one this session already made under the same source key."""
+        """Post a job to the board, or return the one this session already made under the same source key.
+
+        ``origin`` ``own`` says the words are the poster's own and hold no outside content, which only the person and a main session may
+        say; a job without it, and one from another device, is run sandboxed."""
         return dict(self._call("job_submit", **jobspec.wire_spec(jobspec.job_spec(spec))))
 
     def list(self) -> dict[str, Any]:
@@ -64,9 +67,9 @@ class Jobs:
         """The sessions that follow the job."""
         return list(self.session.call("job_watchers", job=ident)["watchers"])
 
-    def assign(self, ident: str, worker: str, lease: str, capabilities: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
-        """Give ``worker`` the job on the model lease ``lease`` it holds; the allocation the worker then claims."""
-        return dict(self._call("job_assign", job=ident, worker=worker, lease=lease, capabilities=list(capabilities)))
+    def assign(self, ident: str, worker: str, model: str, capabilities: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+        """Give ``worker`` the job on ``model``; the allocation the worker claims while it holds a slot of that model."""
+        return dict(self._call("job_assign", job=ident, worker=worker, model=model, capabilities=list(capabilities)))
 
     def claim(self, ident: str, allocation_id: str) -> dict[str, Any]:
         """Take a queued job on an allocation made to this session; the job lease."""

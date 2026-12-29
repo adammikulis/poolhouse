@@ -1,15 +1,17 @@
 """Authenticated agent interfaces operate on tasks without granting authority."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from job_kit import accepted, board, proposed
 
-from poolhouse import mcp
+from poolhouse import isolation, mcp
 from poolhouse.board.client import Denied
 from poolhouse.board.session import AGENT_ENV
+from poolhouse.caller import AgentRefused
 from poolhouse.memory import vault
-from poolhouse.workspace import job_outcomes, tools
+from poolhouse.workspace import job_cli, job_outcomes, tools
 
 __all__ = ['board']
 
@@ -91,3 +93,19 @@ def test_native_cli_review_stdin_preserves_independent_authority(board):
     assert response['outcome'] == 'accepted'
     assert response['credit']['state'] == 'pending'
     assert board.jobs(board.lead).get(board.task['id'])['state'] == 'completed'
+
+
+def test_only_an_attended_session_posts_a_job_it_calls_its_own_words(board, monkeypatch):
+    submit = next(handler for name, _, _, handler in job_cli.TABLE if name == 'job-submit')
+    lead = board.node.session(board.lead)
+
+    def post(**more):
+        spec = {'title': 'Tidy the parser', 'acceptance': ['Tests pass'], **more}
+        return submit(SimpleNamespace(payload=json.dumps(spec)), lead)
+    assert post(origin='own', source_key='mine')['origin'] == 'own'
+    monkeypatch.setattr(isolation.ancestry, 'unattended', lambda: True)
+    with pytest.raises(AgentRefused):
+        post(origin='own', source_key='nobody')
+    assert post(source_key='quoted')['boxed'] is True
+    with pytest.raises(ValueError, match='origin is own or outside'):
+        post(origin='person')

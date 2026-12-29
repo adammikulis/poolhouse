@@ -19,7 +19,7 @@ def _create(jobs, body, project):
         if not isinstance(scope, dict) or scope.get('key', project['key']) != project['key']:
             raise client.Denied('denied', 'the task belongs to another project')
         spec = {key: value for key, value in spec.items() if key != 'project'}
-    made = jobs.submit(spec)
+    made = jobs.submit({'origin': 'own', **spec})
     return {**made, 'project': project} if project is not None else made
 
 

@@ -2,9 +2,11 @@
 //! been proposed and decided about it. Only this device's own entries and those of a device it trusts count; the
 //! others are kept and counted for nothing, as in the landing queue. A trusted device's entry still counts only for
 //! what its writer may do: a review by the worker, by a session the worker started or by the device that posted work
-//! another device did is not a review; an allocation is claimed by the device that made it; and which worker of this
-//! device takes a job, where it is checked out here and whether it landed are not for a device that did not do the work
-//! to say. A device is the key that signs its logs, whichever of its logs an entry is in.
+//! another device did is not a review, nor is one whose verdict its checks do not carry; an allocation is claimed by
+//! the device that made it; and which worker of this device takes a job, where it is checked out here and whether it
+//! landed are not for a device that did not do the work to say. A device is the key that signs its logs, whichever of
+//! its logs an entry is in. A job's `origin` is what its maker claimed, on this device only: a job from elsewhere, or
+//! one another device has written into, is outside content, and its run is sandboxed (`Board::boxed`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,7 +47,6 @@ pub struct Assign {
     pub device: String,
     pub at: u64,
     pub worker: String,
-    pub lease: String,
     pub model: String,
     pub capabilities: Vec<String>,
 }
@@ -57,6 +58,8 @@ pub struct Job {
     pub by: String,
     /// The device that posted it.
     pub device: String,
+    /// Whether another device has written what a run reads: a claim, checkpoint, proposal, review, block, resumption or record.
+    pub written_elsewhere: bool,
     pub at: u64,
     pub spec: Map<String, Value>,
     pub state: String,
@@ -166,6 +169,19 @@ impl Board {
         self.device(&self.own)
     }
 
+    /// Whether a run of ``t`` is sandboxed. It is not when this device posted it as its maker's own words (`origin` `own`) or the person
+    /// did (`person`), no other device has written into it and, for a claimed job the maker posted as its own, the maker started the worker.
+    pub fn boxed(&self, t: &Job) -> bool {
+        if t.device != self.here() || t.written_elsewhere {
+            return true;
+        }
+        match t.text("origin") {
+            "person" => false,
+            "own" => !t.claimant.1.is_empty() && self.parents.get(&t.claimant) != Some(&t.by),
+            _ => true,
+        }
+    }
+
     /// Why a review of ``t`` by the session ``actor`` of the device ``origin`` does not count, or none. No run judges itself, nor does a
     /// session it started, and the device that posted a job does not judge the work another device did for it.
     pub fn review_refusal(&self, t: &Job, origin: &str, actor: &str) -> Option<&'static str> {
@@ -189,7 +205,7 @@ impl Board {
 
     fn submit(&mut self, e: &Entry) {
         let mut spec = Map::new();
-        for key in ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"] {
+        for key in ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "origin"] {
             if let Some(v) = e.fields.get(key) {
                 spec.insert(key.into(), v.clone());
             }
@@ -197,13 +213,17 @@ impl Board {
         for key in ["description", "source_key"] {
             spec.entry(key).or_insert(json!(""));
         }
+        if self.device(&e.origin) != self.here() {
+            spec.remove("origin");
+        }
+        spec.entry("origin").or_insert(json!("outside"));
         for key in ["deps", "capabilities", "assignees", "reviewers", "acceptance"] {
             spec.entry(key).or_insert(json!([]));
         }
         spec.entry("limits").or_insert(json!({}));
         let shown = if e.origin == self.own { format!("job-{}", e.seq) } else { e.id.clone() };
         self.jobs.push(Job {
-            id: e.id.clone(), shown, by: e.sender.clone(), device: self.device(&e.origin).to_string(), at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
+            id: e.id.clone(), shown, by: e.sender.clone(), device: self.device(&e.origin).to_string(), written_elsewhere: false, at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
             blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), claimant: Default::default(), started_at: 0,
             lease: None, assigns: Vec::new(),
             proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null,
@@ -262,6 +282,9 @@ impl Board {
         }
         let accepted = e.fields.get("accepted").and_then(Value::as_bool).unwrap_or(false);
         let outcome = field(e, "outcome");
+        if verdict_refusal(t, accepted, outcome, e.fields.get("checks")).is_some() {
+            return;
+        }
         let mut doc = json!({"id": e.id, "job": t.shown, "worker": t.worker, "verifier": e.sender, "at": when, "reviewed_at": when, "proposal_id": proposal["id"],
                              "proposal_hash": proposal["proposal_hash"], "accepted": accepted, "outcome": outcome, "reason": field(e, "reason"), "checks": e.fields["checks"]});
         for key in ["verified_usage", "quality", "review"] {
@@ -321,6 +344,13 @@ impl Board {
     }
 
     fn apply(&mut self, e: &Entry) {
+        if matches!(field(e, "op"), "claim" | "checkpoint" | "finish" | "review" | "block" | "ready" | "record")
+            && self.device(&e.origin) != self.here()
+        {
+            if let Some(t) = self.get(e) {
+                t.written_elsewhere = true;
+            }
+        }
         match field(e, "op") {
             "submit" => self.submit(e),
             "claim" => self.claim(e),
@@ -337,7 +367,7 @@ impl Board {
                         t.watchers.insert(field(e, "who").into(), e.fields.get("on").and_then(Value::as_bool).unwrap_or(false));
                     }
                     "assign" => t.assigns.push(Assign {
-                        id: e.id.clone(), by: e.sender.clone(), device, at: when, worker: field(e, "worker").into(), lease: field(e, "lease").into(),
+                        id: e.id.clone(), by: e.sender.clone(), device, at: when, worker: field(e, "worker").into(),
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
                     "checkpoint" if t.state == WORKING && t.worker == e.sender => {
@@ -379,6 +409,19 @@ impl Board {
     }
 }
 
+/// Why a verdict on ``t`` does not hold: an outcome that disagrees with ``accepted``, or an acceptance with a check that failed or a
+/// criterion no check passed.
+pub fn verdict_refusal(t: &Job, accepted: bool, outcome: &str, checks: Option<&Value>) -> Option<&'static str> {
+    if (outcome == "accepted") != accepted {
+        return Some("review outcome must agree with accepted");
+    }
+    let checks = checks.and_then(Value::as_array);
+    let passed: Vec<&str> = checks.into_iter().flatten().filter(|c| c["passed"] == true).filter_map(|c| c["name"].as_str()).collect();
+    let all = checks.is_some_and(|c| c.iter().all(|x| x["passed"] == true));
+    (accepted && (!all || !t.list("acceptance").iter().all(|a| passed.contains(&a.as_str()))))
+        .then_some("acceptance requires independent passing checks for every criterion")
+}
+
 /// The jobs of ``board`` as the entries say, with the leases the board shows held now. The lease table is swept first, so
 /// a worker that stopped renewing is seen to have lost its lease.
 pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
@@ -399,7 +442,7 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
             out.ignored += 1;
         }
     }
-    // Another device's allocation names its own worker, lease and checkout: it serves that device's claim and is none of this one's.
+    // Another device's allocation names its own worker, model and checkout: it serves that device's claim and is none of this one's.
     let here = out.here().to_string();
     for t in &mut out.jobs {
         t.assigns.retain(|a| a.device == here);

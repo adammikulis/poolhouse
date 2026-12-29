@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::slots;
 use crate::error::{Error, Result};
 use crate::row::{is_line, valid_name};
 
@@ -72,7 +73,11 @@ impl Resource {
 
     /// Whether one holder at a time (everything but the counted kinds).
     pub fn exclusive(&self) -> bool {
-        !matches!(self, Resource::CpuSlots { .. } | Resource::MemoryMb { .. })
+        match self {
+            Resource::CpuSlots { .. } | Resource::MemoryMb { .. } => false,
+            Resource::ModelSlot { model, .. } => slots::of_server(model),
+            _ => true,
+        }
     }
 
     /// Claims of this kind are about the pool's shared repository, not one device's disk.
@@ -127,6 +132,23 @@ impl Resource {
             (Some(x), Some(y)) => nested(x, y),
             _ => self.exclusive() && self.key() == other.key(),
         }
+    }
+
+    /// Whether ``other`` counts against the capacity of this resource: one key, or one model however it is spelled.
+    pub fn counts_with(&self, other: &Resource) -> bool {
+        match (self, other) {
+            (Resource::ModelSlot { device: d, model: m, .. }, Resource::ModelSlot { device: e, model: n, .. })
+                if !slots::of_server(m) && !slots::of_server(n) =>
+            {
+                d == e && slots::same_model(m, n)
+            }
+            _ => self.key() == other.key(),
+        }
+    }
+
+    /// Whether this resource and ``other`` stand in each other's way: they conflict, or this one is counted and they share its capacity.
+    pub fn contends(&self, other: &Resource) -> bool {
+        self.conflicts(other) || (!self.exclusive() && self.counts_with(other))
     }
 
     pub fn check(&self) -> Result<()> {

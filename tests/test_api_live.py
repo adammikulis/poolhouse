@@ -164,8 +164,8 @@ def test_the_board_takes_a_posted_job_that_another_session_works_and_a_third_rev
     made = board.submit_job("Replay the capture", ["Replay passes"], description="Collect a replay.", source_key="issue-42")
     assert isinstance(made, ph.board.PostedJob) and (made.title, made.state, made.created_by, made.worker) == ("Replay the capture", "queued", lead.name, "")
     assert board.submit_job("Replay the capture", ["Replay passes"], description="Collect a replay.", source_key="issue-42").ref == made.ref
-    lease = mine.session(worker).call("lease_acquire", resources=[{"type": "model_slot", "model": "qwen3"}], ttl_s=600)["id"]
-    allocation = Jobs(mine.session(lead)).assign(made.ref, worker.name, lease)["allocation_id"]
+    mine.session(worker).call("lease_acquire", resources=[{"type": "model_slot", "model": "qwen3"}], ttl_s=600)
+    allocation = Jobs(mine.session(lead)).assign(made.ref, worker.name, "qwen3")["allocation_id"]
     working = Jobs(mine.session(worker))
     working.claim(made.ref, allocation)
     assert [t.state for t in board.jobs("working")] == ["working"] and board.jobs("queued") == []

@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::fold::{fold, Assign, Board, Job, ACCEPTED, BLOCKED, QUEUED, REVIEW, WORKING};
+use super::fold::{fold, verdict_refusal, Assign, Board, Job, ACCEPTED, BLOCKED, QUEUED, REVIEW, WORKING};
 use super::show;
 use super::{HEARTBEAT_S, MAX_JOBS};
 use crate::error::{Error, Result};
@@ -87,18 +87,14 @@ fn find<'b>(b: &'b Board, asked: &str) -> Result<&'b Job> {
     b.find(asked).ok_or_else(|| Error::Invalid(format!("{asked} is not a job of this board")))
 }
 
-/// Whether ``who`` may do the work of ``t`` now: assigned to it, or the child of its maker, or nobody is assigned.
-/// Whether ``actor`` has a hand in ``t``: its worker or the worker's parent (``workers`` are those a job is being given to), the one that made it, a
-/// worker it was assigned to, a reviewer it names or the one that reviewed it, or the person's own session. A session that is none of them changes
-/// nothing of the job.
-fn hand(node: &mut Node, board: &str, actor: &str, t: &Job, workers: &[&str]) -> Result<bool> {
-    let verifier = t.review().and_then(|r| r["verifier"].as_str()).unwrap_or("").to_string();
-    let mut named: Vec<String> = vec![t.worker.clone(), t.by.clone(), verifier];
-    named.extend(t.list("assignees").iter().cloned());
-    named.extend(t.list("reviewers").iter().cloned());
-    named.extend(workers.iter().map(|w| w.to_string()));
-    named.extend(t.assigns.iter().map(|a| a.worker.clone()));
-    if named.iter().any(|n| !n.is_empty() && n == actor) {
+fn person(node: &mut Node, board: &str, actor: &str) -> bool {
+    crate::presence::person_session(node, &crate::identity::Holder { board: board.into(), name: actor.into() })
+}
+
+/// Whether ``actor`` keeps ``t``: it made it, it is the parent of its worker (``workers`` are those a job is being given to), or it is the
+/// person's own session. These resume a job and say where it is checked out; the worker and the reviewers do neither.
+fn keeps(node: &mut Node, board: &str, actor: &str, t: &Job, workers: &[&str]) -> Result<bool> {
+    if t.by == actor {
         return Ok(true);
     }
     let allocated = t.assigns.iter().map(|a| a.worker.as_str());
@@ -107,13 +103,38 @@ fn hand(node: &mut Node, board: &str, actor: &str, t: &Job, workers: &[&str]) ->
             return Ok(true);
         }
     }
-    Ok(crate::presence::person_session(node, &crate::identity::Holder { board: board.into(), name: actor.into() }))
+    Ok(person(node, board, actor))
+}
+
+/// Whether ``actor`` has a hand in ``t``: it keeps it, or it is its worker, a worker it was assigned to, a reviewer it names or the one
+/// that reviewed it. A session that is none of them changes nothing of the job.
+fn hand(node: &mut Node, board: &str, actor: &str, t: &Job, workers: &[&str]) -> Result<bool> {
+    let verifier = t.review().and_then(|r| r["verifier"].as_str()).unwrap_or("").to_string();
+    let mut named: Vec<String> = vec![t.worker.clone(), verifier];
+    named.extend(t.list("assignees").iter().cloned());
+    named.extend(t.list("reviewers").iter().cloned());
+    named.extend(workers.iter().map(|w| w.to_string()));
+    named.extend(t.assigns.iter().map(|a| a.worker.clone()));
+    if named.iter().any(|n| !n.is_empty() && n == actor) {
+        return Ok(true);
+    }
+    keeps(node, board, actor, t, workers)
 }
 
 fn stranger<T>() -> Result<T> {
     denied("only the job's worker, the worker's parent, its maker, its reviewers or the person change it")
 }
 
+/// Whether ``new`` is the checkout ``old`` moved on: the same place, with only its `state` and the commit it landed as differing, which
+/// the worker records as it makes the checkout and whoever integrates the work records as it lands.
+fn moves_on(old: &Value, new: &Value) -> bool {
+    let place = |v: &Value| v.as_object().map(|m| {
+        m.iter().filter(|(k, _)| !matches!(k.as_str(), "state" | "landed_commit")).map(|(k, v)| (k.clone(), v.clone())).collect::<Map<_, _>>()
+    });
+    place(old).is_some() && place(old) == place(new)
+}
+
+/// Whether ``who`` may do the work of ``t`` now: assigned to it, or the child of its maker, or nobody is assigned.
 fn eligible(node: &mut Node, board: &str, who: &str, t: &Job) -> Result<bool> {
     let delegated = t.list("assignees").iter().any(|a| a == who);
     Ok(delegated || t.list("assignees").is_empty() || parent_of(node, board, who)? == t.by)
@@ -125,14 +146,14 @@ fn assignment<'t>(b: &Board, t: &'t Job, asked: &str) -> Option<&'t Assign> {
     t.assigns.iter().find(|a| a.id == id)
 }
 
-/// Whether the lease of an assignment is still a grant of its worker's model, as this device's table says.
+/// Whether the worker holds a slot of its assignment's model now, as this device's table says.
 fn grant_live(node: &mut Node, board: &str, worker: &str, a: &Assign) -> Result<()> {
     rpc::tick(node, &[board])?;
     let holder = format!("{board}/{worker}");
-    let held = node.leases.table.find(&a.lease).is_some_and(|l| {
+    let held = node.leases.table.leases.iter().any(|l| {
         l.state == State::Held && l.holder == holder && l.resources.iter().any(|r| matches!(r, Resource::ModelSlot { model, .. } if *model == a.model))
     });
-    if held { Ok(()) } else { denied("the resource lease is not an active managed grant") }
+    if held { Ok(()) } else { denied("the worker holds no active lease of the allocated model") }
 }
 
 fn drop_lease(node: &mut Node, board: &str, id: &str) -> Result<()> {
@@ -168,7 +189,19 @@ fn shown(node: &mut Node, board: &str, job: &str) -> Result<Value> {
     Ok(show::job(&b, find(&b, job)?))
 }
 
-fn spec_of(p: &Map<String, Value>, deps: Vec<String>) -> Map<String, Value> {
+/// The origin recorded for a job ``actor`` posts. `own` says its words are its maker's and hold no outside content: a session nobody
+/// started (a main session) says so, and the person's own session, which is recorded as `person`. Everything else is `outside`.
+fn origin_of(node: &mut Node, board: &str, actor: &str, asked: &str) -> Result<&'static str> {
+    match asked {
+        "" | "outside" => Ok("outside"),
+        "own" if person(node, board, actor) => Ok("person"),
+        "own" if parent_of(node, board, actor)?.is_empty() => Ok("own"),
+        "own" => denied("only a main session or the person post a job as their own words: a session another started posts it as outside content"),
+        _ => invalid("origin is own or outside"),
+    }
+}
+
+fn spec_of(p: &Map<String, Value>, deps: Vec<String>, origin: &str) -> Map<String, Value> {
     let mut spec = Map::new();
     for key in ["title", "description", "acceptance", "capabilities", "limits", "source_key", "assignees", "reviewers"] {
         let default = match key {
@@ -179,6 +212,7 @@ fn spec_of(p: &Map<String, Value>, deps: Vec<String>) -> Map<String, Value> {
         spec.insert(key.into(), p.get(key).cloned().unwrap_or(default));
     }
     spec.insert("deps".into(), json!(deps));
+    spec.insert("origin".into(), json!(origin));
     spec
 }
 
@@ -187,7 +221,7 @@ fn submit(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     let b = fold(node, board)?;
     let deps = super::lines(p, "deps", 32, 128, true)?;
     let ids: Vec<String> = deps.iter().map(|d| find(&b, d).map(|t| t.id.clone())).collect::<Result<_>>().map_err(|_| Error::Invalid("dependencies must be jobs of this board".into()))?;
-    let spec = spec_of(p, ids);
+    let spec = spec_of(p, ids, origin_of(node, board, &actor, text(p, "origin"))?);
     for who in spec["assignees"].as_array().into_iter().flatten().chain(spec["reviewers"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         if !node.can_receive(board, who)? {
             return invalid("designated identities must be sessions of this board");
@@ -248,22 +282,13 @@ fn assign(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     if t.state != QUEUED || !eligible(node, board, &worker, &t)? {
         return denied("the worker must be eligible for the queued job");
     }
-    rpc::tick(node, &[board])?;
-    let holder = format!("{board}/{worker}");
-    let lease = node.leases.table.find(text(p, "lease")).filter(|l| l.state == State::Held && l.holder == holder).cloned();
-    let Some(model) = lease.as_ref().and_then(|l| l.resources.iter().find_map(|r| match r {
-        Resource::ModelSlot { model, .. } => Some(model.clone()),
-        _ => None,
-    })) else {
-        return denied("the resource lease is not an active managed grant of the worker's model");
-    };
+    let model = text(p, "model");
     let mut body = step("assign", &t);
     body.insert("worker".into(), json!(worker));
-    body.insert("lease".into(), json!(text(p, "lease")));
     body.insert("model".into(), json!(model));
     body.insert("capabilities".into(), p.get("capabilities").cloned().unwrap_or(json!([])));
     let made = write(node, board, &actor, body)?;
-    Ok(json!({"allocation_id": made["id"], "job": t.shown, "worker": worker, "owner": actor, "lease_id": text(p, "lease"), "model": model,
+    Ok(json!({"allocation_id": made["id"], "job": t.shown, "worker": worker, "owner": actor, "model": model,
               "capabilities": p.get("capabilities").cloned().unwrap_or(json!([]))}))
 }
 
@@ -372,13 +397,8 @@ fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     }
     let accepted = p.get("accepted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("review requires a boolean accepted decision".into()))?;
     let outcome = if text(p, "outcome").is_empty() { if accepted { "accepted" } else { "rejected" } } else { text(p, "outcome") };
-    if (outcome == "accepted") != accepted {
-        return invalid("review outcome must agree with accepted");
-    }
-    let passed: Vec<&str> = p.get("checks").and_then(Value::as_array).into_iter().flatten().filter(|c| c["passed"] == true).filter_map(|c| c["name"].as_str()).collect();
-    let all = p.get("checks").and_then(Value::as_array).is_some_and(|c| c.iter().all(|x| x["passed"] == true));
-    if accepted && (!all || !t.list("acceptance").iter().all(|a| passed.contains(&a.as_str()))) {
-        return invalid("acceptance requires independent passing checks for every criterion");
+    if let Some(why) = verdict_refusal(&t, accepted, outcome, p.get("checks")) {
+        return invalid(why);
     }
     let proposal = t.proposal().cloned().unwrap_or(Value::Null);
     let mut body = step("review", &t);
@@ -425,6 +445,9 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     if !hand(node, board, &actor, &t, &[])? {
         return stranger();
     }
+    if !keeps(node, board, &actor, &t, &[])? {
+        return denied("only the job's maker, the parent of its worker or the person resume it");
+    }
     let expired = p.get("expired").and_then(Value::as_bool).unwrap_or(false);
     let live = t.lease.as_ref().is_some_and(|l| l.active && b.held.contains(&l.id));
     if expired && t.state != WORKING {
@@ -460,7 +483,11 @@ fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<St
     let mut body = step(&method["job_".len()..], &t);
     match method {
         "job_scope" => {
-            body.insert("scope".into(), p.get("scope").cloned().unwrap_or(Value::Null));
+            let scope = p.get("scope").cloned().unwrap_or(Value::Null);
+            if !(moves_on(&t.scope, &scope) || keeps(node, board, &actor, &t, &[])?) {
+                return denied("only the job's maker, the parent of its worker or the person choose its checkout; others change its state alone");
+            }
+            body.insert("scope".into(), scope);
         }
         "job_record" => {
             for key in ["kind", "rid", "record"] {

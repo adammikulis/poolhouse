@@ -413,28 +413,46 @@ never replicated) decides whose `task` and `grant` entries count besides this de
 
 **The job board** is the `job` entries of the board (channel `#jobs`), one kind with an `op` field: `submit` (title,
 description, acceptance criteria, `deps`, `capabilities`, `limits` of `model`, `max_wall_s` and `max_retries`, a
-`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `finish`, `review`, `block`, `ready`
+`source_key`, `assignees`, `reviewers`, `origin`), `watch`, `assign`, `claim`, `checkpoint`, `finish`, `review`, `block`, `ready`
 (a recovery or a resumption), `scope`, `record` and `complete`. `job_list` and `job_get` fold them
 into tasks named `job-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
 `completed`, `rejected` or `blocked`, and each step moves it only from the state that allows it. The node stamps every
-entry with the caller's name and the time, and checks the rest before it writes: a session of this board only, a worker
-needs an `assign` entry that names it and a model lease of this device's table that it still holds (`job_assign`, by the
-any session of the board), and `job_claim` takes the claim lease `task` of the task for two minutes at a time, which
-`job_beat` renews and a lost worker lets lapse; an expired lease is recovered by any session of the board (`job_ready`), which
-spends a retry, and a blocked task is resumed the same way. `job_admit` is the worker's read-only check before it works: it returns the working task with its lease and scope only to the worker the task is assigned to, and renews nothing. A submission is stamped with the model of the lease and the
-worker's own registration; a review names the exact proposal and hash and needs every acceptance criterion passed by an
-independent check. The worker never reviews its own task, and any other session of the board does. A task with a `scope` (a
-checkout reserved for it: an object of at most 16 fields, the latest write wins) stays `accepted` after its review until
-`job_complete` records its landing. `job_scope` and `job_record` are written by any session of the board; `job_record` keeps
-records on the task, each under a `kind` and an id: `integration`, `attempt`, `event` (appended; never merged),
-`allocation` (what the worker's parent recorded when it assigned the task: the model lease, the execution configuration, the checkout, the
-scheduler's process) and `evidence` (the runner entries a checkpoint or a proposal cites, verified on the worker's device before they are written);
-a later record of one id adds its fields to the first. A task's specification (title, description, acceptance, deps,
-capabilities, limits, source key, assignees, reviewers) is the signed `create` entry and no later entry or call carries one, so a task has
-no specification hash to check. A
-body holds no fractions: times are whole milliseconds. Followers (`job_watch`) hear each state change as a direct
-`status` message from whoever changed it. Only the entries of this device and of a device on the landing list count; the
-others are shown under `foreign_ignored`. The `task` claim kind is the node's own: `claim` refuses it and `claims` does not list it.
+entry with the caller's name and the time, and checks the rest before it writes. Every call takes a session of this board only.
+
+**Who changes a job.** Its maker, the parent of its worker and the person's session keep it: they resume it (`job_ready`), which
+recovers an expired lease and spends a retry, or resumes a blocked job, and they choose its `scope`: the checkout's paths,
+branch and baseline. The worker, the assignees, the reviewers and the verifier also have a hand in it (`job_block`, `job_record`,
+`job_assign`, `job_complete`, and in the scope its `state` and `landed_commit` alone); any other session is refused.
+
+**Allocation and claim.** `job_assign` names a worker and the model it runs; the worker need hold nothing yet. `job_claim` needs an
+`assign` entry of this device that names the caller and a `model_slot` lease of that model that the caller holds, which every
+later step of the work checks again, and takes the claim lease `task` of the job for two minutes at a time, which `job_beat`
+renews and a lost worker lets lapse. `job_admit` is the worker's read-only check before it works: it returns the working job with
+its lease and scope only to the worker the job is assigned to, and renews nothing. A submission is stamped with the model of the
+allocation and the worker's own registration.
+
+**Review.** A review names the exact proposal and hash, and an acceptance needs every criterion passed by an independent check.
+The worker does not review its job, nor does a session it started, and the device that posted a job does not review the work
+another device did for it. The fold holds every `review` entry to these rules, whichever device wrote it: an entry that breaks one
+counts for nothing.
+
+**Origin.** `job_submit` takes `origin`: `own` says the words of the job are the poster's and hold no outside content, which only the
+person's session (recorded as `person`) and a main session (recorded as `own`) may say; a session another started is refused, and a
+job without it is `outside`. `job_list` and `job_get` answer `origin` and `boxed`, whether a run of the job is sandboxed. A job is
+`boxed` unless this device posted it as `person` or `own`, no other device has written into it (a claim, checkpoint, proposal,
+review, block, resumption or record), and, for a claimed `own` job, the maker started the worker. A job another device posted is
+`outside` whatever its entry says.
+
+A job with a `scope` (a checkout reserved for it: an object of at most 16 fields, the latest write of this device wins) stays
+`accepted` after its review until `job_complete` records its landing. `job_record` keeps records on the job, each under a `kind`
+and an id: `integration`, `attempt`, `event` (appended; never merged), `allocation` (what the worker's parent recorded when it
+assigned the job: the execution configuration, the checkout, the scheduler's process) and `evidence` (the runner entries a
+checkpoint or a proposal cites, verified on the worker's device before they are written); a later record of one id adds its fields
+to the first. A job's specification (title, description, acceptance, deps, capabilities, limits, source key, assignees,
+reviewers, origin) is the signed `submit` entry and no later entry or call carries one, so a job has no specification hash to check.
+A body holds no fractions: times are whole milliseconds. Followers (`job_watch`) hear each state change as a direct `status`
+message from whoever changed it. Only the entries of this device and of a device on the landing list count; the others are shown
+under `foreign_ignored`. The `task` claim kind is the node's own: `claim` refuses it and `claims` does not list it.
 
 **Stubs.** One check waits for the trust ledger and is a stub that allows nothing: model verification (no session is ever
 `verified`, so a grant naming a verified model or a verified class holds for nobody yet).
@@ -706,7 +724,14 @@ decides; another device is `denied`):
 | `cpu_slots` | `device, count` | counted against `cpu_slots` |
 | `memory_mb` | `device, mb` | counted against `memory_mb`; more than the budget is `quota`, less than what is left queues |
 | `claim` | `kind, name` | `kind` is worktree, branch, area, port, server or install; one holder per name; worktree, install and area names are absolute paths, and two of them, whatever their kinds, conflict when one path contains the other |
-| `model_slot` | `device, model, context, draft, parallel` | one holder per device and model; the shape is kept and shown |
+| `model_slot` | `device, model, context, draft, parallel` | counted against the slots of the served server (below); the shape is kept and shown |
+
+**Model slots.** A `model_slot` is held by as many at once as the server up with the model has slots, and by one while none says.
+The node reads the count from the serve broker's record (`servers.json`, beside the node's state folder), never from the request:
+the most slots of a live server, or one still starting, that is not an embedding server. Names are one model when
+`serve.matching.model_matches` takes them for one (a repository and its files, a file name contained in another, either case), so
+every spelling shares one count and one queue, and a short name shares with every model it is contained in. A slot named
+`serve:...` is the broker's own lease of one server: one holder, and none of its model's slots.
 
 A request names one to eight resources and gets all of them at once or waits. **Order** is
 `scripts/testslots_policy.py`: shortest `estimate_s` first, less the seconds already waited; a request
@@ -1225,7 +1250,8 @@ board's tasks as one session uses them (`create`, `assign`, `claim`, `checkpoint
 `filecli.py`, `status_cli.py`, `landing_cli.py`, `job_cli.py`, `grants_cli.py`, `authority_cli.py`, `localcli.py`), and so do the local
 agent loop (`localloop.py`, `localinbox.py`, `localtools.py`, `localstart.py`: a local worker is a registered session whose inbox, sends,
 claims and tasks are the node's, started as a subagent of the session that starts it) and the task worker (`job_scheduler.py` assigns
-a queued task to a worker that holds its model's `model_slot` lease, `job_worker.py` and `job_runtime.py` claim and run it, `job_worktrees.py`
+a queued task to a worker on its model, `job_worker.py` takes a `model_slot` of that model while it has a task to run and, with
+`job_runtime.py`, claims and runs it, `job_worktrees.py`
 reserves and takes its checkout as `worktree` and `branch` claims, `job_integration.py` lands it and `job_worktree_recovery.py` and
 `job_source_recovery.py` recover a stopped worker's checkout and source). The checkout of a task, the branch and the baseline are the
 task's `scope`; what git does stays in `integration_git.py`. Text from other

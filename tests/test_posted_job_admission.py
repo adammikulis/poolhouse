@@ -10,7 +10,7 @@ from poolhouse.board.client import NodeError
 __all__ = ["board"]
 
 
-NATIVE_TARGETS = ("jobs",)
+NATIVE_TARGETS = ("jobs", "jobs_origin")
 
 
 @pytest.mark.timeout(120, func_only=True)

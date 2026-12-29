@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::live;
+use super::slots::Served;
 use super::policy::{capped, default_estimate, sort_key};
 use super::types::{Config, Lease, Request, Resource, State, MAX_RESOURCES, MAX_TAG};
 use crate::error::{Error, Result};
@@ -56,8 +57,9 @@ pub struct Table {
     pub(crate) local_allocations_unresolved:std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
-fn capacity(cfg: &Config, r: &Resource) -> Option<u64> {
+fn capacity(cfg: &Config, served: &Served, r: &Resource) -> Option<u64> {
     match r {
+        Resource::ModelSlot { model, .. } if !r.exclusive() => Some(served.slots(model)),
         Resource::CpuSlots { .. } => Some(u64::from(cfg.cpu_slots)),
         Resource::MemoryMb { .. } if cfg.memory_mb > 0 => Some(cfg.memory_mb),
         _ => None,
@@ -143,7 +145,7 @@ impl Table {
         }
         for r in &req.resources {
             r.check()?;
-            if let Some(cap) = capacity(cfg, r).filter(|cap| r.amount() > *cap) {
+            if let Some(cap) = capacity(cfg, &Served::default(), r).filter(|cap| r.amount() > *cap) {
                 return Err(over_capacity(r, cap));
             }
         }
@@ -190,7 +192,7 @@ impl Table {
         Ok(())
     }
 
-    fn free_for(&self, l: &Lease, ahead: &[Lease], cfg: &Config, now: u64, foreign: &Foreign) -> bool {
+    fn free_for(&self, l: &Lease, ahead: &[Lease], cfg: &Config, now: u64, foreign: &Foreign, served: &Served) -> bool {
         if self.local_allocations_unresolved.load(std::sync::atomic::Ordering::Acquire) && !super::types::claims_only(&l.resources) {return false;}
         if capped(l, &self.leases, cfg, now) {
             return false;
@@ -203,20 +205,20 @@ impl Table {
             if held.clone().any(|o| o.party() != l.party() && o.resources.iter().any(|x| r.conflicts(x))) {
                 return false;
             }
-            if let Some(cap) = capacity(cfg, r) {
-                let used: u64 = held.flat_map(|o| o.resources.iter()).filter(|x| x.key() == r.key()).map(Resource::amount).sum();
+            if let Some(cap) = capacity(cfg, served, r) {
+                let used: u64 = held.flat_map(|o| o.resources.iter()).filter(|x| r.counts_with(x)).map(Resource::amount).sum();
                 if used + r.amount() > cap {
                     return false;
                 }
             }
-            !ahead.iter().any(|o| o.party() != l.party() && o.resources.iter().any(|x| r.conflicts(x) || (!r.exclusive() && x.key() == r.key())))
+            !ahead.iter().any(|o| o.party() != l.party() && o.resources.iter().any(|x| r.contends(x)))
         })
     }
 
     /// Grant what can be granted, in queue order; a request never overtakes an earlier one
     /// that wants the same resource. ``ended`` are the leases just swept, so a grant onto
     /// resources a dead or expired holder had is recorded as a takeover.
-    pub(super) fn schedule(&mut self, cfg: &Config, now: u64, foreign: &Foreign, ended: &[(Lease, Why)],
+    pub(super) fn schedule(&mut self, cfg: &Config, now: u64, foreign: &Foreign, served: &Served, ended: &[(Lease, Why)],
         reservation: &GrantReservation<'_>) -> Vec<Event> {
         let order: Vec<String> = self.queue(cfg, now).iter().map(|l| l.id.clone()).collect();
         let (mut ahead, mut events) = (Vec::new(), Vec::new());
@@ -224,7 +226,7 @@ impl Table {
             let Some(l) = self.find(&id).cloned() else { continue };
             if (self.local_allocations_unresolved.load(std::sync::atomic::Ordering::Acquire) || !reservation.allows_compute()) &&
                 !super::types::claims_only(&l.resources) {continue;}
-            if !self.free_for(&l, &ahead, cfg, now, foreign) {
+            if !self.free_for(&l, &ahead, cfg, now, foreign, served) {
                 if !capped(&l, &self.leases, cfg, now) {
                     ahead.push(l);
                 }
@@ -236,7 +238,7 @@ impl Table {
             mine.expires_ms = now + mine.ttl_s * 1000;
             let granted = mine.clone();
             for (old, why) in ended.iter().filter(|(o, w)| o.state == State::Held && matches!(w, Why::Expired | Why::DeadHolder) && o.party() != granted.party()) {
-                if old.resources.iter().any(|x| granted.resources.iter().any(|r| r.conflicts(x) || (!r.exclusive() && r.key() == x.key()))) {
+                if old.resources.iter().any(|x| granted.resources.iter().any(|r| r.contends(x))) {
                     events.push(Event::Takeover { from: Box::new(old.clone()), why: *why, to: Box::new(granted.clone()) });
                 }
             }
@@ -293,7 +295,7 @@ impl Table {
         let Some(l) = self.find(id).filter(|l| l.state == State::Queued) else { return (0, 0) };
         let queue = self.queue(cfg, now);
         let place = queue.iter().position(|o| o.id == id).map_or(0, |i| i + 1);
-        let overlap = |o: &Lease| o.resources.iter().any(|x| l.resources.iter().any(|r| r.conflicts(x) || (!r.exclusive() && r.key() == x.key())));
+        let overlap = |o: &Lease| o.resources.iter().any(|x| l.resources.iter().any(|r| r.contends(x)));
         let blocking = self.leases.iter().filter(|o| o.state == State::Held && o.party() != l.party() && overlap(o));
         let remaining = blocking.map(|o| (o.granted_ms + o.estimate_s * 1000).saturating_sub(now) / 1000).max().unwrap_or(0);
         let before: u64 = queue[..place.saturating_sub(1)].iter().filter(|o| overlap(o)).map(|o| o.estimate_s).sum();

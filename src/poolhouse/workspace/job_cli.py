@@ -6,6 +6,7 @@ import argparse
 import json
 from typing import Any
 
+from poolhouse import isolation
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.command import flag
@@ -29,6 +30,13 @@ def _payload(args: argparse.Namespace) -> Any:
     return json.loads(render.body(args.payload))
 
 
+def _submit(args: argparse.Namespace, s: Session) -> Any:
+    spec = _payload(args)
+    if isinstance(spec, dict) and spec.get('origin') == 'own':
+        isolation.require_attended('queuing a job that runs unboxed')
+    return Jobs(s).submit(spec)
+
+
 def _worktrees(args: argparse.Namespace, s: Session) -> Any:
     base = limits.root()
     if args.archive_obsolete:
@@ -45,16 +53,16 @@ def _worktrees(args: argparse.Namespace, s: Session) -> Any:
 
 TABLE = (
     ("job-submit", "create a task of this board (JSON or - for stdin)", [flag("payload")],
-     lambda a, s: Jobs(s).submit(_payload(a))),
+     _submit),
     ("jobs", "the board's jobs and progress metrics", [FOR_AGENT], lambda a, s: Jobs(s).list()),
     ("job", "job lease, checkpoints, proposal and independent review", [flag("id")], lambda a, s: Jobs(s).get(a.id)),
     ("job-subscribe", "receive inbox status changes for a task", [flag("id")], lambda a, s: Jobs(s).subscribe(a.id)),
     ("job-unsubscribe", "stop inbox status changes for a task", [flag("id")], lambda a, s: Jobs(s).unsubscribe(a.id)),
-    ("job-assign", "give a worker the task on the model lease it holds; the worker then claims the allocation printed",
-     [flag("id"), flag("worker"), flag("lease", help="the id of the worker's lease of its model, from `lease_list`"),
+    ("job-assign", "give a worker the task on a model; the worker claims the allocation printed while it holds a slot of that model",
+     [flag("id"), flag("worker"), flag("model", help="the model id the worker's slot names"),
       flag("--capability", dest="capabilities", action="append", default=[], metavar="NAME",
            help="a capability the allocation provides (repeat for each)")],
-     lambda a, s: Jobs(s).assign(a.id, a.worker, a.lease, a.capabilities)),
+     lambda a, s: Jobs(s).assign(a.id, a.worker, a.model, a.capabilities)),
     ("job-claim", "claim a queued task on an allocation made to you", [flag("id"), flag("allocation_id")],
      lambda a, s: Jobs(s).claim(a.id, a.allocation_id)),
     ("job-heartbeat", "renew your working task's lease", [flag("id")], lambda a, s: Jobs(s).heartbeat(a.id)),

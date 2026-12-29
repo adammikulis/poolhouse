@@ -1,4 +1,5 @@
-"""The worker's hold on its model on this device: a `model_slot` lease of the node, taken once the model is served."""
+"""The worker's hold on its model on this device: a `model_slot` lease of the node, held while it runs a job. The node counts them
+against the slots the served server has."""
 
 from __future__ import annotations
 
@@ -7,13 +8,12 @@ import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
 
 from poolhouse.board.client import NodeError
 from poolhouse.board.session import Session
 from poolhouse.workspace import localagent as la, localmodel
 
-__all__ = ["TTL_S", "acquire", "held", "kept", "model_of", "release", "renew"]
+__all__ = ["TTL_S", "acquire", "kept", "model_of", "release", "renew"]
 
 TTL_S = 600
 
@@ -23,14 +23,12 @@ def model_of(agent: la.Agent) -> str:
     return localmodel.model_identity(agent.model_name or agent.model)
 
 
-def acquire(s: Session, agent: la.Agent) -> str:
-    """The id of the model slot lease ``s`` holds for ``agent`` while this process runs; RuntimeError when another
-    session holds the slot of that model on this device."""
+def acquire(s: Session, agent: la.Agent) -> str | None:
+    """The id of the model slot lease ``s`` holds for ``agent`` while this process runs, or None while every slot of that model on
+    this device is held."""
     got = s.call("lease_acquire", resources=[{"type": "model_slot", "model": model_of(agent), "context": agent.ctx, "parallel": 1}],
                  ttl_s=TTL_S, pid=os.getpid(), wait=False)
-    if got.get("state") == "busy":
-        raise RuntimeError(f"another session holds {model_of(agent)} on this device: {', '.join(str(b) for b in got.get('blockers', []))}")
-    return str(got["id"])
+    return None if got.get("state") == "busy" else str(got["id"])
 
 
 def renew(s: Session, lease: str) -> None:
@@ -45,7 +43,7 @@ def release(s: Session, lease: str) -> None:
 
 @contextmanager
 def kept(s: Session, lease: str, *, every_s: float = TTL_S / 5) -> Iterator[None]:
-    """Renew the slot lease on a thread while the block runs, so a long task does not outlive its slot."""
+    """Renew the slot lease on a thread while the block runs, so a long task does not outlive its slot, and give it up at the end."""
     done = threading.Event()
 
     def renewing() -> None:
@@ -60,12 +58,4 @@ def kept(s: Session, lease: str, *, every_s: float = TTL_S / 5) -> Iterator[None
     finally:
         done.set()
         watcher.join(timeout=2)
-
-
-def held(s: Session, worker: str) -> dict[str, Any] | None:
-    """The model slot lease ``worker`` holds on this board now, or None."""
-    for lease in s.call("lease_list")["leases"]:
-        if lease["state"] == "held" and lease["holder"] == f"{s.board}/{worker}" \
-                and any(r["type"] == "model_slot" for r in lease["resources"]):
-            return dict(lease)
-    return None
+        release(s, lease)

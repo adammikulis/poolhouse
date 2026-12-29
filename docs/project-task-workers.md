@@ -4,11 +4,12 @@ Coding workers consume structured task assignments on the board. Room messages d
 they do not start jobs. A registered parent session runs
 `poolhouse-workspace agent schedule WORKER_NAME --agent PARENT`, and the maintained coding
 launcher runs `poolhouse.workspace.localcoding` for the saved worker. A worker is a registered session that holds a
-`model_slot` lease of its model; its checkout, branch and baseline are the task's `scope`.
+`model_slot` lease of its model while it runs a task, and none while it waits; its checkout, branch and baseline are the
+task's `scope`.
 
 The scheduler runs as the parent's own session. It selects queued tasks whose dependencies are completed and whose
-model and capability requirements match the model lease the worker holds and its configuration, and assigns the
-oldest one to the worker with `job-assign`; the allocation it prints is what the worker claims. A task is eligible
+model and capability requirements match the worker's configured model and role, and assigns the oldest one to the
+worker on that model with `job-assign`; the allocation it prints is what the worker claims. A task is eligible
 when it names the worker, was created by the worker's parent, or names no one. Only the session that started the
 worker, or the creator of a task that names it, manages it, and a worker never manages itself. Blocked tasks require
 authorized resumption; the scheduler does not retry them automatically. The project is the saved worker's source; it
@@ -18,7 +19,7 @@ Each task gets a branch and a sibling Git worktree beside the saved source check
 source HEAD. Uncommitted changes in other task worktrees remain separate. The task's `scope` on the board records the
 owner, worker, source path, execution path, branch and baseline; the parent reserves the checkout when it assigns the
 task, and the worker's claim creates it and holds it as `worktree` and `branch` claims. The task's `allocation` record
-keeps the model lease, the worker's execution configuration, the broker's runtime and the scheduler's process.
+keeps the worker's execution configuration, the broker's runtime and the scheduler's process.
 Native tools receive the scope's execution path; task descriptions cannot select another path.
 
 The worker reloads its own session's token file before each task transition, heartbeats its task lease,

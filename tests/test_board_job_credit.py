@@ -1,7 +1,7 @@
 """Credits on the board require independent review evidence and a stable board scope."""
 
 import pytest
-from job_kit import accepted, board as _board_fixture, model_lease, proposed
+from job_kit import MODEL, accepted, board as _board_fixture, model_lease, proposed
 
 from poolhouse.board.client import Denied
 from poolhouse.board.session import Session
@@ -109,9 +109,10 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
     reviewed(board)
     job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     second = board.node.member('second-model', parent=board.lead)
-    lease = model_lease(board.node, second, model)
+    board.node.session(board.worker).call('lease_release', id=board.lease)  # the first worker's run ended: its slot is free
+    model_lease(board.node, second, model)
     task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
-    allocation = board.jobs(board.lead).assign(task['id'], second.name, lease, ['coding'])
+    allocation = board.jobs(board.lead).assign(task['id'], second.name, model, ['coding'])
     work = board.jobs(second)
     work.claim(task['id'], allocation['allocation_id'])
     work.finish(task['id'], {'artifacts': {'next.json': 'b' * 64},
@@ -137,7 +138,7 @@ def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_reco
     member = board.node.member('review-member')
     task = board.jobs(board.lead).submit({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
                                            'source_key': 'independent-member'})
-    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, board.lease, ['coding'])
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, MODEL, ['coding'])
     work = board.jobs(board.worker)
     work.claim(task['id'], allocation['allocation_id'])
     work.finish(task['id'], {'artifacts': {'reviewed.json': 'd' * 64},
@@ -158,9 +159,9 @@ def test_model_switch_binds_live_family_without_moving_historical_awards(board, 
                                                         'checks': [{'name': 'Worker claim', 'passed': True}]})
     board.jobs(board.lead).review(board.task['id'], accepted())
     award = job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
-    lease = model_lease(board.node, board.worker, 'gemma')
+    model_lease(board.node, board.worker, 'gemma')
     task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'model-switch'})
-    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, 'gemma', ['coding'])
     board.jobs(board.worker).claim(task['id'], allocation['allocation_id'])
     result = standing(board, board.worker, ledger)
     assert result['own']['family_id'] == 'gemma' and result['own']['economy']['balance'] == 0

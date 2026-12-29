@@ -8,19 +8,19 @@ The agents' task commands run on the node (`docs/node.md`, "The task board"): `j
 `review_task`. A task belongs to the board it is made on, which is its project; a task of another device counts only
 for a device on the landing list.
 
-A parent gives a worker a task with `job-assign ID WORKER LEASE`, where LEASE is the worker's lease of its model
-(`lease_list`); the answer's `allocation_id` is what the worker claims. The claim holds a two-minute `task` lease of
-the node that `job-heartbeat` renews; a lease that is not renewed is recovered by an independent session (`recover`),
-which spends one retry. A submission is stamped with the model of the lease and the worker's registration, and its
-review names the exact proposal. Any other session reviews. A task with a reserved scope stays `accepted` until its landing is
+A parent gives a worker a task with `job-assign ID WORKER MODEL`, where MODEL is the model the worker's slot names; the
+answer's `allocation_id` is what the worker claims while it holds a `model_slot` lease of that model. The claim holds a
+two-minute `task` lease of the node that `job-heartbeat` renews; a lease that is not renewed is recovered by the job's
+maker, the worker's parent or the person (`recover`), which spends one retry. A submission is stamped with the allocated
+model and the worker's registration, and its review names the exact proposal. A task with a reserved scope stays `accepted` until its landing is
 recorded with `job_complete`; the credit of an independent review is recorded in the encrypted work ledger under the
 board's id.
 
 The person's Jobs page is on the node too: the UI daemon reads and writes it as the person's own session on the board
 (`docs/node.md`, "The person's session"), so a task made by `job-submit` and a task made on the page are the same row.
 The local project task workers (scheduler, worktrees, integration, source recovery) and `job-integrate` run on the
-node as well: a worker is a registered session that holds a `model_slot` lease, its checkout, branch and baseline are
-the task's `scope`, and the integration, attempt, event, allocation and evidence records are kept on the task
+node as well: a worker is a registered session that holds a `model_slot` lease while it runs a task, its checkout, branch and
+baseline are the task's `scope`, and the integration, attempt, event, allocation and evidence records are kept on the task
 (`job_record`, `docs/project-task-workers.md`).
 
 Open **Jobs** in the main UI to inspect structured work. Search or filter by status, select
@@ -31,10 +31,12 @@ available for discussion; a discussion message does not acquire a task or resour
 A person creates a task with a title and explicit acceptance criteria (`job-submit`, or the Jobs page). The node
 keeps it as `task` entries of the board, stamped with the session that wrote each one: the task, its assignments and
 allocations, leases, checkpoints, proposals, artifacts and reviews. A source key deduplicates an identical task;
-reusing it for a different specification is refused.
+reusing it for a different specification is refused. The specification's `origin` is `own` when its words are the poster's
+own and hold no outside content: the Jobs page posts it so, `job-submit` takes it from an attended main session, and a job without
+it, such as one the issue pump posts, is `outside`. `docs/node.md`, "Origin", says which jobs are `boxed`.
 
 Workers claim with `job-claim ID ALLOCATION_ID` for the allocation the scheduler assigned. The node checks that the
-worker was assigned the task and still holds the model lease of this device that the allocation names, then takes the
+worker was assigned the task and holds a slot of the allocated model on this device, then takes the
 claim lease `task` for it; the scheduler offers a worker only queued tasks whose dependencies are completed and whose
 capabilities its configuration provides. Execution uses the scheduler's prepared worktree and immutable baseline,
 never a path from the task description. Models and harnesses are task provenance; balances belong to the
@@ -49,8 +51,9 @@ then do they become completed. Reviewers
 are sessions of the task's board and never review their own work. Rejected work and
 infrastructure blockage are separate outcomes.
 
-Any other session of the board reviews a task, and a worker needs only an assignment that names it and the model lease it holds. A
-worker never reviews its own task. There is no stricter mode to switch to: a pool member's session uses every task feature.
+Any other session of the board reviews a task, and a worker needs only an assignment that names it and a slot of the allocated
+model. Neither a worker nor a session it started reviews its task. There is no stricter mode to switch to: a pool member's session
+uses every task feature.
 
 Expired working leases require **Recover expired lease**. Blocked work requires
 **Authorize resume**, with a reason describing the changed condition. These actions preserve
@@ -74,11 +77,11 @@ resume (`id`, `reason`), and credit retry (`id`). Fleet authenticates the browse
 workspace person identity stays server-side. Browser requests cannot supply worker tokens,
 claim resource allocations, or grant project permissions.
 
-Agents use the maintained workspace CLI (`job-submit JSON`, `tasks`, `task ID`, `job-assign ID WORKER LEASE`,
+Agents use the maintained workspace CLI (`job-submit JSON`, `tasks`, `task ID`, `job-assign ID WORKER MODEL`,
 `job-claim ID ALLOCATION`, `job-heartbeat ID`, `job-checkpoint ID JSON`, `job-finish ID JSON`,
 `job-review ID JSON` and `job-credit ID`). JSON payloads can be read from stdin with `-`. The corresponding
 `workspace_job*` MCP tools run as the launcher's registered session; they cannot create tasks or grant
-permissions. Claims require an allocation the worker was assigned on a model lease it still holds. Review uses the
+permissions. Claims require an allocation made to the worker and a slot of its model. Review uses the
 same independent-review and idempotent outcome adapter as the person UI; a locked credit store leaves the saved
 review intact and reports pending credit.
 

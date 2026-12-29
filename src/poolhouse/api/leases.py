@@ -51,7 +51,7 @@ def gpu() -> Resource:
 
 
 def model_slot(model: str, *, context: int = 0, parallel: int = 0, draft: str = "") -> Resource:
-    """A served model in one shape; one holder per device and model."""
+    """A served model in one shape; held by as many at once as its server has slots, however the model is spelled."""
     return {"type": "model_slot", "model": model, "context": context, "parallel": parallel, "draft": draft}
 
 

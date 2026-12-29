@@ -24,8 +24,8 @@ pub const METHODS: [&str; 17] = [
 pub const HEARTBEAT_S: u64 = 120;
 pub const MAX_JOBS: usize = 5000;
 const OPS: [&str; 12] = ["submit", "watch", "assign", "claim", "checkpoint", "finish", "review", "block", "ready", "scope", "record", "complete"];
-pub const KEYS: [&str; 43] = [
-    "op", "job", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
+pub const KEYS: [&str; 44] = [
+    "op", "job", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "origin", "who", "on",
     "worker", "lease", "assign", "model", "at", "summary", "progress", "commit", "environment", "artifacts", "checks", "usage", "provenance",
     "observed", "proposal", "proposal_hash", "accepted", "outcome", "reason", "verified_usage", "quality", "review", "kind", "expired",
     "transition", "mode", "scope", "rid", "record", "landed",
@@ -33,11 +33,11 @@ pub const KEYS: [&str; 43] = [
 
 pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
-        "job_submit" => &["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"],
+        "job_submit" => &["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "origin"],
         "job_list" => &[],
         "job_get" | "job_beat" | "job_watchers" | "job_admit" => &["job"],
         "job_watch" => &["job", "on", "who"],
-        "job_assign" => &["job", "worker", "lease", "capabilities"],
+        "job_assign" => &["job", "worker", "model", "capabilities"],
         "job_claim" => &["job", "assign"],
         "job_checkpoint" => &["job", "summary", "progress", "commit", "environment"],
         "job_finish" => &["job", "artifacts", "checks", "usage", "summary", "provenance"],
@@ -207,6 +207,9 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
             names(map, "assignees")?;
             names(map, "reviewers")?;
             limits(map)?;
+            if !matches!(line(map, "origin", 16)?, "" | "own" | "person" | "outside") {
+                return bad("a job's origin is own, person or outside");
+            }
         }
         "watch" => {
             flag(map, "on")?;
@@ -215,8 +218,8 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
             }
         }
         "assign" => {
-            if !valid_name(line(map, "worker", 48)?) || line(map, "model", 256)?.is_empty() || line(map, "lease", 64)?.is_empty() {
-                return bad("an assignment names a worker and the model lease it runs on");
+            if !valid_name(line(map, "worker", 48)?) || line(map, "model", 256)?.is_empty() {
+                return bad("an assignment names a worker and the model it runs on");
             }
             lines(map, "capabilities", 32, 500, true)?;
         }

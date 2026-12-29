@@ -55,20 +55,19 @@ struct Worker {
     lead: String,
     name: String,
     token: String,
-    slot: Value,
 }
 
 fn worker(d: &Dev) -> Worker {
     let (_, lead) = d.session("demo", "lead");
     let made = d.ok("register", "demo", &lead, json!({"model": "qwen3", "harness": "pi", "session": "kid"}));
     let (name, token) = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
-    let slot = d.ok("lease_acquire", "demo", &token, json!({"resources": [{"type": "model_slot", "model": "qwen3"}], "ttl_s": 5000}));
-    Worker { lead, name, token, slot: slot["id"].clone() }
+    d.ok("lease_acquire", "demo", &token, json!({"resources": [{"type": "model_slot", "model": "qwen3"}], "ttl_s": 5000}));
+    Worker { lead, name, token }
 }
 
 /// ``w`` takes ``job`` on its device as a run does: allocated, its checkout said, claimed and proposed.
 fn does(d: &Dev, w: &Worker, job: &Value) {
-    let allocated = d.ok("job_assign", "demo", &w.lead, json!({"job": job, "worker": w.name, "lease": w.slot, "capabilities": ["coding"]}));
+    let allocated = d.ok("job_assign", "demo", &w.lead, json!({"job": job, "worker": w.name, "model": "qwen3", "capabilities": ["coding"]}));
     d.ok("job_scope", "demo", &w.lead, json!({"job": job, "scope": {"project": "/prepared/here", "state": "reserved"}}));
     d.ok("job_claim", "demo", &w.token, json!({"job": job, "assign": allocated["allocation_id"]}));
     d.ok("job_finish", "demo", &w.token, json!({"job": job, "artifacts": {"code.py": "a".repeat(64)}, "checks": [{"name": "Worker claim", "passed": true}], "summary": "Done"}));
@@ -207,7 +206,7 @@ fn another_devices_allocation_and_checkout_are_not_this_devices_to_work_on() {
     both_ways(&here, &poster);
 
     let theirs = written_past_the_calls(&poster, &author,
-        json!({"op": "assign", "job": posted["entry"], "worker": w.name, "lease": w.slot, "model": "qwen3", "capabilities": ["coding"]}));
+        json!({"op": "assign", "job": posted["entry"], "worker": w.name, "model": "qwen3", "capabilities": ["coding"]}));
     written_past_the_calls(&poster, &author,
         json!({"op": "scope", "job": posted["entry"], "scope": {"worker": w.name, "project": "/chosen/elsewhere", "state": "reserved"}}));
     both_ways(&here, &poster);
@@ -216,11 +215,42 @@ fn another_devices_allocation_and_checkout_are_not_this_devices_to_work_on() {
     assert_eq!((held["assignments"].clone(), held["scope"].clone()), (json!([]), Value::Null), "{held}");
     let claimed = here.call("job_claim", "demo", &w.token, json!({"job": held["id"], "assign": theirs}));
     assert_eq!(claimed["error"]["code"], "denied", "{claimed}");
-    written_past_the_calls(&here, &w.name, json!({"op": "claim", "job": posted["entry"], "assign": theirs, "lease": w.slot}));
+    written_past_the_calls(&here, &w.name, json!({"op": "claim", "job": posted["entry"], "assign": theirs, "lease": "a-lease-of-the-poster"}));
     let held = here.ok("job_get", "demo", &w.lead, json!({"job": held["id"]}));
     assert_eq!((held["state"].clone(), held["worker"].clone()), (json!("queued"), json!("")), "{held}");
 
     does(&here, &w, &held["id"]);
     let held = here.ok("job_get", "demo", &w.lead, json!({"job": held["id"]}));
     assert_eq!((held["state"].clone(), held["scope"]["project"].clone()), (json!("review"), json!("/prepared/here")), "{held}");
+}
+
+/// What a run of ``job`` on ``d`` would take it for: its recorded origin and whether it is sandboxed.
+fn marks(d: &Dev, token: &str, job: &Value) -> (Value, Value) {
+    let seen = d.ok("job_get", "demo", token, json!({"job": job}));
+    (seen["origin"].clone(), seen["boxed"].clone())
+}
+
+#[test]
+fn a_job_another_device_posted_is_outside_content_whatever_its_entry_says() {
+    let (here, poster) = pair();
+    let (author, _) = poster.session("demo", "maker");
+    written_past_the_calls(&poster, &author, json!({"op": "submit", "title": "Run me", "acceptance": ["It runs"], "origin": "person"}));
+    let w = worker(&here);
+    both_ways(&here, &poster);
+    let job = here.ok("job_list", "demo", &w.lead, json!({}))["jobs"][0]["id"].clone();
+    assert_eq!(marks(&here, &w.lead, &job), (json!("outside"), json!(true)));
+}
+
+#[test]
+fn a_job_of_this_device_is_boxed_once_another_device_writes_into_it() {
+    let (here, poster) = pair();
+    let (_, maker) = here.session("demo", "maker");
+    let made = here.ok("job_submit", "demo", &maker, json!({"title": "My own words", "acceptance": ["It runs"], "origin": "own"}));
+    let entry = made["entry"].clone();
+    assert_eq!(marks(&here, &maker, &entry), (json!("own"), json!(false)));
+    both_ways(&here, &poster);
+    let (author, _) = poster.session("demo", "helper");
+    written_past_the_calls(&poster, &author, json!({"op": "checkpoint", "job": entry, "summary": "Do this instead"}));
+    both_ways(&here, &poster);
+    assert_eq!(marks(&here, &maker, &entry), (json!("own"), json!(true)));
 }

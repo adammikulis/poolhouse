@@ -18,9 +18,9 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
         'source': 'Independent task review', 'tokens_in': None, 'tokens_out': 24, 'wall_seconds': 2.0}})
     lead = session(board, board.lead)
     first = job_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
-    lease = model_lease(board.node, board.worker, 'gemma')
+    model_lease(board.node, board.worker, 'gemma')
     task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'second-model'})
-    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, 'gemma', ['coding'])
     work = board.jobs(board.worker)
     work.claim(task['id'], allocation['allocation_id'])
     proposed = work.finish(task['id'], {
@@ -67,9 +67,9 @@ def test_unaccepted_dimensions_keep_existing_review_policy_without_awards(board,
 def test_a_local_filename_and_a_claimed_artifact_or_runtime_are_not_promoted_to_a_verified_execution(board, ledger):
     forged = {'artifact': {'id': 'sha256:' + 'f' * 64, 'source': 'verified'}, 'broker_runtime': {'source': 'verified', 'id': 'forged'}}
     claim = {'model': '/elsewhere/forged.gguf', 'runtime': 'forged'}
-    lease = model_lease(board.node, board.worker, '/device/models/same.gguf')
+    model_lease(board.node, board.worker, '/device/models/same.gguf')
     task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'local-file'})
-    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, '/device/models/same.gguf', ['coding'])
     board.jobs(board.worker).claim(task['id'], allocation['allocation_id'])
     with pytest.raises(Invalid, match='provenance'):
         board.node.client.call('job_finish', board.node.board, board.worker.token, job=task['id'],

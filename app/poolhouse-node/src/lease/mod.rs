@@ -12,6 +12,7 @@ pub mod live;
 pub mod merge;
 pub mod policy;
 pub mod rpc;
+pub mod slots;
 pub mod table;
 pub mod types;
 
@@ -43,6 +44,8 @@ pub struct Leases {
     pub holders: holders::Holders,
     path: PathBuf,
     config_path: PathBuf,
+    /// The serve broker's record of the servers up, beside the state folder of an account's node (`node`).
+    servers: Option<PathBuf>,
     /// The bytes of the configuration file the settings came from; None when there was none.
     config_raw: Option<Vec<u8>>,
     /// The leases the file holds, serialised: a change that leaves them as they are writes nothing.
@@ -72,7 +75,8 @@ impl Leases {
         };
         table.next_seq = table.next_seq.max(table.leases.iter().map(|l| l.seq).max().map_or(0, |s| s + 1));
         let saved = serde_json::to_vec(&table.leases)?;
-        Ok(Leases { activity, allocation_fence, allocation_parent:None, cfg, table, holders: holders::Holders::open(dir)?, path: dir.join(TABLE_FILE), config_path: dir.join(CONFIG_FILE), config_raw, saved, clock: Box::new(wall_ms), deferred: false, pending: Vec::new() })
+        let servers = dir.file_name().filter(|n| *n == "node").and(dir.parent()).map(|p| p.join("servers.json"));
+        Ok(Leases { activity, allocation_fence, allocation_parent:None, cfg, table, holders: holders::Holders::open(dir)?, path: dir.join(TABLE_FILE), config_path: dir.join(CONFIG_FILE), servers, config_raw, saved, clock: Box::new(wall_ms), deferred: false, pending: Vec::new() })
     }
 
     /// Take the settings from the configuration file again when its bytes are not the ones they came from: a file that is gone
@@ -160,7 +164,8 @@ impl Leases {
         ended.extend(self.table.yield_to(foreign));
         let mut events = {
             let reservation = self.activity.reserve_grants().map_err(activity_error)?;
-            self.table.schedule(&self.cfg, now, foreign, &ended, &reservation)
+            let served = slots::Served::read(self.servers.as_deref());
+            self.table.schedule(&self.cfg, now, foreign, &served, &ended, &reservation)
         };
         events.extend(ended.into_iter().map(|(l, why)| Event::Ended(l, why)));
         if !events.is_empty() {

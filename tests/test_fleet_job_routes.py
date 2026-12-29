@@ -20,6 +20,7 @@ def test_person_creates_native_graph_task_without_browser_credentials(tasks_ui):
     code, task, _ = post(server, {'spec': {'title': 'Replay', 'acceptance': ['Replay passes']}})
     session = person_session(node)
     assert code == 200 and task['created_by'] == session.name
+    assert (task['origin'], task['boxed']) == ('person', False)
     assert Jobs(session).get(task['id'])['state'] == 'queued'
     code, result, _ = server.call('/ui/jobs')
     assert code == 200 and len(result['jobs']) == 1

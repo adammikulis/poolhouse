@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import time
 from pathlib import Path
 from typing import Any
@@ -17,14 +16,14 @@ from poolhouse.workspace.job_scheduler import execution_config
 __all__ = ["assigned", "run"]
 
 
-def assigned(s: Session, runner: la.Agent, slot: str) -> dict[str, Any] | None:
-    """The oldest queued task assigned to this worker on its model slot lease, with its allocation, or None."""
-    found = []
+def assigned(s: Session, runner: la.Agent) -> dict[str, Any] | None:
+    """The oldest queued task assigned to this worker on the model it runs, with its allocation, or None."""
+    found, model = [], localslot.model_of(runner)
     for task in Jobs(s).list()['jobs']:
         if task['state'] != 'queued':
             continue
         for assignment in reversed(task['assignments']):
-            if assignment['worker'] == runner.identity and assignment['lease'] == slot:
+            if assignment['worker'] == runner.identity and assignment['model'] == model:
                 found.append({'job': task['id'], 'allocation_id': assignment['id'], 'created_at': task['created_at'],
                               'allocations': task['allocations']})
                 break
@@ -39,9 +38,9 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
 
 
 def run(base: Path, name: str) -> None:
-    """Execute assigned jobs until the worker's maintained stop flag is set."""
+    """Execute assigned jobs until the worker's maintained stop flag is set. A slot of the model is held only while a job runs."""
     status = la.Status(base, name)
-    held, slot, keeper = None, '', contextlib.ExitStack()
+    held = None
     try:
         while not la.stop_file(base, name).exists():
             if la.pause_file(base, name).exists():
@@ -56,32 +55,33 @@ def run(base: Path, name: str) -> None:
             s = la.session_of(agent)
             if held is None:
                 held = localloop.lease_model(agent)
-                slot = localslot.acquire(s, agent)
-                keeper.enter_context(localslot.kept(s, slot))
-                status.update(lease=held.lease, slot=slot)
-            allocation = assigned(s, agent, slot)
+                status.update(lease=held.lease)
+            allocation = assigned(s, agent)
             if not allocation:
                 status.update(state='idle', detail='Waiting for a task assignment')
                 time.sleep(1)
                 continue
-            status.update(state='working', detail='Executing project task', task=allocation['job'])
             _verified(agent, allocation)
+            slot = localslot.acquire(s, agent)
+            if slot is None:
+                status.update(state='waiting', detail=f'Waiting for a free slot of {localslot.model_of(agent)}', task=allocation['job'])
+                time.sleep(1)
+                continue
+            status.update(state='working', detail='Executing project task', task=allocation['job'], slot=slot)
 
             def native(task, project, stopped, checkpoint, bound=(agent, s)):
                 runner, board = bound
                 return job_coding.perform(board, base, runner, task, job_coding.Run(project, stopped, checkpoint))
 
-            outcome = job_runtime.execute(s, base, allocation['job'], allocation['allocation_id'], native,
-                                           stopped=lambda: la.stop_file(base, name).exists(),
-                                           wall_s=localloop.caps_of(agent).seconds)
+            with localslot.kept(s, slot):
+                outcome = job_runtime.execute(s, base, allocation['job'], allocation['allocation_id'], native,
+                                               stopped=lambda: la.stop_file(base, name).exists(),
+                                               wall_s=localloop.caps_of(agent).seconds)
             status.update(state=outcome.get('state', 'review'), detail=outcome.get('blocked_reason', 'Awaiting independent review'),
-                          task=allocation['job'])
+                          task=allocation['job'], slot='')
     finally:
         status.update(state='stopped', detail='Project worker stopped')
-        keeper.close()
         try:
-            if slot:
-                localslot.release(la.session_of(la.load(base, name)), slot)
             if held is not None:
                 held.release()
         except (NodeError, OSError, RuntimeError) as error:
