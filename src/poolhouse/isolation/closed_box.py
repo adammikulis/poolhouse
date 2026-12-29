@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import files, home
+from poolhouse import files, home, safelaunch
 from poolhouse.isolation.pipe_serving import PipeConnection, PipeServer
 from poolhouse.isolation.profile import base_python, git_directory
 from poolhouse.isolation.refusals import IsolationRefused
@@ -46,6 +46,8 @@ class Programs:
     """The harness's own files where they are (`_harness_files`), and ``install`` where the box reads them."""
     install: str
     git: str
+    node: str = ""
+    """The folder of a Node install (`_node_root`), or empty; a box sees it at a drive letter, since Node resolves every path from its root."""
 
     def of(self, program: str, was: str) -> str:
         """Where the box reads ``program``, which was ``was`` (the harness's binary) or a program of its own."""
@@ -100,6 +102,16 @@ def _git_root(folder: str) -> str:
                            "without copying your files around it; put a Git for Windows installation first on PATH.")
 
 
+def _node_root() -> str:
+    """The folder of the Node install on ``PATH``: ``node.exe`` with the npm it comes with. Empty for a lone ``node.exe`` or a shim, since what lies
+    around one is not Node's."""
+    if not (found := safelaunch.which("node")):
+        return ""
+    root = Path(os.path.realpath(found)).parent
+    whole = (root / "node.exe").is_file() and (root / "node_modules" / "npm" / "bin" / "npm-cli.js").is_file()
+    return str(root) if whole and not _shared(str(root)) else ""
+
+
 def programs(binary: str, python: str, git: str) -> Programs:
     """The files of the harness ``binary``, the interpreter ``python`` and the folder ``git`` of a git, copied where a box cannot read them."""
     real = os.path.realpath(binary)
@@ -114,7 +126,8 @@ def programs(binary: str, python: str, git: str) -> Programs:
         root = _git_root(git)
         within = os.path.relpath(os.path.realpath(git), root)
         git = str(Path(_mirrored(root)) / ("cmd" if within.startswith("..") else within))   # a shim's folder is not in the install
-    return Programs(interpreter, copied, install, tree, git)
+    node = _node_root()
+    return Programs(interpreter, copied, install, tree, git, _mirrored(node, ("node_modules",)) if node else "")
 
 
 class Drives:
@@ -239,6 +252,7 @@ class View:
     mirrored: str = ""
     git: str = ""
     helper: tuple[str, ...] = ()
+    node: str = ""
 
 
 def view(closed: bool, parts: Any, harness: tuple[str, str], port: int, folders: tuple[str, Path]) -> View:
@@ -253,7 +267,7 @@ def view(closed: bool, parts: Any, harness: tuple[str, str], port: int, folders:
     relay = Relay(port, parts.admission.box, parts.admission)
     relay.start()
     parts.stack.append(relay)
-    drives = Drives(stage, str(agent_home))
+    drives = Drives(stage, str(agent_home), *([made.node] if made.node else []))
     parts.stack.append(drives)
     script = agent_home / "bin" / "relay.py"
     for path, text in ((agent_home / "lib" / "sitecustomize.py", Path(windows_python.__file__).read_text(encoding="utf-8")), (script, relay.script)):
@@ -262,4 +276,5 @@ def view(closed: bool, parts: Any, harness: tuple[str, str], port: int, folders:
         path.chmod(stat.S_IRUSR)
     # the harness is run by the copy the box reads
     return View(relay.local, made.python, made.install, Path(drives.seen(str(agent_home))), lambda program: made.of(program, binary), drives.seen,
-                (drives.seen(str(agent_home / "lib")),), made.python, made.git, relay.helper(made.python, drives.seen(str(script))))
+                (drives.seen(str(agent_home / "lib")),), made.python, made.git, relay.helper(made.python, drives.seen(str(script))),
+                drives.seen(made.node) if made.node else "")
