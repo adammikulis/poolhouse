@@ -431,3 +431,46 @@ def test_an_offline_install_takes_its_extras_from_the_wheels_beside_it(tmp_path)
         got = subprocess.run([str(python), "-c", f"import {one.module}"],
                              capture_output=True, text=True, timeout=120)
         assert got.returncode == 0, f"{one.extra} did not install: {got.stderr}"
+
+
+# The installer's app mode from an offline zip, with the setup it starts recorded in place of running it.
+INSTALLS_THE_APP = r"""
+$ErrorActionPreference = "Stop"
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:POOLHOUSE_PS1, [ref]$null, [ref]$null)
+$app = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Install-App' }, $true)
+Invoke-Expression $app.Extent.Text
+function Step($what) { }
+function Show-PathHint($dir) { "hint: $dir" }
+function Open-Firewall { }
+function Start-Process($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru) {
+    Write-Host ("ran: " + (Split-Path -Leaf $FilePath) + " " + ($ArgumentList -join " "))
+    return [pscustomobject]@{ ExitCode = [int]$env:POOLHOUSE_SETUP_EXIT }
+}
+$offZip = $env:POOLHOUSE_OFFLINE_ZIP
+Install-App
+"""
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="pwsh is not on this machine")
+@pytest.mark.parametrize("named, exit_code", [("", 0), ("chosen", 0), ("", 2)], ids=["default", "named", "setup fails"])
+def test_the_windows_app_install_runs_the_installer_and_copies_nothing_beside_it(tmp_path, named, exit_code):
+    """The installer carries the daemon and the `poolhouse` command, so the script runs it and adds no second daemon."""
+    archive = tmp_path / "release.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("Poolhouse_1.0.0_x64-setup.exe", "stands for the installer")
+        zipped.writestr("poolhouse-headless.exe", "the daemon alone")
+    local = tmp_path / "local"
+    local.mkdir()
+    chosen = str(tmp_path / named) if named else ""
+    done = subprocess.run(["pwsh", "-NoProfile", "-Command", INSTALLS_THE_APP], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "POOLHOUSE_PS1": str(REPO / "packaging" / "install.ps1"), "LOCALAPPDATA": str(local),
+                               "TEMP": str(tmp_path), "POOLHOUSE_OFFLINE_ZIP": str(archive), "POOLHOUSE_DEST": chosen,
+                               "POOLHOUSE_SETUP_EXIT": str(exit_code)})
+    wanted = chosen or str(local / "Poolhouse")
+    assert f"ran: Poolhouse_1.0.0_x64-setup.exe /S{f' /D={chosen}' if chosen else ''}" in done.stdout, done.stdout + done.stderr
+    assert not (local / "Programs").exists() and not (Path(wanted) / "poolhouse-headless.exe").exists()
+    if exit_code:
+        assert done.returncode != 0 and "exited with 2" in done.stdout + done.stderr, done.stdout + done.stderr
+    else:
+        assert done.returncode == 0 and f"hint: {wanted}" in done.stdout, done.stdout + done.stderr
