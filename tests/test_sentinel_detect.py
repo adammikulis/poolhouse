@@ -20,10 +20,7 @@ from poolhouse.sentinel.permit import Permit
 from poolhouse.sentinel.rails import RailWatch
 from poolhouse.sentinel.rates import Abuse, AbuseLimits, MemberLimits, MemberWatch, ToolMix, Windows
 from poolhouse.sentinel.servers import exe_mismatches, unmanaged_findings
-
-
-def grant(action, subject):
-    return permit.mint(action, subject, env={})
+from tests.kit.grant_helpers import grant
 
 
 @pytest.fixture
