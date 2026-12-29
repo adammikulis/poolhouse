@@ -31,6 +31,7 @@ from poolhouse import (
     isolation,
     lead_bridge,
     leasetable,
+    member_model,
     modelid,
     opencode_install,
     pinned_tool,
@@ -69,7 +70,7 @@ from poolhouse.serve.backend import ServerFailed, ServerSpec, flags_of
 from poolhouse.serve.binary import BinaryNotFound
 from poolhouse.serve.manager import default_manager
 from poolhouse.serve.matching import model_matches
-from poolhouse.serve.named import named as named_server
+from poolhouse.serve.named import named as named_server, names_a_device
 from poolhouse.serve.ports import DEFAULT_HOST
 from poolhouse.serve.recent import note
 from poolhouse.serve.serving import Config, Serving, drafted, said_cache, served, serving_params
@@ -142,15 +143,15 @@ def parser(name: str, what: str, port: int, slots: int) -> argparse.ArgumentPars
     ap = argparse.ArgumentParser(
         prog=f"poolhouse-{name}", allow_abbrev=False,
         description=f"{what} on a model this machine serves. Everything after `--` goes to {name}.",
-        usage=f"poolhouse-{name} {{MODEL | --on URL}} [--port N] [--slots N] [--ctx N] [--permissions PROFILE] [--execution-mode MODE] [--name L] "
+        usage=f"poolhouse-{name} {{MODEL | --on URL | [MODEL] --on DEVICE}} [--port N] [--slots N] [--ctx N] [--permissions PROFILE] [--execution-mode MODE] [--name L] "
               f"[--as AGENT] [--project DIR] [--orders-from AGENT] [--no-profile] [--draft HEAD] [--sandbox [--read DIR] [--toolchain DIR]] "
               f"[--{name} PATH] [-- {name} arguments]")
     ap.add_argument("model", nargs="?", default="",
                     help=f"the model file or a name poolhouse models finds (default: {PREFERRED_MODEL} when installed and it fits at "
                          f"{PREFERRED_WINDOW:,} tokens, else {DEFAULT_MODEL})")
-    ap.add_argument("--on", metavar="URL", default="",
-                    help="a server already running, e.g. http://127.0.0.1:8080; it is left running "
-                         "and no model is named")
+    ap.add_argument("--on", metavar="URL|DEVICE", default="",
+                    help="a server already running, e.g. http://127.0.0.1:8080 (left running; no model is named), or a device of this "
+                         "pool by name or fingerprint, whose served model to use (name the model when it serves several)")
     ap.add_argument("--port", type=int, default=port)
     ap.add_argument("--slots", type=int, default=slots,
                     help="conversations the server holds at once (default: %(default)s)")
@@ -161,8 +162,12 @@ def parser(name: str, what: str, port: int, slots: int) -> argparse.ArgumentPars
     ap.add_argument("--execution-mode", choices=coding_policy.EXECUTION_MODES, default=coding_policy.EXECUTE,
                     help="plan inspects without applying changes; execute uses the selected permissions")
     ap.add_argument("--sandbox", action="store_true",
-                    help="run on a copy of the git project inside an operating-system sandbox that reaches no network beyond this computer; changes are "
-                         "published when the turn ends (default: on the project folder itself, with your own settings and network)")
+                    help="run on a copy of the git project inside an operating-system sandbox that reaches no network beyond this computer (on Windows the "
+                         "network is not confined); changes are published when the turn ends (default: on the project folder itself, with your own "
+                         "settings and network)")
+    ap.add_argument("--unattended", action="store_true",
+                    help="nobody is at this computer to watch this run, as for a job worker: a sandbox that does not confine what the agent reads "
+                         "and reaches starts none")
     ap.add_argument("--protect", action="append", default=[], help="with --sandbox: additional launcher-owned paths tools cannot access")
     ap.add_argument("--read", action="append", default=[], metavar="DIR", help="with --sandbox: a folder the session may read and never change")
     ap.add_argument("--toolchain", action="append", default=[], metavar="DIR", help="with --sandbox: a folder of programs the session may run")
@@ -634,19 +639,21 @@ def admit(args: argparse.Namespace, harness: str, asked_project: str, *, interac
     """The early refusal of a launch, before a model is leased: every widening decided, and the sentence of the first guarantee this computer cannot
     hold. ``args.launch`` is what was decided."""
     args.launch = decided(args, asked_project)
-    isolation.require_capable(isolation.Spec(harness, "", "", "", 0, project=args.project, interactive=interactive))
+    isolation.require_capable(isolation.Spec(harness, "", "", "", 0, project=args.project, interactive=interactive, driven_by=args.driven_by))
 
 
 def checked(args: argparse.Namespace, name: str, say: Callable[[str], None], *, interactive: bool) -> bool:
-    """What every launcher decides before it leases anything: ``--on`` and a model are not both named, the permissions are known, the project is
+    """What every launcher decides before it leases anything: an ``--on`` URL and a model are not both named, the permissions are known, the project is
     a folder and no unattended agent's runner started this launch; for ``--sandbox``, also that the launch may use it and this computer can
     confine. False, after one sentence said, when any does not hold; ``args.project``, ``args.asked`` (the permissions the caller named, or empty)
-    and, in a sandbox, ``args.launch`` are set."""
-    if args.on and args.model:
+    ``args.driven_by`` (`isolation.Spec.driven_by`) and, in a sandbox, ``args.launch`` are set."""
+    if args.on and args.model and not names_a_device(args.on):
         say("error: --on names a server already running; do not name a model as well")
         return False
     args.asked, args.permissions = args.permissions or "", args.permissions or coding_policy.GUARDED
-    if args.on and not args.sandbox and is_guest_endpoint(args.on):
+    guest = bool(args.on) and is_guest_endpoint(args.on)
+    args.driven_by = "guest" if guest else "nobody" if args.unattended else ""
+    if guest and not args.sandbox:
         args.sandbox = True   # replies there come from another person's computer: their tool calls run only in the sandbox
         say("--on is a guest connection to someone else's computer, so this run is sandboxed")
     try:
@@ -676,8 +683,10 @@ def stance(args: argparse.Namespace, *, printing: bool) -> str:
 
 def serve_and_run(args: argparse.Namespace, name: str, say: Callable[[str], None], alias_of: Callable[[str, str], str],
                   run: Callable[[tuple[str, str, int]], int]) -> int:
-    """The model half of a launch: the server already up at ``--on``, else a lease for the model asked for (or the default), held for the run.
-    ``run((base_url, alias, window))`` starts the harness."""
+    """The model half of a launch: the server already up at ``--on``, the model a device named there serves, else a lease for the model asked for
+    (or the default), held for the run. ``run((base_url, alias, window))`` starts the harness."""
+    if names_a_device(args.on):
+        return _run_on_device(args, name, say, alias_of, run)
     if args.on:
         target = named_server(args.on)
         base_url = target.url
@@ -706,6 +715,23 @@ def serve_and_run(args: argparse.Namespace, name: str, say: Callable[[str], None
             return run((base_url, alias, config.serving.slot_context or window_of(base_url)))
     except ValueError as why:
         say(f"error: {why}")
+        return 2
+
+
+def _run_on_device(args: argparse.Namespace, name: str, say: Callable[[str], None], alias_of: Callable[[str, str], str],
+                   run: Callable[[tuple[str, str, int]], int]) -> int:
+    """`serve_and_run` on a model another device of the pool serves, held there for the run (`member_model`)."""
+    try:
+        with member_model.used(args.on, args.model, say=say) as taken:
+            alias = alias_of(taken.base_url, taken.model)
+            if not alias:
+                say(f"error: {taken.device} did not say what model it serves")
+                return 2
+            confined_by = "" if args.sandbox else "; --sandbox confines the tool calls"
+            say(f"{name} on {taken.model} served by {taken.device}, as {alias!r}{confined_by}")
+            return run((taken.base_url, alias, window_of(taken.base_url)))
+    except member_model.Unavailable as why:
+        say(f"error: --on {args.on[:120]!a}: {why}")
         return 2
 
 
@@ -771,7 +797,7 @@ def confined(args: argparse.Namespace, run: Session, how: Harness,
                           isolation.Lease.of(alias, window, args.slots), serverkeys.for_url(base_url), helper.name, decide,
                           lead.run, render, notice,
                           args.launch.grants, helper.name if how.conversation is None else how.conversation, dict(how.extras), how.interactive,
-                          verbs=lead.verbs, watch=how.watch)
+                          verbs=lead.verbs, watch=how.watch, driven_by=args.driven_by)
     confinement = isolation.prepare(plan)
     try:
         yield confinement

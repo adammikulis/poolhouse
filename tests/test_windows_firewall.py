@@ -1,4 +1,4 @@
-"""The Windows firewall check at start, and the sentence for a WSL machine the network cannot reach.
+"""The Windows firewall check at start.
 
 PowerShell does not run on the machines these tests run on, so the commands the check sends are the thing under test: `run` stands in
 for `powershell.exe` and records what it was given. Nothing here is a model.
@@ -6,13 +6,12 @@ for `powershell.exe` and records what it was given. Nothing here is a model.
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
-
-import pytest
 
 from poolhouse.fleet import windows_firewall as firewall
 from poolhouse.fleet.onboard.lan import DEFAULT_HTTP_PORT
-from poolhouse.fleet.wsl_network import nat_notice
 
 
 class Windows:
@@ -63,19 +62,20 @@ def test_a_network_windows_calls_public_is_named_with_the_setting_to_change(caps
     assert firewall.public_only(Windows(categories="")) is False
 
 
-@pytest.mark.parametrize("address", ["172.20.144.1", "172.16.0.9", "172.31.255.254"])
-def test_a_wsl_machine_on_the_hyper_v_network_is_told_how_to_be_reached(address):
-    said = nat_notice(address)
-    assert address in said and "cannot find it or reach it" in said and "python -m poolhouse.device_setup" in said
-
-
-@pytest.mark.parametrize("address", ["192.168.2.59", "10.0.0.4", "172.32.0.1", "", "not an address"])
-def test_a_machine_on_the_network_itself_is_not_told_anything(address):
-    assert nat_notice(address) == ""
-
-
 def test_nothing_in_the_source_raises_a_windows_administrator_prompt():
     root = Path(__file__).resolve().parent.parent
     files = [*(root / "src" / "poolhouse").rglob("*.py"), *(root / "packaging").glob("*.ps1")]
     raising = [str(f.relative_to(root)) for f in files if "-Verb RunAs" in f.read_text(encoding="utf-8", errors="replace")]
     assert raising == [], "an administrator prompt waits for a person: decide by rule or refuse at once instead"
+
+
+def test_asking_windows_opens_no_console_window(monkeypatch):
+    asked = []
+
+    def run(argv, **options):
+        asked.append(options)
+        return subprocess.CompletedProcess(argv, 0, "Private\n", "")
+
+    monkeypatch.setattr(firewall.subprocess, "run", run)
+    assert firewall.powershell("Get-NetConnectionProfile") == "Private"
+    assert asked[0].get("creationflags", 0) == (0x08000000 if os.name == "nt" else 0)

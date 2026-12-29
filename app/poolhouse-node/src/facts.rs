@@ -17,6 +17,8 @@ pub struct PeerFacts {
     pub last_sync_ms: u64,
     /// The boards a sync with this peer, dialed by either side, last made the same on both, and when.
     pub boards: BTreeMap<String, u64>,
+    /// When a sync last found that the two give each other no board; 0 when the last one found some.
+    pub none_in_common_ms: u64,
     pub last_error: String,
     /// The build this peer last reported; None until it has been asked.
     pub seen: Option<crate::build::Seen>,
@@ -34,6 +36,9 @@ pub struct Facts {
     pub listen: Option<String>,
     /// Why the network the node was started with is off; empty otherwise.
     pub listen_error: String,
+    /// This device's tailnet address while its Tailscale node runs, and why it does not when it failed to.
+    pub tailnet: Option<String>,
+    pub tailnet_error: String,
     pub join_code_until_ms: u64,
     pub beacon: bool,
     pub peers: BTreeMap<String, PeerFacts>,
@@ -47,7 +52,7 @@ impl Facts {
             Err(e) => return Err(e.into()),
         };
         let peers = addrs.into_iter().map(|(fp, a)| (fp, PeerFacts { addr: Some(a), ..PeerFacts::default() })).collect();
-        Ok(Facts { path: path.into(), listen: None, listen_error: String::new(), join_code_until_ms: 0, beacon: false, peers })
+        Ok(Facts { path: path.into(), listen: None, listen_error: String::new(), tailnet: None, tailnet_error: String::new(), join_code_until_ms: 0, beacon: false, peers })
     }
 
     pub fn peer(&mut self, fingerprint: &str) -> &mut PeerFacts {

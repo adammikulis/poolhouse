@@ -29,10 +29,8 @@ pub fn risk_of(action: &str) -> (&'static str, &'static str) {
         "quarantine_release" => (SENSITIVE, "It releases a held message that may carry instructions meant to mislead an agent."),
         "link_write" => (SENSITIVE, "Another board can write into this one."),
         "source_add" => (SENSITIVE, "It makes a folder part of a project, so the project's agents can read it."),
-        "phone_add" => (SENSITIVE, "The new phone can approve everything this phone can."),
         "member_remove" => (IRREVERSIBLE, "A removed device is never added back; it has to join as a new device."),
         "file_delete" => (SENSITIVE, "The file moves to a trash for seven days and is then overwritten; it can be brought back until then."),
-        "phone_remove" => (IRREVERSIBLE, "A removed phone's key is never accepted again."),
         _ => (SENSITIVE, "It is not an action this node knows the cost of."),
     }
 }
@@ -54,7 +52,7 @@ pub fn riskiest<'a>(levels: impl Iterator<Item = &'a str>) -> &'static str {
 
 /// Whether a request for ``action`` connects something, so the text states the pool's join policy.
 pub fn connects(action: &str) -> bool {
-    matches!(action, "add_device" | "join_pool" | "board_share" | "link_read" | "link_write" | "sync_now" | "phone_add" | "service_bind")
+    matches!(action, "add_device" | "join_pool" | "board_share" | "link_read" | "link_write" | "sync_now" | "service_bind")
 }
 
 /// A short phrase for what ``action`` does, for a title.
@@ -74,8 +72,6 @@ pub fn label_of(action: &str) -> &'static str {
         "quarantine_release" => "release a held message",
         "file_delete" => "delete a file",
         "source_add" => "add a folder to a project",
-        "phone_add" => "add a phone",
-        "phone_remove" => "remove a phone",
         _ => "do something",
     }
 }
@@ -234,40 +230,6 @@ pub fn grants_text(d: &Draft) -> (String, String, &'static str) {
         many => format!("{} asks for {} things", d.who.name, many.len()),
     };
     (title.chars().take(80).collect(), out.join("\n"), risk)
-}
-
-/// What a phone's own request shows: a title, the text and the risk, for adding or removing a phone. ``phone`` is its name and ``key``
-/// the first twenty-four characters of its key in groups of four.
-/// The line that says what a phone added to a device may do.
-pub const ADD_SCOPE: &str = "SCOPE: From the moment you approve, that phone can approve or deny anything for this device, until you remove it.";
-
-pub fn phone_text(adding: bool, phone: &str, key: &str, by: &str, policy: &str, flags: &[String], ctx: &Context, expires_ms: u64) -> (String, String, &'static str) {
-    let action = if adding { "phone_add" } else { "phone_remove" };
-    let (risk, why) = risk_of(action);
-    let mut out: Vec<String> = flags.iter().map(|f| format!("FLAG: {f}")).collect();
-    if adding {
-        out.push(pool_line(policy, false));
-    }
-    out.push(format!("RISK: {}. {why}", risk.to_uppercase()));
-    out.push(format!("WHO: {by}."));
-    out.push(format!("ASK: {} the phone {phone} (key {key}).", if adding { "Add" } else { "Remove" }));
-    out.push(if adding {
-        ADD_SCOPE.into()
-    } else {
-        "SCOPE: That phone stops being able to approve at once, and what it already approved stays as signed.".into()
-    });
-    if !ctx.pick.is_empty() {
-        out.push("PICK: After your fingerprint you choose the number the new phone shows on its own screen, out of three. A wrong choice counts as a decline.".into());
-    }
-    out.push(if adding {
-        "CANNOT: Nothing else changes. Check that the key above is the one the new phone shows.".into()
-    } else {
-        "CANNOT: Nothing else changes. The last key on a device is never removed.".into()
-    });
-    out.push("WHY: A phone asked for this on its own screen.".into());
-    out.push("DENY: If you deny, nothing changes.".into());
-    out.push(format!("EXPIRES: This request ends at {}.", utc(expires_ms)));
-    (format!("{} the phone {phone}", if adding { "Add" } else { "Remove" }), out.join("\n"), risk)
 }
 
 #[cfg(test)]

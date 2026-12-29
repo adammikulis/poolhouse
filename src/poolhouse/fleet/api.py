@@ -21,6 +21,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ from . import (
     callers,
     commands,
     device_auth,
+    member_leases,
     member_view,
     member_watch,
     projects as project_routes,
@@ -81,6 +83,9 @@ from .ui import routes as ui_routes
 from .weights import ModelError
 
 AGENT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+AGENT_RUNS = "poolhouse.agent_devices"
+"""What answers ``/agent-runs``: it speaks to the workspace board, a layer above this one, so it is loaded by name when asked."""
 
 
 def submitter(handler: Any) -> str:
@@ -293,6 +298,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if not (path == "/health" and here and "Authorization" not in self.headers) \
                     and not self._guard():
                 return
+            if path == "/leases":
+                return self._leases(path, b"")
             if project_routes.answer(self, daemon.projects, parsed):
                 return
             if studio_device_routes.answer(self, ui, path, boxes=member_box) or studio_library.answer(self, ui, path):
@@ -306,8 +313,11 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 root = getattr(daemon.ui, "root", None)
                 # The proof is this daemon's signature under its owner's secret, so another device is given none.
                 proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root and not self._requester() else ""
-                self._send(200, {"ok": True, "name": self._name(), **({"proof": proof} if proof else {}),
-                                 **status, **report(),
+                said = {"ok": True, "name": self._name(), **({"proof": proof} if proof else {})}
+                if ui is not None and ui.signed_only:  # what the app's identity check reads (`identity::valid_health`), and no more
+                    self._send(200, {**said, **{key: status[key] for key in ("slots", "free", "busy")}})
+                    return
+                self._send(200, {**said, **status, **report(),
                                  **({"availability": sched} if sched else {}),
                                  **({"serving": serving.public()} if serving is not None
                                     else {})})
@@ -511,6 +521,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return
             if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_box) or studio_library.answer(self, ui, self.path.split("?")[0], body):
                 return
+            if self.path == "/agent-runs" and import_module(AGENT_RUNS).answer(self, body):
+                return
             try:
                 self._route_post(body or b"{}")
             except Malformed as bad:
@@ -526,8 +538,17 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 raise Malformed(400, "the body is not a JSON object")
             return got
 
+        def _leases(self, path: str, body: bytes) -> None:
+            if hosting is None:
+                self._send(501, {"error": "this daemon serves no models"})
+                return
+            member_leases.answer(self, hosting.member_leases, path, body)
+
         def _route_post(self, body: bytes) -> None:
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path.startswith("/leases"):
+                self._leases(parsed.path, body)
+                return
             if parsed.path == "/decide":
                 self._decide(body)
                 return

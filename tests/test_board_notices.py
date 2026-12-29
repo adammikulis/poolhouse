@@ -8,14 +8,14 @@ import time
 import pytest
 
 from poolhouse.board.client import Denied
+from tests.kit.team_helpers import create_lead
 
 pytest_plugins = ["node_kit"]
 
 
 @pytest.fixture
 def team(workspace_node):
-    workspace_node.lead = workspace_node.member("lead")
-    return workspace_node
+    return create_lead(workspace_node)
 
 
 def notices(team, who) -> list[dict]:

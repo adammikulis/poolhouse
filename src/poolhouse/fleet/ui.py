@@ -111,6 +111,9 @@ class UI:
         self.name = name
         self.gated = gated
         """False on a page that answers this machine alone (`serve_page`): no founded pool asks it to sign in."""
+        self.signed_only = False
+        """True on a phone's daemon, whose loopback port every app there reaches: nothing but signing in is answered without a session,
+        and `/health` says no more than proving this daemon takes."""
         self.member_port = member_port
         self.setup_token = setup_token
         self.sessions = Sessions()
@@ -521,10 +524,12 @@ class UI:
 
     def _redeem(self, source: str, ticket: str) -> str | None:
         held = self.redeem_throttle.blocked_for(source)
-        if held:
-            raise SignInHeld(f"too many attempts -- wait {held:.0f}s")
-        kind = self.sessions.spend_ticket(ticket)
+        # A source that guessed waits, whatever it sends next. Not on a phone: every app there has this one address, so another app's
+        # guesses would keep the app's own page out.
+        kind = "" if held and not self.signed_only else self.sessions.spend_ticket(ticket)
         if not kind:
+            if held:
+                raise SignInHeld(f"too many attempts -- wait {held:.0f}s")
             self.redeem_throttle.failed(source)
             self.record("session.refused", reason="ticket", source=source)
             return None

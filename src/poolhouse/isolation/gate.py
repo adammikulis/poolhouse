@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from poolhouse import activity, authority, caller, home
+from poolhouse import accountroots, activity, authority, caller
 from poolhouse.contracts.loader import ContractError
 from poolhouse.isolation import ancestry, egress, policy, projects, toolchain
 from poolhouse.isolation.ancestry import refusal as _refuse, require_attended
@@ -26,6 +26,7 @@ from poolhouse.isolation.grants import Decision, Grant, Request, Rule, decide, f
 from poolhouse.isolation.refusals import IsolationRefused, sentence
 from poolhouse.sandbox.confinement import confined
 from poolhouse.sandbox.run import HOOKS
+from poolhouse.serve.named import names_a_device
 
 __all__ = ["GATE", "Arguments", "Launch", "check_on", "decide_launch", "registered_by_the_node", "remove_project", "require_widening"]
 
@@ -117,7 +118,7 @@ def _caller(action: str) -> ancestry.Ancestry:
     return _attest()
 
 
-@home.real_roots
+@accountroots.real_roots
 def remove_project(target: str, env: Mapping[str, str] | None = None) -> str:
     """Forget the registered project ``target`` names (its id, or a folder of it) and return its board, at once. An agent the node places in a
     session and a terminal outside every agent may: any other agent, a process inside a confinement or under an unattended agent's runner, and a
@@ -128,7 +129,7 @@ def remove_project(target: str, env: Mapping[str, str] | None = None) -> str:
     return projects.remove(target, issuer=caller.who(env))
 
 
-@home.real_roots
+@accountroots.real_roots
 def require_widening(action: str, env: Mapping[str, str] | None = None, project: str = "") -> ancestry.Ancestry:
     """The `isolation.grant` gate, decided at once. A process inside a confinement is refused whatever its markers say, and so is whatever an
     unattended agent's runner started. Whether the caller is an agent or a terminal is read from its process tree by the node (`ancestry`), and
@@ -148,8 +149,9 @@ def require_widening(action: str, env: Mapping[str, str] | None = None, project:
 
 
 def _controls(arguments: Arguments) -> None:
-    """The checks of the launcher controls, which sit here and not in each launcher: the server (for every caller) and the protected paths."""
-    if arguments.on:
+    """The checks of the launcher controls, which sit here and not in each launcher: the server (for every caller) and the protected paths. A
+    device of the pool named by ``--on`` is reached through a loopback listener of the launcher's own (`member_model`)."""
+    if arguments.on and not names_a_device(arguments.on):
         check_on(arguments.on)
     for value in arguments.protect:
         if "://" in value and urlparse(value).hostname not in ("127.0.0.1", "::1"):
@@ -197,7 +199,7 @@ def _signal(grants: tuple[Grant, ...], unusual: bool, on_event: Events | None) -
                                 "issuer": grants[0].issuer}, on_event)
 
 
-@home.real_roots
+@accountroots.real_roots
 def decide_launch(arguments: Arguments, *, project: str, env: Mapping[str, str] | None = None, on_event: Events | None = None,
                   registered: Callable[[str], bool] | None = None) -> Launch:
     """Decide every widening of one launch at once, or refuse the launch with the reason.

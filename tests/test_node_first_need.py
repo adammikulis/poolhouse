@@ -3,7 +3,9 @@ line, never a traceback."""
 
 from __future__ import annotations
 
+import contextlib
 import os
+import runpy
 import shutil
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ from poolhouse import (
     provision,
     runtime,
 )
-from poolhouse.fleet import daemon, frozen_dispatch, launch
+from poolhouse.fleet import daemon, launch
 from tests.kit.ports import free_port
 
 
@@ -234,6 +236,32 @@ def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_up
     assert node_supervise.resolve(state) == (chosen, node_binary.sha256(chosen)) and made == []
 
 
+def test_a_bundle_keeps_its_tailscale_library_where_the_node_loads_it_before_the_node_starts(bare, tmp_path, monkeypatch):
+    state, _, _ = bare
+    name = {"win32": "poolhousetail.dll", "darwin": "libpoolhousetail.dylib"}.get(sys.platform, "libpoolhousetail.so")
+    unpacked = tmp_path / "unpacked"
+    (unpacked / "node").mkdir(parents=True)
+    (unpacked / "tailnet").mkdir()
+    (unpacked / "node" / node_binary.name()).write_bytes(b"the node of this bundle")
+    (unpacked / "tailnet" / name).write_bytes(b"the library of this bundle")
+    (unpacked / "tailnet" / "NOTICES.txt").write_text("notices", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
+    node_launch.provide(state)
+    assert (state / "tailnet" / name).read_bytes() == b"the library of this bundle"
+    assert (state / "tailnet" / "NOTICES.txt").is_file()
+
+    @contextlib.contextmanager
+    def held(path):
+        raise PermissionError("a running node has this library loaded")
+        yield path
+
+    (unpacked / "tailnet" / name).write_bytes(b"the library of the next bundle")
+    monkeypatch.setattr(node_binary, "writing", held)
+    node_launch.provide(state)
+    assert (state / "tailnet" / name).read_bytes() == b"the library of this bundle", "the loaded one stays until the next start"
+
+
 @pytest.mark.parametrize("carries", [True, False])
 def test_a_bundles_daemon_starts_its_node_before_its_services(carries, tmp_path, monkeypatch):
     order = []
@@ -282,19 +310,21 @@ def test_a_node_start_that_waits_too_long_for_another_does_not_end_the_daemon(tm
     assert node_launch.start_carried() == "another process holds node-build.lock"
 
 
-def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):
+def test_the_bundles_entry_point_hands_its_daemon_the_node_start_and_the_pool_actions(monkeypatch):
     got = []
 
     def run(_arguments, *, handed):
-        got.append(handed.start_node)
+        got.append(handed)
         return 0
-
-    def start() -> str:
-        return ""
 
     monkeypatch.setattr(launch, "already_running", lambda _port: None)
     monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
+    monkeypatch.setattr(launch.windows_firewall, "check", lambda: True)
     monkeypatch.setattr(daemon, "run", run)
-    port = free_port()
-    assert frozen_dispatch.main(["--no-browser", "--port", str(port)], start_node=start) == 0
-    assert got == [start]
+    monkeypatch.setattr(sys, "argv", ["poolhouse-headless", "--no-browser", "--port", str(free_port())])
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(Path(__file__).parents[1] / "packaging/launcher-headless.py"), run_name="__main__")
+    assert stopped.value.code == 0
+    (handed,) = got
+    assert handed.start_node is node_launch.start_carried
+    assert handed.pool_actions is not None and handed.keepers

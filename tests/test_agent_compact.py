@@ -36,6 +36,7 @@ from poolhouse.agent import (
 from poolhouse.agent.compact import ELIDED, SUMMARY_PREFIX
 from poolhouse.client import Client
 from poolhouse.testing.canned import Canned, CannedServer, Turn, unmarked
+from tests.kit.served_helpers import collect_events
 
 OFF = guard.off("these tests are about the loop, not the guard")
 
@@ -259,10 +260,7 @@ def served():
 
 
 def collect(agent: Agent, messages: list[dict]) -> list:
-    async def go() -> list:
-        return [event async for event in agent.run(messages)]
-
-    return asyncio.run(go())
+    return collect_events(agent, messages)
 
 
 def an_agent(fake, tmp_path, **config) -> Agent:

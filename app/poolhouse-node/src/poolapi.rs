@@ -14,7 +14,7 @@ use crate::membership::Policy;
 use crate::node::Node;
 
 /// The methods that act on the network and so run without the node lock held.
-pub const NETWORK: [&str; 5] = ["add_device", "join_pool", "sync_now", "shard_call", "service_authorize"];
+pub const NETWORK: [&str; 7] = ["add_device", "join_pool", "sync_now", "shard_call", "service_authorize", "tail_join", "tail_give"];
 
 /// The params each pool method accepts; None for any other method.
 pub fn params(method: &str) -> Option<&'static [&'static str]> {
@@ -26,6 +26,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "service_bind" => &["cert", "endpoint", "challenge", "proof"],
         "member_remove" => &["fingerprint"],
         "board_share" => &["device", "board", "shared", "ticket"],
+        "project_offers" => &[],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
         "owner_provision" => &["pool", "charter", "public", "proof", "sealed"],
@@ -42,6 +43,8 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "pool_draft_found" => &["title", "policy", "project", "keys"],
         "op_draft" => &["op", "args"],
         "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
+        "tail_join" => &["key", "control"],
+        "tail_give" => &["fingerprint", "key", "control", "error"],
         "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],
         "shard_call" => &["device", "op", "args"],
         "shard_consent" => &["mode"],
@@ -149,6 +152,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             Ok(json!({"fingerprint": device.fingerprint, "status": device.status}))
         }
         "board_share" => crate::sharing::call(node, token, p),
+        "project_offers" => crate::sharing::offers(node, token),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
             let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };

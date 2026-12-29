@@ -157,7 +157,9 @@ def fast_forward(checkout: Path) -> tuple[int, str]:
     """Fetch the development branch from the checkout's own origin and fast-forward it; never anything else."""
     branch = devbranch.development_branch(checkout)
     rc, current = _local(checkout, "branch", "--show-current")
-    if rc or current != branch:
+    if rc:
+        return rc, f"could not read {checkout}: {current}"   # what git said is not a branch name
+    if current != branch:
         return 1, f"{checkout} is on {current or 'a detached HEAD'}, not the development branch {branch}"
     rc, url = _local(checkout, "config", "--get", "remote.origin.url")
     if rc or not url:
@@ -332,8 +334,12 @@ def last_line() -> str:
     return f"update       {last.get('last')}: {last.get('detail', '')}" if isinstance(last, dict) and last.get("last") else ""
 
 
-def watch(state: Path, stopping: Callable[[], bool], *, every: float = EVERY_S, steps: Steps | None = None) -> threading.Thread:
-    """Look at the pool's builds every ``every`` seconds until ``stopping``, as long as the device's node lives."""
+def watch(state: Path, stopping: Callable[[], bool], *, every: float = EVERY_S, steps: Steps | None = None,
+          updating: threading.Lock | None = None) -> threading.Thread:
+    """Look at the pool's builds every ``every`` seconds until ``stopping``, as long as the device's node lives. ``updating`` is
+    held for each look, so whoever takes it knows that no update runs and none starts."""
+    updating = updating or threading.Lock()
+
     def loop() -> None:
         while not stopping():
             slept = 0.0
@@ -341,8 +347,9 @@ def watch(state: Path, stopping: Callable[[], bool], *, every: float = EVERY_S, 
                 time.sleep(0.25)
                 slept += 0.25
             try:
-                if not stopping():
-                    update_once(state, steps=steps)
+                with updating:
+                    if not stopping():
+                        update_once(state, steps=steps)
             except (OSError, ValueError, subprocess.SubprocessError, releases.UpdateError):
                 continue
 

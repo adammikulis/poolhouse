@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import mlx.core as mx
 import mlx.nn as nn
-from mlx_lm.models.gated_delta import compute_g, gated_delta_update
+from mlx_lm.models.gated_delta import compute_g, gated_delta_update, normalize_qk
 
 __all__ = ["Pending", "commit", "conv_taps", "gates_of", "normalized", "tree_mix", "walk"]
 
@@ -101,13 +101,11 @@ def gates_of(mod: nn.Module, x: mx.array) -> tuple[mx.array, mx.array]:
 
 
 def normalized(mod: nn.Module, q: mx.array, k: mx.array) -> tuple[mx.array, mx.array]:
-    """q and k normalised and scaled as the model does: its own normaliser, or RMS with 1/d."""
+    """q and k normalised and scaled as the model does: its own normaliser where it has one, else the one mlx-lm's hybrid models call."""
     own = getattr(mod, "_normalize_qk", None)
     if own is not None:
         return own(q, k)
-    inv_scale = q.shape[-1] ** -0.5
-    return ((inv_scale ** 2) * mx.fast.rms_norm(q, None, 1e-6),
-            inv_scale * mx.fast.rms_norm(k, None, 1e-6))
+    return normalize_qk(q, k, inv_scale=q.shape[-1] ** -0.5, eps=1e-6)
 
 
 def tree_mix(mod: nn.Module, cache: list, x: mx.array, taps: mx.array,

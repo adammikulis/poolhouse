@@ -201,7 +201,8 @@ def node_tasks(tmp_path, monkeypatch, workspace_node):
     place.add(workspace_node.client, checkout)   # a launch registers its project with the node; reading its page never does
     server = Serving(tmp_path / 'ui')
     server.ui.settings.setup_done = True
-    server.ui.projects = ProjectRegistry(tmp_path / 'registry', 'fixture-device', (checkout,))
+    server.ui.projects = ProjectRegistry(tmp_path / 'registry', 'fixture-device')
+    server.ui.projects.discover((checkout,))
     try:
         yield server, workspace_node, checkout, identity(checkout)
     finally:

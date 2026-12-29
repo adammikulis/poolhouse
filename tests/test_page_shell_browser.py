@@ -23,11 +23,11 @@ def test_operational_pages_share_shell_without_redundant_titles(tmp_path, studio
             page.wait_for_function('() => !!fleetModel.preferences.resolved_theme')
             page.evaluate('theme => fleetModel.setPreferences({...fleetModel.preferences,resolved_theme:theme})', PRESETS[theme])
             nav = page.get_by_role('navigation', name='Main navigation')
-            nav.get_by_role('link', name='Chats and work', exact=True).click()
             gaps = []
-            for route, label, heading in [('tools', 'Tools', 'Tools'), ('knowledge', 'Graph', 'Graph inspector'),
-                                          ('history', 'Activity', 'Activity'), ('projects', 'Projects', 'Projects'),
-                                          ('jobs', 'Jobs', 'Jobs')]:
+            for group, route, label, heading in [('#nav-settings', 'tools', 'Tools', 'Tools'), ('#nav-tabs a[data-workspace=studio]', 'knowledge', 'Graph', 'Graph inspector'),
+                                                 ('#nav-settings', 'history', 'Activity', 'Activity'), ('#nav-settings', 'projects', 'Projects', 'Projects'),
+                                                 ('#nav-tabs a[data-workspace=jobs]', 'jobs', 'Jobs', 'Jobs')]:
+                page.click(group)
                 page.get_by_role('navigation', name='Workspace pages').get_by_role('link', name=label, exact=True).click()
                 shell = page.locator(f'{route}-view .page-shell')
                 expect(shell).to_be_visible()
@@ -74,10 +74,10 @@ def test_navigation_labels_and_short_window_keyboard_reachability(tmp_path, stud
             nav = page.get_by_role('navigation', name='Main navigation')
             nav.get_by_role('link', name='Studio', exact=True).click()
             pages = page.get_by_role('navigation', name='Workspace pages')
-            for label in ['Training', 'Gym', 'Evaluation', 'Datasets']:
+            for label in ['Training', 'Worlds', 'Evaluation', 'Datasets']:
                 expect(pages.get_by_role('link', name=label, exact=True)).to_be_visible()
-            expect(page.locator('#nav-jobs')).to_have_attribute('aria-label', 'Jobs: 0 running · 0 queued')
-            first = nav.get_by_role('link', name='Chats and work', exact=True)
+            expect(page.locator('#nav-jobs')).to_have_attribute('aria-label', 'Training runs: 0 running · 0 queued')
+            first = nav.get_by_role('link', name='Chat', exact=True)
             first.focus()
             page.evaluate('''() => { const focused=document.activeElement;
                 document.querySelector('fleet-nav').paint(fleetModel.route);

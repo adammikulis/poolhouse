@@ -50,7 +50,6 @@ impl Server {
         crate::sys::watch_stop(state, node.stop.clone());
         let activity = node.activity.clone();
         let node = Arc::new(Mutex::new(node));
-        node.lock().map_err(|_| Error::Damaged("node poisoned".into()))?.local_server = Arc::downgrade(&node);
         Ok(Server { node, listener, allowed: Principal::me()?, net: None, activity })
     }
 

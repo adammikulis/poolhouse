@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -14,30 +13,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import node_pool, runtime, spawned
+from poolhouse import lazy, node_pool, runtime, spawned
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
 
-from . import (
-    launch_health,
-    launch_open,
-    wsl_network,
-    wsl_registration,
-    wsl_startup,
-)
-from .daemon_control import ControlError, launch_of, owns, request_replacement
-from .daemon_service import Replaced, Service, hand_back, unit_for
+from . import launch_health, launch_open, windows_firewall
+from .daemon_control import ControlError, launch_of, request_replacement
+from .daemon_service import Replaced, unit_for
 from .handover import claim, finish
-from .onboard.lan import can_bind, primary_ip
+from .onboard.lan import can_bind
 from .runtime_paths import default_root
 from .updates import checkout_here, state
-from .wsl import (
-    WSLError,
-    authenticated_health as wsl_authenticated_health,
-    prepare,
-    replace_running,
-    start,
-)
 
 __all__ = ["already_running", "host_on", "last_screen", "main", "wait_for_health"]
 
@@ -192,6 +178,8 @@ def _arguments(argv):
                     help="start the daemon but do not open a browser")
     ap.add_argument('--restart', action='store_true',
                     help='restart the daemon while preserving jobs and independent model workers')
+    ap.add_argument('--stop', action='store_true',
+                    help='stop the daemon on this port; its jobs keep running')
     return ap.parse_known_args(argv)
 
 
@@ -204,52 +192,42 @@ def _reuse(running: dict[str, Any], known: argparse.Namespace, rest: list[str]) 
 
 
 def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any], expected: str,
-             release: Callable[[], None]) -> int | None:
-    """Ask the running daemon to stop and put another in its place. A Windows daemon that is the WSL one has its exit waited for and
-    None comes back, for the caller to start it. For any other (`daemon_control.owns`) the successor is started and proved here (`handover`), so the exit status
-    says whether a daemon answers."""
-    wsl = sys.platform == "win32" and not owns(_root(rest), known.port, running)
+             release: Callable[[], None]) -> int:
+    """Ask the running daemon to stop and put another in its place. The successor is started and proved here (`handover`), so
+    the exit status says whether a daemon answers."""
     previous = launch_of(_root(rest), known.port)
-    flags = [f"--port={known.port}", *rest] if wsl else None  # no record to read: the daemon is in WSL
-    service = unit_for(Replaced(known.port, _root(rest), previous, flags))  # before the daemon is told to stop: a refusal leaves nothing half done
+    service = unit_for(Replaced(known.port, _root(rest), previous))  # before the daemon is told to stop: a refusal leaves nothing half done
     try:
-        if wsl:
-            replace_running(rest, known.port, running, expected, restart="preserve")
-        else:
-            answer = request_replacement(_root(rest), known.port, running, expected, restart="preserve")
-            if isinstance(answer, dict) and answer.get("preserved"):
-                say(f"Restart preserves jobs: {answer['preserved']}")
-    except (ControlError, ServerError, WSLError, OSError, ValueError) as exc:
+        answer = request_replacement(_root(rest), known.port, running, expected, restart="preserve")
+        if isinstance(answer, dict) and answer.get("preserved"):
+            say(f"Restart preserves jobs: {answer['preserved']}")
+    except (ControlError, ServerError, OSError, ValueError) as exc:
         warn(str(exc))
         return 1
     while not _wait_for_exit(known.port):
         say("The previous daemon was told to stop and is still exiting; waiting for it.")
-    if wsl:
-        return _handed_back(service, known.port)
     code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release, service)
     if code == 0 and not known.no_browser:
         webbrowser.open(launch_open.page_url(known.port, _root(rest)))
     return code
 
 
-def _handed_back(service: Service | None, port: int) -> int | None:
-    """On Windows, an exit status when the logon task started the daemon that replaced the stopped one; None when the caller starts it:
-    there is no task, the task refused, or it started the daemon and the daemon ended again, each time, without answering (a task that
-    cannot run it is no reason to leave nothing: this launcher, which has the daemon's arguments, is the one that starts it)."""
-    if service is None:
-        return None
-    try:
-        health = hand_back(service, lambda: _health(port))
-    except spawned.StartFailed as exc:
-        warn(str(exc))
-        if exc.kind == "exited":
-            warn("starting the daemon from here")
-            return None
+def _stop(known: argparse.Namespace, rest: list[str]) -> int:
+    """Ask the daemon on the port to close as a quit signal would, which leaves its jobs running: Windows has no such signal, and the
+    app cannot end the daemon under its frozen launcher. 0 once a daemon asked here has closed its port."""
+    running, held = host_on(known.port)
+    if running is None:
+        warn(f"Something holds port {known.port} and did not answer /health; nothing was stopped." if held
+             else f"No daemon answers on port {known.port}.")
         return 1
-    if health is None:
-        warn(f"{service.label} did not start the daemon; starting it from here")
-        return None
-    say(f"the replacement daemon answers (commit {str(health.get('commit') or '?')[:7]})")
+    try:
+        request_replacement(_root(rest), known.port, running, "", restart="stop")
+    except (ControlError, ServerError, OSError, ValueError) as exc:
+        warn(str(exc))
+        return 1
+    if not _wait_for_exit(known.port):
+        warn("The daemon was told to stop and has not closed its port yet.")
+        return 1
     return 0
 
 
@@ -272,9 +250,8 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
         expected = str(state().get("commit") or "")
         return _replace(known, rest, running, expected, release)
     try:
-        authenticated = (wsl_authenticated_health(rest, known.port) if sys.platform == "win32"
-                         else launch_health.authenticated(known.port, _root(rest)))
-    except (WSLError, OSError, ValueError, subprocess.SubprocessError):
+        authenticated = launch_health.authenticated(known.port, _root(rest))
+    except (OSError, ValueError):
         authenticated = None
     if authenticated is None:
         warn("The running daemon could not authenticate this installation; leaving it running.")
@@ -283,9 +260,10 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
 
 
 def main(argv: list[str] | None = None, *,
-         daemon_main: Callable[[list[str]], int] | None = None,
-         start_node: Callable[[], str] | None = None) -> int:
+         daemon_main: Callable[[list[str]], int] | None = None) -> int:
     known, rest = _arguments(argv)
+    if known.stop:
+        return _stop(known, rest)
     if daemon_main is None and known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
@@ -301,32 +279,15 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None and not known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
-    if sys.platform == "win32":
-        try:
-            linux_executable = prepare()
-        except (WSLError, OSError) as exc:
-            warn(str(exc))
-            return 1
-
+    if sys.platform == "win32":   # says what keeps other devices from reaching this one, beside the start; changes nothing
+        threading.Thread(target=windows_firewall.check, daemon=True).start()
     stopped = threading.Event()
     threading.Thread(target=_open_when_ready,
                      args=(known.port, not known.no_browser, stopped, _root(rest)), daemon=True).start()
     arguments = _daemon_arguments(known, rest)
-    if sys.platform == "win32":
-        try:
-            return start(arguments, executable=linux_executable)
-        except (WSLError, OSError) as exc:
-            warn(str(exc))
-            return 1
-        finally:
-            stopped.set()
-    if wsl_startup.guest() and wsl_registration.configuration() is None and (note := wsl_network.nat_notice(primary_ip())):
-        warn(note)
     if daemon_main is None:
-        from .daemon import DaemonOptions, run
-
-        def daemon_main(arguments: list[str]) -> int:
-            return run(arguments, handed=DaemonOptions(start_node=start_node))
+        # the daemon command, which holds the pool actions and keepers: a layer above this one, so it is loaded by name
+        daemon_main = lazy.load("poolhouse.cli.daemon", "main")
 
     try:
         return daemon_main(arguments)

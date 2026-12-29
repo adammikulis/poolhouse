@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 import keyring
@@ -15,7 +16,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from real_machine_guard import is_the_real_thing
 
-from poolhouse import home, keystore, real_machine
+from poolhouse import accountroots, caller, keystore, real_machine
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "poolhouse"
 
@@ -43,7 +44,7 @@ def machine(tmp_path, monkeypatch):
     condition holds except that the state root is the real home. The tests then move one condition at a time."""
     real = tmp_path / "account" / ".poolhouse"
     (real / "runtimes" / "id").mkdir(parents=True)
-    monkeypatch.setattr(home, "account_roots", lambda: (real, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (real, tmp_path / "cache"))
     monkeypatch.setattr(real_machine, "_under_test", lambda: False)
     monkeypatch.setattr(real_machine, "_module_file", lambda: real / "runtimes" / "id" / "poolhouse" / "real_machine.py")
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "elsewhere" / ".poolhouse"))
@@ -92,6 +93,43 @@ def test_no_variable_turns_it_on_for_a_path_outside_the_real_home(machine, monke
     monkeypatch.setenv(name, value)
     assert real_machine.refusal()
     assert not keystore.Keystore(directory=tmp_path / "ks").available()
+
+
+@pytest.fixture
+def packaged(machine, tmp_path, monkeypatch):
+    """The packaged app a person opened: a frozen program whose modules are the files it unpacked for itself, on the real home."""
+    unpacked = tmp_path / "temp" / "_MEI1"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
+    monkeypatch.setattr(real_machine, "_module_file", lambda: unpacked / "poolhouse" / "real_machine.py")
+    monkeypatch.setenv("POOLHOUSE_HOME", str(machine))
+    for marker in caller.AGENT_MARKERS:
+        monkeypatch.delenv(marker, raising=False)
+    return machine
+
+
+def test_the_packaged_app_on_the_real_home_is_the_installed_software(packaged):
+    assert real_machine.refusal() == ""
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_the_packaged_app_elsewhere_runs_no_security_tool(packaged, monkeypatch, platform):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert "not the one installed" in real_machine.refusal()
+
+
+@pytest.mark.parametrize("which", ["a test run", "another state root", "an agent started it", "code it did not unpack"])
+def test_a_packaged_program_is_refused_like_any_other(packaged, monkeypatch, tmp_path, which):
+    if which == "a test run":
+        monkeypatch.setattr(real_machine, "_under_test", lambda: True)
+    elif which == "another state root":
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "other" / ".poolhouse"))
+    elif which == "an agent started it":
+        monkeypatch.setenv("CLAUDECODE", "1")
+    else:
+        monkeypatch.setattr(real_machine, "_module_file", lambda: tmp_path / "checkout" / "src" / "poolhouse" / "real_machine.py")
+    assert real_machine.refusal()
 
 
 def test_a_symlink_into_the_real_home_is_the_real_home_and_a_lookalike_is_not(machine, tmp_path, monkeypatch):
@@ -303,7 +341,7 @@ def test_the_node_never_touches_the_operating_systems_keystore():
     for source in (app / "src").rglob("*.rs"):
         assert not re.search(r"SecItem|SecKeychain|keyring::|Command::new\(\"(?:security|osascript)\"\)",
                              source.read_text(encoding="utf-8")), source
-    assert "--key-stdin" in (app / "src" / "main.rs").read_text(encoding="utf-8")
+    assert "--key-stdin" in (app / "src" / "cli.rs").read_text(encoding="utf-8")
 
 
 NODE_CALL = re.compile(r"osascript|pkexec|administrator privileges|authtrampoline|SecKeychain|SecItem|Authorization(?:Execute|Create)")

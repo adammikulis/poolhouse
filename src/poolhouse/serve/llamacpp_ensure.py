@@ -14,6 +14,7 @@ from poolhouse import net, procscan
 from poolhouse.home import state
 from poolhouse.serve import lease_cli, llamacpp_state, llamacpp_status, llamacpp_update
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.broker_holds import keeping
 from poolhouse.serve.llamacpp_upstream import Newest, Upstream, tag_number
 from poolhouse.serve.manager import measurement_said
 from poolhouse.serve.process import measuring
@@ -90,7 +91,7 @@ def busy_reason(env: Env) -> str:
     except (BrokerError, OSError):
         table = {}
     for server in table.get("servers") or ():
-        if server.get("holders"):
+        if keeping(server):
             return f"a model is leased for work ({Path(str(server.get('model'))).name} on :{server.get('port')})"
     if table.get("queue"):
         return "a lease is waiting for the card"

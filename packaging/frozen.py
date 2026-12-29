@@ -14,6 +14,8 @@ def collect_project():
     for file in installed.files or ():
         if file.parts[0] != "poolhouse" or file.suffix == ".pyc" or "__pycache__" in file.parts:
             continue
+        if file.parts[1:2] == ("_tail",):   # the source a wheel builds the Tailscale library from: a bundle carries the built one
+            continue
         if file.suffix != ".py":
             # every other file of the wheel: a module reads its data beside itself, and a bundle without one dies at import
             if file.name not in ("built-from", "source-checkout"):   # the spec writes the first; the second names this machine

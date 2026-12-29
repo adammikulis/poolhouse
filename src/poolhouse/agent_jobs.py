@@ -72,7 +72,7 @@ START = [
          help="a limit of attempts to continue a run something outside its task broke off, such as its model's server going away (default: no "
               "limit, it is continued while the attempts make progress)"),
     flag("--in-place", action="store_true",
-         help="with --edit: change the project folder itself, not a worktree and branch of the agent's own"),
+         help="with --edit: change the project folder itself, a linked worktree or no git checkout; never a primary checkout"),
     flag("--memory", action="store_true",
          help="give it the project's memory: what matches is in its first message, it has recall and remember, and what it proposes is saved "
               "when your checked grade accepts its work"),
@@ -117,6 +117,9 @@ def start(args: argparse.Namespace) -> int:
     edit = tier != coding_policy.READ_ONLY
     kind = agent_job_grade.kind_of(args.kind, edit)
     source = str(harnessing.check_project(args.project)) if args.project or edit else ""   # an editing agent works on the project this runs in by default
+    if edit and (root := agent_job_tree.root_of(source)) != source:
+        say(f"{source} is a folder of the checkout {root}: the agent works on that checkout")
+        source = str(harnessing.check_project(root))
     if before is not None and Path(source).resolve() != Path(before.source).resolve():
         raise ValueError(f"{before.name} worked on {before.source}, not on {source}: a run continues its work in the same project")
     client = Client(node_health.default_state())
@@ -183,7 +186,7 @@ def _worktree(before: Rec | None, asked: tuple[str, bool, argparse.Namespace], n
             workdir, branch = agent_job_tree.continued(before)
             task = args.task + _told(before)
             say(f"{name} continues the work of {before.name}: branch {branch} in {workdir}, where that run left it")
-        elif edit and not args.in_place and agent_job_tree.possible(source):
+        elif edit and agent_job_tree.own(source, in_place=args.in_place):
             workdir, branch = _own_tree(source, name)
     except (Denied, OSError, RuntimeError, ValueError):
         with contextlib.suppress(Denied, NodeError, ValueError, OSError):
@@ -315,7 +318,7 @@ WARM = [option("model", help="the model (default: the one served on this machine
 def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
-                                    kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
+                                    kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=False, wait=False,
                                     memory=False, about="", spec="", continues="", served=False))
 
 

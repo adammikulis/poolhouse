@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home, maintenance, optional, procscan, runtime_git, safelaunch
+from poolhouse.asked import PEEK_S, Asked
 from poolhouse.home import machine_id
 from poolhouse.hub import room as machine_room
 from poolhouse.lock import held_by
@@ -354,7 +355,7 @@ class BenchHost:
                  name: str = "") -> None:
         self.runner = runner
         self.home = Path(home).expanduser()
-        self.commit = installed_commit()
+        self._commit = Asked(lambda: installed_commit(), "", once=True).ask()
         self.room = machine_room if room is None else room
         self.launch = launch
         self.name = name or socket.gethostname()
@@ -363,6 +364,15 @@ class BenchHost:
         self._lock = threading.Lock()
 
     # -- what this machine says about itself --
+    @property
+    def commit(self) -> str:
+        """The code this machine runs (`installed_commit`), once git has said: making the host does not wait for it."""
+        return self._commit.get()
+
+    @commit.setter
+    def commit(self, value: str) -> None:
+        self._commit = Asked(lambda: value, value, once=True)
+
     def lock_held(self) -> str:
         """Who holds the measuring lock -- ``pid N`` -- or "" when nobody does."""
         return held_by(self.home / LOCK)
@@ -378,7 +388,7 @@ class BenchHost:
     def report(self) -> dict[str, Any]:
         """What the beacon and ``/health`` carry for `plan`: the memory a model may use,
         the code this machine runs, whether it is measuring, and its `machine_id`."""
-        return {"room_bytes": int(self.room() or 0), "bench_commit": self.commit,
+        return {"room_bytes": int(self.room() or 0), "bench_commit": self._commit.get(PEEK_S),
                 "measuring": self.measuring(), "machine": self.machine}
 
     def snapshot(self) -> list[dict[str, Any]]:

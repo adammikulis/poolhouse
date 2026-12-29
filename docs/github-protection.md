@@ -505,3 +505,9 @@ scripts/github-protection --check --require-owner-review --require-signatures --
 Exit 0 is no finding, 1 is drift, 2 is no repository to read. A setting the credentials cannot read is a finding
 (`*.read`), since it cannot be confirmed. Secrets scoped to an organisation are not visible to a repository token and
 are not checked.
+
+## Open work
+
+The detail of the backlog row of HANDOFF.md that points here.
+
+- GitHub protection: `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist.

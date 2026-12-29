@@ -205,13 +205,13 @@ fn a_persons_approval_on_the_phone_writes_its_grants_when_the_log_is_full_for_se
     let rig = Rig::new();
     rig.node.lock().unwrap().log_bounds = Bounds { rows: 80, bytes: 1 << 24, reserved_rows: 8, reserved_bytes: 1 << 10, last_rows: 2, last_bytes: 1 << 9, author_percent: 100, lineage_percent: 100 };
     let mut phone = FakePhone::new("Pixel");
-    rig.add(&mut phone, None);
+    rig.add(&phone);
     let (name, token) = rig.session("demo", "agent-1");
     let made = ok(rig.ask("demo", &token, json!([ask("add_device", "*")]), json!({"note": "adding the Linux box", "job": ""})));
     fill(&mut rig.node.lock().unwrap(), "demo", &token);
-    let seen = rig.get(&phone, made["id"].as_str().unwrap());
-    let (status, reply) = rig.phone("POST", "decide", "", phone.decision(&seen, "approve"));
-    assert_eq!((status, &reply["ok"]), (200, &json!(true)), "{reply}");
+    let seen = rig.get(made["id"].as_str().unwrap());
+    let reply = rig.decide(phone.decision(&seen, "approve"));
+    assert_eq!(reply["ok"], true, "{reply}");
     let listing = ok(rig.call("grants", "demo", &token, json!({})));
     assert!(listing["grants"].as_array().unwrap().iter().any(|g| g["carried_by"] == "node" && g["to"]["name"] == json!(name)), "{listing}");
 }

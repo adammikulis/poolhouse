@@ -52,7 +52,8 @@ def validate(path: Path) -> None:
             str(existing), win32security.SE_FILE_OBJECT, win32security.OWNER_SECURITY_INFORMATION)
     except pywintypes.error as error:
         raise ValueError("private storage ownership could not be verified") from error
-    if not _owns(descriptor.GetSecurityDescriptorOwner()):
+    # A folder not made yet may go in one the system owns and no other account can write, which is what a user's profile folder is.
+    if not _owns(descriptor.GetSecurityDescriptorOwner()) and (existing == path or storage_problem(existing, base=True)):
         raise ValueError(f"private storage {existing} belongs to another user")
 
 

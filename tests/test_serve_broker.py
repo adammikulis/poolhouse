@@ -15,17 +15,23 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
 from machine_guard import stop_started
 
 from poolhouse import procscan
-from poolhouse.serve import LlamaServerBackend, ServerManager, admission, node_memory
+from poolhouse.fleet import member_leases
+from poolhouse.ownership import recorded_servers
+from poolhouse.schedule.device import blockers
+from poolhouse.serve import LlamaServerBackend, ServerManager, admission, broker_room, node_memory
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.broker import Ask, Broker, BrokerError
+from poolhouse.serve.broker_holds import keeping
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.broker_helpers import ask
 from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
@@ -74,11 +80,6 @@ def holders():
     for proc in started:
         proc.kill()
         proc.wait(timeout=10)
-
-
-def ask(model: str, pid: int, purpose: str = "chat") -> Ask:
-    return Ask(purpose=purpose, models=(model,), pid=pid, label=f"pid {pid}",
-               spec={"context": 512})
 
 
 def test_test_runners_share_the_machine_s_cores(broker, holders):
@@ -692,3 +693,47 @@ def test_paused_vision_child_releases_its_broker_model_lease(tmp_path, llama_bin
             record = json.loads(path.read_text())
             stop_started(broker_wire.status()['servers'])
             kill_process_tree(record['pid'])
+
+
+def guest_on(broker, holders, model):
+    """A server only a guest holds: its owner's lease is let go after another device's use of it was held (`yields`)."""
+    owner = holders()
+    first = broker.lease(ask(model, owner.pid), timeout=30)
+    spec = member_leases._spec(recorded_servers(broker.manager.state_file)[first.port], first.port)
+    guest = broker.take(spec, roam=False, adopt_only=True, timeout=10, yields=True, reason="a member")
+    broker.release(first.lease)
+    [server] = broker.snapshot()["servers"]
+    assert [one["lease"] for one in server["holders"]] == [guest.lease] and keeping(server) == []
+    return server
+
+
+@pytest.mark.parametrize("wait_s", [0.0, 10.0])
+def test_a_guest_s_hold_never_keeps_the_owner_s_claim_from_the_device(broker, models, holders, wait_s):
+    server, trainer = guest_on(broker, holders, models[0]), holders()
+    assert blockers(wire=SimpleNamespace(status=broker.snapshot), measuring=lambda: None) == []
+    claim = broker.claim("gpu-training", trainer.pid, {"purpose": "the owner's training"}, timeout=wait_s)
+    assert claim["granted"], claim
+    assert not procscan.alive(server["pid"]) and broker.snapshot()["servers"] == []
+
+
+def test_a_guest_s_hold_does_not_refuse_the_owner_s_stop(broker, models, holders):
+    server = guest_on(broker, holders, models[0])
+    assert broker.stop(server["port"], "the owner asked")["stopped"]
+    assert not procscan.alive(server["pid"])
+
+
+def test_a_guest_s_hold_keeps_an_idle_server_from_being_reaped(broker, models, holders):
+    server = guest_on(broker, holders, models[0])
+    broker.idle_s = 0.0
+    broker.reap()
+    assert procscan.alive(server["pid"]) and len(broker.snapshot()["servers"]) == 1
+
+
+def test_a_start_that_needs_the_room_takes_it_from_a_guest(broker, models, holders, monkeypatch):
+    server = guest_on(broker, holders, models[0])
+    monkeypatch.setattr(broker_room, "need", lambda _ask: 10 << 20)
+    broker.room = lambda: 0 if procscan.alive(server["pid"]) else 20 << 20
+    monkeypatch.setattr(admission, "entry_mb", lambda _entry: 20)
+    owner = holders()
+    got = broker.lease(ask(models[1], owner.pid, purpose="vision"), timeout=30)
+    assert got.model == models[1] and not procscan.alive(server["pid"])

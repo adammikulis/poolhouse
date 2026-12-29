@@ -1,4 +1,4 @@
-"""Static branding and direct Models navigation preserve workspace defaults."""
+"""Static branding, and Models in the Pool group (the models are the pool's), keep workspace defaults."""
 import pytest
 from browser_expect import expect
 from test_studio_canvas_browser import studio_browser  # noqa: F401 (fixture)
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.slow
 @pytest.mark.parametrize('theme', ['light', 'dark'])
 @pytest.mark.parametrize('width', [1440, 390])
 @pytest.mark.parametrize('height', [844, 400])
-def test_static_brand_and_primary_models_route(studio_browser, tmp_path, theme, width, height):  # noqa: F811
+def test_static_brand_and_models_under_pool(studio_browser, tmp_path, theme, width, height):  # noqa: F811
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True
     served.ui.settings.appearance = {'active_theme': theme, 'saved_themes': []}
@@ -25,41 +25,41 @@ def test_static_brand_and_primary_models_route(studio_browser, tmp_path, theme, 
             expect(page.locator('#app')).to_have_attribute('data-workspace', 'studio')
             expect(page.locator('html')).to_have_attribute('data-theme', theme)
             brand = page.locator('.poolhouse-mark')
-            expect(brand).to_contain_text('Poolhouse')
-            expect(brand.locator('svg')).to_be_visible()
-            plain = {'background': 'rgba(0, 0, 0, 0)', 'radius': '0px',
-                     'border': '0px', 'shadow': 'none', 'cursor': 'auto'}
-            appearance = """node => { const style = getComputedStyle(node); return {
-                background: style.backgroundColor, radius: style.borderRadius,
-                border: style.borderTopWidth, shadow: style.boxShadow, cursor: style.cursor}; }"""
-            assert brand.evaluate(appearance) == plain
-            brand.hover()
-            assert brand.evaluate(appearance) == plain
+            if width > 760:
+                expect(brand).to_contain_text('Poolhouse')
+                expect(brand.locator('svg')).to_be_visible()
+                plain = {'background': 'rgba(0, 0, 0, 0)', 'radius': '0px',
+                         'border': '0px', 'shadow': 'none', 'cursor': 'auto'}
+                appearance = """node => { const style = getComputedStyle(node); return {
+                    background: style.backgroundColor, radius: style.borderRadius,
+                    border: style.borderTopWidth, shadow: style.boxShadow, cursor: style.cursor}; }"""
+                assert brand.evaluate(appearance) == plain
+                brand.hover()
+                assert brand.evaluate(appearance) == plain
+            else:
+                expect(brand).to_be_hidden()  # a phone's bottom bar has room for the places alone
             assert brand.evaluate("node => node.tagName === 'DIV' && !node.hasAttribute('tabindex') && !node.hasAttribute('role') && !node.hasAttribute('onclick')")
             assert page.get_by_role('link', name='Poolhouse home', exact=True).count() == 0
             primary = page.get_by_role('navigation', name='Main navigation')
-            models = primary.get_by_role('link', name='Models', exact=True)
-            expect(models).to_be_visible()
-            models.focus()
-            models.press('Enter')
-            expect(page.locator('models-view')).to_be_visible()
-            expect(models).to_have_attribute('aria-current', 'page')
-            assert page.url.endswith('#models')
-            brand.click()
-            assert page.url.endswith('#models')
-            expect(page.locator('models-view')).to_be_visible()
-            expect(page.locator('#nav-context')).to_be_hidden()
-            models = primary.get_by_role('link', name='Models', exact=True)
-            models.focus()
-            models.press('Shift+Tab')
-            expect(primary.get_by_role('link', name='Studio', exact=True)).to_be_focused()
-            page.keyboard.press('Enter')
-            expect(page.locator('studio-view')).to_be_visible()
-            assert page.locator('#nav-context a[href="#models"]').count() == 0
+            assert primary.get_by_role('link', name='Models', exact=True).count() == 0, 'Models is reached in one place: Pool'
+            pool = primary.get_by_role('link', name='Pool', exact=True)
+            pool.focus()
+            pool.press('Enter')
+            context = page.get_by_role('navigation', name='Workspace pages')
+            models = context.get_by_role('link', name='Models', exact=True)
             models.click()
             expect(page.locator('models-view')).to_be_visible()
+            expect(models).to_have_attribute('aria-current', 'page')
+            expect(pool).to_have_attribute('aria-current', 'page')
+            assert page.url.endswith('#models')
+            primary.get_by_role('link', name='Studio', exact=True).click()
+            expect(page.locator('studio-view')).to_be_visible()
+            assert page.locator('#nav-context a[href="#models"]').count() == 0
+            pool.click()
+            expect(page.locator('models-view')).to_be_visible()  # the group opens on the page last shown in it
             page.reload()
-            expect(primary.get_by_role('link', name='Models', exact=True)).to_have_attribute('aria-current', 'page')
+            expect(primary.get_by_role('link', name='Pool', exact=True)).to_have_attribute('aria-current', 'page')
+            expect(page.locator('models-view')).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert not errors
         finally:
@@ -93,5 +93,30 @@ def test_embedding_family_labels_in_fixture_library(studio_browser, tmp_path, th
                 expect(button).to_be_disabled()
             library.locator('[data-family=MiniLM]').scroll_into_view_if_needed()
             page.screenshot(path=str(tmp_path / f'embedding-family-fixture-{theme}-{width}.png'))
+        finally:
+            served.close()
+
+
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+@pytest.mark.parametrize('width, height', [(1440, 900), (390, 844)])
+def test_a_screen_that_fills_the_window_never_scrolls_the_page(studio_browser, tmp_path, width, height, theme):  # noqa: F811
+    """These screens scroll inside themselves: on a phone they end above the bottom bar, not under it."""
+    served = Serving(tmp_path)
+    served.ui.settings.setup_done = True
+    served.ui.settings.appearance = {'active_theme': theme, 'saved_themes': []}
+    screens = {'studio': 'studio-view > section', 'chat': '#chat', 'board': '#chat', 'data': 'data-view > section', 'models': '#models'}
+    with studio_browser() as page:
+        try:
+            page.set_viewport_size({'width': width, 'height': height})
+            page.goto(f'http://127.0.0.1:{served.port}/ui/')
+            expect(page.locator(screens['studio'])).to_be_visible()
+            expect(page.locator('html')).to_have_attribute('data-theme', theme)
+            beyond = {}
+            for route, selector in screens.items():
+                page.evaluate('route => window.fleetModel.go(route)', route)
+                expect(page.locator(selector)).to_be_visible()
+                page.wait_for_timeout(250)
+                beyond[route] = page.evaluate('document.documentElement.scrollHeight - innerHeight')
+            assert beyond == dict.fromkeys(screens, 0), beyond
         finally:
             served.close()

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from poolhouse import home, process_work, runtime_git, windows_private
+from poolhouse import accountroots, home, process_work, runtime_git, windows_private
 from poolhouse.activity.source_files import (
     CREATE,
     READ,
@@ -33,12 +33,9 @@ from poolhouse.activity.source_files import (
     private,
     private_directory,
 )
+from poolhouse.platform import start_process, terminate_process_group
 from poolhouse.private_path import redirected
 from poolhouse.runtime_git import APPLE_GIT
-
-if os.name == "posix":
-    import grp
-from poolhouse.platform import start_process, terminate_process_group
 
 OUTPUT_LIMIT = 8 * 1024 * 1024
 INDEX_LIMIT = 32 * 1024 * 1024
@@ -141,7 +138,7 @@ def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
 
 
 def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
-    roots = {root.resolve() for root in home.account_roots()}
+    roots = {root.resolve() for root in accountroots.account_roots()}
     roots.update(home.expand(environment[key]).resolve()
                  for key in ("POOLHOUSE_HOME", "POOLHOUSE_CACHE") if environment.get(key))
     return tuple(sorted(roots))
@@ -160,8 +157,14 @@ def _local_appdata() -> Path:
         ctypes.windll.ole32.CoTaskMemFree(result)
 
 
-def private_namespace(environment: dict[str, str], prefix: str) -> Path:
-    protected = protected_roots(environment)
+def workspaces() -> Path:
+    """The folder the private folders of sessions are made in (`private_namespace`)."""
+    return _local_appdata() / "PoolhouseWorkspaces" if os.name == "nt" else Path(tempfile.gettempdir())
+
+
+def private_namespace(environment: dict[str, str] | None, prefix: str) -> Path:
+    """A new private folder of this account for a session; ``environment`` is what names Poolhouse's state, this process's own where None."""
+    protected = protected_roots(dict(os.environ) if environment is None else environment)
     if os.name == "nt":
         parent = _local_appdata()
         windows_private.validate(parent)
@@ -209,6 +212,8 @@ def _git_package(alias: Path, root: Path) -> Path:
 
 
 def _git_image(alias: Path, root: Path) -> Path:
+    import grp  # only macOS reaches this; Android's Python has no grp module
+
     resolved = _git_package(alias, root)
     admin = grp.getgrnam("admin").gr_gid
     for parent in {*resolved.parents, *alias.parents}:

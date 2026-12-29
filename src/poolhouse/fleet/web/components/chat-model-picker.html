@@ -302,6 +302,10 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       }
       this.mobile.setAttribute('aria-expanded', 'false');
       this.chat.box.dataset.sidebar = 'false';
+      // Chat lists the model conversations; Jobs > Messages the message boards, direct messages and the agents on them
+      this.chat.box.dataset.mode = this.active ? 'board' : 'chat';
+      this.chat.search.placeholder = this.active ? 'Search boards and agents…' : 'Search model chats…';
+      this.mobile.textContent = this.active ? 'Message boards and direct messages ▾' : 'Model chats ▾';
       this.team.hidden = !this.active;
       this.model.hidden = this.active;
       if (this.navigationData) this.navigation(this.navigationData);
@@ -323,7 +327,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       this.projectRows = new Map(projects.map(row => [row.id, row]));
       this.project.replaceChildren(M.el('option', {value:''}, 'Choose a workspace'),
         ...projects.map(row => M.el('option', {value:row.id, disabled:row.available !== true},
-          row.name + (row.available === true ? '' : ' · unavailable'))),
+          row.name + (row.available === true ? '' : ' · ' + (row.problem || 'unavailable')))),
         ...(saved && saved !== 'local' && !this.projectRows.has(saved) ?
           [M.el('option', {value:saved, disabled:true}, 'Previously selected workspace · unavailable')] : []),
         M.el('option', {value:'local'}, 'Device-local Board'));
@@ -344,10 +348,16 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       this.direct.replaceChildren();
       this.directory.replaceChildren();
       this.scope();
-      if (!id) { this.channels.textContent = 'Choose a workspace to see its channels.'; return; }
+      if (!id) {
+        this.channels.textContent = 'Choose a workspace to see its channels.';
+        // the empty board says why it is empty and what opens one
+        this.team.replaceChildren(M.el('div', {class:'conversation-team-empty'}, M.el('strong', {}, 'No message board open'),
+          M.el('p', {}, 'Message boards belong to a workspace. Choose one under Workspace to read its boards and message its agents, or choose Device-local Board for messages that stay on this device.')));
+        return;
+      }
       if (id !== 'local' && this.projectRows?.get(id)?.available !== true) {
         this.team.replaceChildren();
-        this.channels.textContent = 'This workspace is unavailable. Choose an available workspace to see its current activity.';
+        this.channels.textContent = `This workspace is ${this.projectRows?.get(id)?.problem || 'unavailable'}. Choose an available workspace to see its current activity.`;
         return;
       }
       this.channels.textContent = 'Connecting to workspace…';

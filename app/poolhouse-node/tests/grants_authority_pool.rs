@@ -27,7 +27,7 @@ impl Pool {
     fn new() -> Pool {
         let rig = Rig::new();
         let mut phone = FakePhone::new("admin phone");
-        rig.add(&mut phone, None);
+        rig.add(&phone);
         let typed = person();
         rig.node.lock().unwrap().persons.add(&typed.public(), "typed yes", kit::grants::now_ms()).unwrap();
         let (name, token) = rig.session("demo", "lead");
@@ -60,7 +60,7 @@ impl Pool {
 
     /// The phone's answer ``decision`` to the request ``id``, as the endpoint gives it.
     fn answer(&self, id: &str, decision: &str) -> Value {
-        self.rig.phone("POST", "decide", "", self.phone.decision(&self.rig.get(&self.phone, id), decision)).1
+        self.rig.decide(self.phone.decision(&self.rig.get(id), decision))
     }
 
     /// Ask for ``action`` on ``resource`` and have the phone approve it.
@@ -185,12 +185,12 @@ fn a_scope_declined_before_is_approved_with_approve_repeat_and_that_grant_counts
 fn a_high_s_approval_counts_because_the_phone_never_normalised_it() {
     let pool = Pool::new();
     let made = ok(pool.rig.ask("demo", &pool.token, json!([ask("sync_now", "*")]), json!({})));
-    let view = pool.rig.get(&pool.phone, made["id"].as_str().unwrap());
+    let view = pool.rig.get(made["id"].as_str().unwrap());
     let fingerprint = pool.phone.fingerprint();
     let sig = pool.phone.sign_high(&challenge::bytes(&view["challenge"], "approve", &fingerprint));
     assert!(!poolhouse_node::gov::keys::Alg::P256.sig_shape(&sig), "the signature is the upper-half form");
     let body = json!({"id": view["id"], "decision": "approve", "key": fingerprint, "sig": sig, "text_sha256": sha256_hex(view["text"].as_str().unwrap().as_bytes())});
-    assert_eq!(pool.rig.phone("POST", "decide", "", body).1["ok"], true);
+    assert_eq!(pool.rig.decide(body)["ok"], true);
     assert_eq!(pool.state(&pool.only_gid()).0, "live");
 }
 
@@ -307,7 +307,7 @@ fn rows_a_non_admin_or_a_weak_key_signed_are_listed_ignored_with_the_reason() {
     raw.insert("op".into(), json!("issue"));
     raw.insert("board".into(), json!("demo"));
     pool.rig.node.lock().unwrap().host("demo").unwrap().board.append_person(Kind::Grant, &pool.name, Value::Object(raw)).unwrap();
-    assert!(pool.state("g-00000000000000d4").1.contains("come from an approval on a phone"), "{:?}", pool.state("g-00000000000000d4"));
+    assert!(pool.state("g-00000000000000d4").1.contains("come from an approval by one of its admin keys"), "{:?}", pool.state("g-00000000000000d4"));
     let listing = pool.grants();
     assert_eq!(listing["governance"], "governed");
     assert_eq!(listing["authority"], json!([pool.phone.fingerprint()]));
@@ -332,7 +332,7 @@ fn a_raw_row_the_admin_phone_signed_itself_with_no_approval_is_no_grant() {
     pool.rig.node.lock().unwrap().host("demo").unwrap().board.append_person(Kind::Grant, &pool.name, Value::Object(body)).unwrap();
     let (state, why) = pool.state("g-00000000000000e1");
     assert_eq!(state, "ignored", "{why}");
-    assert!(why.contains("come from an approval on a phone"), "a good signature of the admin phone is not an approval: {why}");
+    assert!(why.contains("come from an approval by one of its admin keys"), "a good signature of the admin phone is not an approval: {why}");
     assert!(!pool.holds("sync_now"));
 }
 

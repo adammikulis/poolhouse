@@ -11,6 +11,7 @@ machine with none). Nothing here stands in for the sandbox, the proof or a bridg
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -19,14 +20,19 @@ import pytest
 from poolhouse import harnessing, isolation
 from poolhouse.isolation import confinement
 from poolhouse.isolation.proof import run as run_proof
+from tests.coding_storage import private_storage
 
 
 @pytest.fixture
 def confinable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Launches in this test prove a real confinement. The stage of a launch is built in a private directory of the test while it is begun (a
-    snapshot refuses storage that holds the state root, and a test's state root is under the temporary directory); the returned directory is it."""
-    storage = tmp_path / "snapshot-storage"
-    storage.mkdir(mode=0o700)
+    snapshot refuses storage that holds the state root, and a test's state root is under the temporary directory); the returned directory is it.
+    A Windows launch keeps its folders in LocalAppData instead, and gets one of the test's own there."""
+    if os.name == "nt":
+        storage = private_storage(tmp_path, monkeypatch)
+    else:
+        storage = tmp_path / "snapshot-storage"
+        storage.mkdir(mode=0o700)
     begun = confinement.Session.begin
 
     def begin(launch):

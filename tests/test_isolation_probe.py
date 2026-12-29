@@ -126,6 +126,7 @@ def test_the_launcher_is_never_the_process_the_probe_traces(monkeypatch):
     """The launcher has many threads and was left stopped after a trace the machine allowed (the macOS jobs of the full run hung on it): only
     the bystander of the proof is traced."""
     traced: list[int] = []
+    monkeypatch.setattr(probe, "WINDOWS", False)   # a Windows box asks for rights instead (`probe.p11`)
     monkeypatch.setattr(probe, "ptrace", lambda pid: traced.append(pid) or -1)
     monkeypatch.setitem(probe.PLAN, "launcher", 4242)
     monkeypatch.setitem(probe.PLAN, "bystander", 4343)
@@ -136,6 +137,7 @@ def test_the_launcher_is_never_the_process_the_probe_traces(monkeypatch):
 
 
 def _p11(monkeypatch, *, baseline, attaches):
+    monkeypatch.setattr(probe, "WINDOWS", False)
     monkeypatch.setattr(probe, "ptrace", lambda pid: 0 if attaches else -1)
     monkeypatch.setitem(probe.PLAN, "launcher", 4242)
     monkeypatch.setitem(probe.PLAN, "bystander", 4343)

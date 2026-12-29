@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, caller, node_health, sentinel
+from poolhouse import authority, caller, sentinel
 from poolhouse.caller import AgentRefused
 from poolhouse.isolation import (
     Arguments,
@@ -33,44 +33,14 @@ from poolhouse.isolation.refusals import sentence
 from poolhouse.platform import start_process
 from poolhouse.sandbox import wrapped
 from tests.confined_kit import repository
-from tests.isolation_kit import SOURCE, person_home, registered_project
+from tests.isolation_kit import SOURCE
 from tests.isolation_world import git
+from tests.kit.terminal_helpers import MARKERS
 from tests.sandbox_kit import policy
 
 pytest_plugins = ["node_kit"]
-MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "POOLHOUSE_SESSION_ID")
 EVERY = Arguments(read=("/usr/share",), toolchain=("/usr/bin",), allow_net=("pypi.org",), in_place=True,
                   project="/tmp", protect=("/tmp/x",))
-
-
-@pytest.fixture
-def terminal(tmp_path, monkeypatch, workspace_node):
-    """A process outside any agent on a real node: no marker and no session above it, the gates delegated, a home with credential folders, the
-    node's root as the state root, and a git project the node holds."""
-    for name in (*MARKERS, "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_SUBAGENT", authority.FLOOR_ENV):
-        monkeypatch.delenv(name, raising=False)
-    person_home(tmp_path, monkeypatch)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
-    monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
-    return registered_project(tmp_path, workspace_node)
-
-
-@pytest.fixture
-def lead(terminal, workspace_node, monkeypatch):
-    """The live main agent session of a real node: marked, named, authenticated by its token."""
-    actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    return actor
-
-
-@pytest.fixture
-def subagent(lead, workspace_node, monkeypatch):
-    """A helper of the lead on the same node, as a subagent runs the launcher in its own shell."""
-    kid = workspace_node.member("kid", parent=lead)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", kid.name)
-    return kid
 
 
 def widen(project: str, **changes) -> object:
@@ -162,7 +132,7 @@ def test_a_launch_with_no_widening_asks_the_gate_nothing_and_signals_nothing(ter
 
 
 def test_a_non_loopback_server_is_refused_for_every_caller_and_a_numeric_loopback_one_is_not(terminal):
-    for url in ("http://10.0.0.5:8080", "http://localhost:8080", "http://example.test", "http://[::2]:1", "not a url", ""):
+    for url in ("http://10.0.0.5:8080", "http://localhost:8080", "http://example.test", "http://[::2]:1", "10.0.0.5:8080", "example.test/v1", ""):
         with pytest.raises(IsolationRefused, match="can only use a model server on this computer"):
             check_on(url)
         if url:
@@ -171,6 +141,8 @@ def test_a_non_loopback_server_is_refused_for_every_caller_and_a_numeric_loopbac
     for url in ("http://127.0.0.1:8080", "http://127.5.5.5:1", "http://[::1]:8080"):
         check_on(url)
         assert not decide_launch(Arguments(on=url), project=terminal).widened
+    # a bare word is no address: it names a device of the pool, which the node alone resolves and a loopback listener carries
+    assert not decide_launch(Arguments(on="studio"), project=terminal).widened
 
 
 def test_a_marked_agent_the_node_places_nowhere_and_a_confined_process_are_refused_every_widening_argument_project_and_control(

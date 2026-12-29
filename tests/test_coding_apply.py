@@ -8,10 +8,21 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import coding_apply as apply_module, files
+from poolhouse import coding_apply as apply_module, files, folders
 from poolhouse.coding_apply import Edit, digest, recover
 
 BASE, RESULT, PERSON = b"base = 1\n", b"result = 2\n", b"person = 3\n"
+WINDOWS = os.name == "nt"
+links = pytest.mark.usefixtures("may_link")
+
+
+@pytest.fixture
+def may_link(tmp_path):
+    try:
+        (tmp_path / "a-link").symlink_to(tmp_path)
+    except OSError:
+        pytest.skip("this account makes no symbolic link without a privilege")
+    (tmp_path / "a-link").unlink()
 
 
 @pytest.fixture
@@ -30,11 +41,11 @@ def apply(project: Path, edits: list[Edit], *, log: Path, keep: Path, **options)
     """`coding_apply.apply` with the directory of the displaced versions beside the kept one, opened as the launcher opens it."""
     directory = keep.parent / "restored"
     directory.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    held = folders.open_folder(directory, follow=False)
     try:
-        return apply_module.apply(project, edits, apply_module.Places(log, keep, descriptor, **options))
+        return apply_module.apply(project, edits, apply_module.Places(log, keep, held, **options))
     finally:
-        os.close(descriptor)
+        folders.close(held)
 
 
 def restored(keep: Path) -> dict[str, bytes]:
@@ -53,8 +64,8 @@ def everything(project: Path, keep: Path) -> set[bytes]:
 def test_a_change_is_applied_by_exchange_with_the_stage_mode_and_leaves_no_name_behind(world):
     project, log, keep = world
     [done] = apply(project, [edit(mode=0o664)], log=log, keep=keep)
-    assert (done.state, done.method) == ("applied", "exchange") and (project / "src" / "app.py").read_bytes() == RESULT
-    assert (project / "src" / "app.py").stat().st_mode & 0o777 == 0o644 and left_over(project) == [] and not keep.exists()
+    assert (done.state, done.method) == ("applied", "claim" if WINDOWS else "exchange") and (project / "src" / "app.py").read_bytes() == RESULT
+    assert (project / "src" / "app.py").stat().st_mode & 0o777 == (0o666 if WINDOWS else 0o644) and left_over(project) == [] and not keep.exists()
     assert [line.split('"step": "')[1].split('"')[0] for line in log.read_text().splitlines()] == ["intent", "prepared", "swapped", "done", "finished"]
 
 
@@ -145,6 +156,7 @@ def test_a_save_that_keeps_the_size_and_the_modification_time_is_found_by_the_di
     assert left_over(project) == []
 
 
+@links
 def test_a_new_link_is_installed_where_nothing_is_and_never_replaces_a_file_or_a_link_the_session_did_not_start_from(world):
     project, log, keep = world
     (project / "src" / "real.py").write_bytes(BASE)
@@ -166,6 +178,7 @@ def linked(project: Path, name: str, target: str) -> str:
     return digest(target.encode())
 
 
+@links
 def test_a_link_is_retargeted_deleted_and_exchanged_with_a_file_only_while_it_is_the_one_the_session_started_from(world):
     project, log, keep = world
     old = linked(project, "src/a", "app.py")
@@ -181,6 +194,7 @@ def test_a_link_is_retargeted_deleted_and_exchanged_with_a_file_only_while_it_is
     assert moved.state == "conflict" and (project / "src" / "a").readlink() == Path("new.py")
 
 
+@links
 @pytest.mark.parametrize("data, step", [(None, "prepared"), (None, "swapped"), (RESULT, "prepared"), (None, "held")])
 def test_a_link_the_person_changes_while_it_is_applied_stays(world, data, step):
     project, log, keep = world
@@ -198,6 +212,7 @@ def test_a_link_the_person_changes_while_it_is_applied_stays(world, data, step):
     assert not [name for name in left_over(project) if name.startswith(apply_module.TEMP)]
 
 
+@links
 def test_a_crash_after_a_link_was_swapped_is_completed(world):
     project, log, keep = world
     old = linked(project, "src/a", "app.py")
@@ -240,6 +255,7 @@ def test_a_new_file_is_installed_by_a_rename_that_never_replaces_and_a_deletion_
     assert again.state == "applied" and (project / "src" / "app.py").read_bytes() == PERSON, "a file the person made after the claim is not the one deleted"
 
 
+@links
 def test_a_link_anywhere_in_the_live_path_is_refused_and_nothing_is_written_through_it(world, tmp_path):
     project, log, keep = world
     outside = tmp_path / "outside"
@@ -250,6 +266,40 @@ def test_a_link_anywhere_in_the_live_path_is_refused_and_nothing_is_written_thro
     done = apply(project, [edit(path="linked/x.py"), edit(path="src/tail.py")], log=log, keep=keep)
     assert [each.state for each in done] == ["refused", "refused"]
     assert (outside / "x.py").read_bytes() == BASE and sorted(each.name for each in outside.iterdir()) == ["x.py"]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="a junction is a Windows link")
+def test_a_junction_or_a_name_windows_reads_as_another_is_refused_and_nothing_is_written_through_it(world, tmp_path):
+    import _winapi
+
+    project, log, keep = world
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.py").write_bytes(BASE)
+    _winapi.CreateJunction(str(outside), str(project / "linked"))
+    (project / ".git").mkdir()
+    named = ["linked/x.py", ".git./config", "GIT~1/config", ".git /config", "src/app.py.", "src/con", "src/app.py::$DATA"]
+    done = apply(project, [edit(base=None, path=each) for each in named], log=log, keep=keep)
+    assert [each.state for each in done] == ["refused"] * len(named)
+    assert (outside / "x.py").read_bytes() == BASE and list((project / ".git").iterdir()) == [] and (project / "src" / "app.py").read_bytes() == BASE
+
+
+@pytest.mark.skipif(not WINDOWS, reason="only Windows refuses a save over a file that is held open")
+def test_a_person_can_save_by_a_rename_over_the_file_at_every_step_of_applying_it(world):
+    project, log, keep = world
+    refused = []
+
+    def save(path: str, step: str) -> None:
+        fresh = (project / path).with_name("editor.tmp")
+        fresh.write_bytes(PERSON)
+        try:
+            fresh.replace(project / path)
+        except OSError as why:
+            refused.append((step, why))
+            fresh.unlink()
+
+    [done] = apply(project, [edit(first=True)], log=log, keep=keep, after=save)
+    assert refused == [] and done.state == "conflict" and (project / "src" / "app.py").read_bytes() == PERSON
 
 
 class Crash(Exception):
@@ -296,7 +346,7 @@ def test_a_version_an_overwrite_or_a_deletion_displaces_is_kept_first_read_only_
     name = digest(BASE)
     assert (done.state, done.restored) == ("applied", name) and (project / "src" / "app.py").read_bytes() == RESULT
     assert seen == {"copies": {name: BASE}, "live": BASE}, "the copy is on disk before anything is displaced"
-    assert restored(keep) == {name: BASE} and (keep.parent / "restored" / name).stat().st_mode & 0o777 == 0o400
+    assert restored(keep) == {name: BASE} and (keep.parent / "restored" / name).stat().st_mode & 0o777 == (0o444 if WINDOWS else 0o400)
     assert not [each for each in (keep.parent / "restored").iterdir() if each.name.startswith(apply_module.TEMP)], "no half-written copy is left"
     (project / "src" / "app.py").write_bytes(PERSON)
     [gone] = apply(project, [edit(data=None, base=PERSON, first=True)], log=log, keep=keep)
@@ -327,6 +377,7 @@ def test_two_displaced_files_with_the_same_bytes_share_one_copy(world):
     assert restored(keep) == {digest(BASE): BASE}
 
 
+@pytest.mark.skipif(WINDOWS, reason="a Windows folder takes no mode that stops writing in it")
 def test_a_displaced_version_that_cannot_be_kept_stops_the_change_and_changes_nothing(world):
     project, log, keep = world
     (keep.parent / "restored").mkdir(parents=True)

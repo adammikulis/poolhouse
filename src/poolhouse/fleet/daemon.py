@@ -57,7 +57,7 @@ from .models import Downloads, Models
 from .pausing import ADOPT_S, adopt_pause, member_pause
 from .projects import ProjectRegistry, lan_host, local_candidates
 from .runtime_paths import configure as configure_runtime_paths, default_root
-from .service_pool import default as default_pool
+from .service_pool import ASKS_ONLY, default as default_pool
 from .serving import Hosting, Serving
 from .settings import Settings
 from .studio_service import initialize as initialize_studio
@@ -107,6 +107,8 @@ class DaemonOptions:
     fetch_slots: int = 2
     web: bool = True
     setup_from_lan: bool = False
+    signed_only: bool = False
+    """A phone's daemon (`UI.signed_only`): every app on the phone reaches its port."""
     initial_setup: bool = False
     busy_hours: Iterable[str] = ()
     free_hours: Iterable[str] = ()
@@ -122,8 +124,11 @@ class DaemonOptions:
     """`poolhouse.board.model_uploads.board_notice`, handed in by the command for the same reason: given the daemon's boards, it posts
     the daily model upload check's lines. None checks and posts nothing."""
     compute_service: Callable[..., Any] | None = None
-    """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
-    daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
+    """`poolhouse.board.service_binding.Keeper`, handed in by the command: it keeps the daemon's certificate bound to the node, without which
+    no member answers what this device asks. Listening off this machine it binds the address members reach it at; on this machine alone,
+    `service_pool.ASKS_ONLY`. None binds nothing."""
+    asks_only: bool = False
+    """A phone's daemon: it listens on this device alone and is bound at `service_pool.ASKS_ONLY` whatever its address says."""
     member_box: Any = None
     """`poolhouse.isolation.member_box`, handed in by the command: the box another device's job runs in here. None runs no other device's
     job."""
@@ -146,6 +151,7 @@ class DaemonRuntime:
         self.fetch_slots = options.fetch_slots
         self.web = options.web
         self.setup_from_lan = options.setup_from_lan
+        self.signed_only = options.signed_only
         self.initial_setup = options.initial_setup
         self.busy_hours = options.busy_hours
         self.free_hours = options.free_hours
@@ -154,6 +160,7 @@ class DaemonRuntime:
         self.pool_actions = options.pool_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
+        self.asks_only = options.asks_only
         self.member_box = options.member_box
         self.keepers = options.keepers
 
@@ -231,14 +238,14 @@ class DaemonRuntime:
                 setup_token=self.setup_token,
                 pool=self.members,
             )
+            self.interface.signed_only = self.signed_only
             self.interface.launch = LaunchSecret(self.root, self.port)
         self.base_report = self.device_report or partial(default_report, environment=self.environment)
         self.labels = sorted({s.strip() for s in self.labels if s and s.strip()})
         self.heard: list[str] = []
-        threading.Thread(target=self.probe_speech, name="speech-probe", daemon=True).start()
 
     def initialize_listener(self) -> None:
-        self.projects = ProjectRegistry(self.root, self.bench_host.machine, local_candidates())
+        self.projects = ProjectRegistry(self.root, self.bench_host.machine)
         self.daemon = Daemon(
                 self.runner,
                 self.files_root,
@@ -266,6 +273,11 @@ class DaemonRuntime:
         self.listening = bind_address(self.host, lan=self.lan or self.setup_from_lan)
         self.cert: tls.Identity | None = None
         self.httpd = self.listen(self.listening)
+        threading.Thread(target=self.find_projects, name="project-discovery", daemon=True).start()
+
+    def find_projects(self) -> None:
+        """This machine's own checkouts, looked for once the port is open: the system may never let the daemon into their folders."""
+        self.projects.discover(local_candidates())
 
     def updates(self) -> None:
         self.nothing_running = updating.quiet(
@@ -328,7 +340,6 @@ class DaemonRuntime:
             say(f"  NOT TAKING WORK -- {self.state['unavailable_because']}")
         if self.labels:
             say(f"  labels {' '.join(self.labels)}")
-        say(f"  device {json.dumps(self.report())}")
         if self.slots > 1:
             say(
                 f"  {self.slots} jobs will run at once. Correct for CPU work; on a GPU box this makes every job slower."
@@ -353,10 +364,8 @@ class DaemonRuntime:
             self.reclaiming.enter_context(watching(older_than=self.idle_s, say=print))
         runtime_repair.resume_stored(self.interface, self.root)
         threading.Thread(target=self.hosting.take_back, name="take-back", daemon=True).start()
-        keeper = None
-        if self.compute_service is not None and self.listening != LOOPBACK:
-            keeper = self.compute_service(self.members.state, self.identity, self.service_endpoint)
-            keeper.start()
+        keeper = self.keep_service()
+        threading.Thread(target=self.probe_device, name="device-probe", daemon=True).start()
         try:
             self.httpd.serve_forever()
         except KeyboardInterrupt:
@@ -402,8 +411,11 @@ class DaemonRuntime:
 
     may_start = managed_alignment.may_start
 
-    def probe_speech(self) -> None:
+    def probe_device(self) -> None:
+        """Say what this machine has, on a thread started as the daemon begins to serve: the probes import the speech and array
+        libraries and sample the card, for seconds, and no request waits for them."""
         self.heard[:] = speech.working()
+        say(f"  device {json.dumps(self.report())}", flush=True)
 
     def report(self) -> dict[str, Any]:
         return {
@@ -431,6 +443,16 @@ class DaemonRuntime:
             return LimitedServer((address, self.port), self.handler)
         return LimitedServer((address, self.port), self.handler,
                              tls=tls.member_context(self.identity(), self.members))
+
+    def keep_service(self) -> Any:
+        """Bind this daemon to its node and keep it bound; what to close, or None. A daemon that listens on this machine alone only asks:
+        it opens nothing, and the members it asks answer it."""
+        if self.compute_service is None:
+            return None
+        asks = self.asks_only or self.listening == LOOPBACK
+        keeper = self.compute_service(self.members.state, self.identity, (lambda: ASKS_ONLY) if asks else self.service_endpoint)
+        keeper.start()
+        return keeper
 
     def service_endpoint(self) -> str:
         """Where other devices reach this listener now: the address it was bound to, or this machine's own on every interface."""

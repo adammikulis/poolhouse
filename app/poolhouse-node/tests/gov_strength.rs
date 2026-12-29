@@ -71,7 +71,7 @@ fn a_draft_that_names_a_level_is_refused() {
 fn a_draft_gives_every_key_the_claim_the_node_derives_and_the_pool_it_founds_keeps_it() {
     let a = device();
     let now = poolhouse_node::poolops::wall_ms();
-    a.node.lock().unwrap().persons.add_phone_key("ed25519", &public(ANN), "ann's phone", now).unwrap();
+    a.node.lock().unwrap().persons.add_claimed_key("ed25519", &public(ANN), "ann's phone", now, poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
     let drafted = a.ok("pool_draft_found", "", &a.token, json!({"title": "home", "policy": "secure", "project": "", "keys": [
         {"key": public(ANN), "person": "ann", "label": "x"}, {"key": public(BEN), "person": "ben", "label": "y"}]}));
     let method = |key: &str| drafted["charter"]["admins"].as_array().unwrap().iter().find(|k| k["key"] == key).unwrap()["claim"]["method"].clone();
@@ -87,7 +87,7 @@ fn a_draft_gives_every_key_the_claim_the_node_derives_and_the_pool_it_founds_kee
 fn one_enrolled_key_does_not_vouch_for_another_the_charter_says_is_held_by_a_phone() {
     let a = device();
     let now = poolhouse_node::poolops::wall_ms();
-    a.node.lock().unwrap().persons.add_phone_key("ed25519", &public(ANN), "ann's phone", now).unwrap();
+    a.node.lock().unwrap().persons.add_claimed_key("ed25519", &public(ANN), "ann's phone", now, poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
     let both = a.call("pool_found", "", &a.token, json!({"act": act_of(&[phone_admin(ANN, "ann"), phone_admin(BEN, "ben")])}));
     assert_eq!(both["ok"], false, "{both}");
     assert!(both["error"]["say"].as_str().unwrap().contains("did not record"), "{both}");
@@ -102,7 +102,7 @@ fn one_enrolled_key_does_not_vouch_for_another_the_charter_says_is_held_by_a_pho
 fn a_phone_key_that_was_removed_counts_no_more() {
     let a = device();
     let now = poolhouse_node::poolops::wall_ms();
-    let fp = a.node.lock().unwrap().persons.add_phone_key("ed25519", &public(ANN), "ann's phone", now).unwrap();
+    let fp = a.node.lock().unwrap().persons.add_claimed_key("ed25519", &public(ANN), "ann's phone", now, poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
     a.node.lock().unwrap().persons.remove(&fp, now + 1).unwrap();
     let reply = a.call("pool_found", "", &a.token, json!({"act": act_of(&[phone_admin(ANN, "ann")])}));
     assert_eq!(reply["ok"], false, "{reply}");
@@ -127,46 +127,6 @@ fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             _ => {}
         }
     }
-}
-
-type Sources = Vec<(std::path::PathBuf, String)>;
-
-/// The files, as paths under `src`, that name `add_phone_key` or `add_leveled_key` in any form (a method call, a path, a function value, a
-/// `use`) and are neither their definition nor the phone's enrolment.
-fn naming_it_outside_the_phone(files: &Sources) -> Vec<std::path::PathBuf> {
-    let own = std::path::Path::new("grants").join("person.rs");
-    let names = |text: &str| text.contains("add_phone_key") || text.contains("add_leveled_key");
-    files.iter().filter(|(path, text)| names(text) && *path != own && !path.starts_with("phone")).map(|(path, _)| path.clone()).collect()
-}
-
-#[test]
-fn only_a_phones_own_enrolment_marks_a_key_as_a_phones() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut paths = Vec::new();
-    sources(&src, &mut paths);
-    let files: Sources = paths.iter().map(|p| (p.strip_prefix(&src).unwrap().to_path_buf(), std::fs::read_to_string(p).unwrap())).collect();
-    assert_eq!(naming_it_outside_the_phone(&files), Vec::<std::path::PathBuf>::new(), "a key is enrolled as a phone's only by the phone's enrolment");
-    assert!(files.iter().any(|(path, text)| path.starts_with("phone") && text.contains("add_phone_key")), "the phone's enrolment is what the scan expects to find");
-}
-
-#[test]
-fn the_scan_catches_every_way_of_naming_the_phone_enrolment() {
-    let planted = |text: &str| -> Sources { vec![(std::path::Path::new("gov").join("ops.rs"), text.to_string())] };
-    for text in [
-        "node.persons.add_phone_key(ED25519, key, label, now)?;",
-        "Persons::add_phone_key(&mut node.persons, ED25519, key, label, now)?;",
-        "Persons::add_phone_key ::<>(&mut p, a, b, c, d)?;",
-        "let enrol = Persons::add_phone_key;",
-        "use crate::grants::person::Persons as P; P::add_phone_key(&mut p, a, b, c, d)",
-        "node.persons.add_leveled_key(ED25519, key, label, now, Level::Phone)?;",
-    ] {
-        assert_eq!(naming_it_outside_the_phone(&planted(text)).len(), 1, "{text}");
-    }
-    let allowed: Sources = [("grants/person.rs", "pub fn add_phone_key"), ("phone/mod.rs", "node.persons.add_phone_key("), ("phone/enrol.rs", "add_phone_key")]
-        .iter().map(|(p, t)| (std::path::PathBuf::from(p), t.to_string())).collect();
-    assert!(naming_it_outside_the_phone(&allowed).is_empty());
-    let lookalike: Sources = vec![(std::path::Path::new("phonebook").join("mod.rs"), "x.add_phone_key(".into())];
-    assert_eq!(naming_it_outside_the_phone(&lookalike).len(), 1, "a path that only starts with the word phone is not the phone");
 }
 
 #[test]

@@ -11,7 +11,7 @@ import errno
 import os
 import socket
 
-from poolhouse.home import account_roots
+from poolhouse.accountroots import account_roots
 
 REFUSED = [os.path.realpath(account_roots()[0])]
 """The state roots whose sockets no test connects to."""

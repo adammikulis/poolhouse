@@ -63,7 +63,7 @@ mlx = ["mlx>=0.32.2"]
 memory = ["cryptography>=50", "keyring>=24"]
 # `poolhouse.spec`: tree speculative decoding over mlx-lm's hybrid models, which it drives
 # through their own layer classes
-spec = ["mlx>=0.32.2", "mlx-lm>=0.31.3", "mlx-vlm>=0.7.1", "numpy>=1.24", "huggingface_hub>=1.32"]
+spec = ["mlx>=0.32.2", "mlx-lm>=0.32.2", "mlx-vlm>=0.7.1", "numpy>=1.24", "huggingface_hub>=1.32"]
 train = ["numpy>=1.24", "safetensors>=0.4"]
 # what the scripts of the Strata engine's server and model preparation import (`poolhouse.serve.strata`)
 serve-strata = ["numpy>=1.24", "jinja2>=3.1", "regex>=2024.11.6",
@@ -248,6 +248,13 @@ exclude = [
 [tool.hatch.build.targets.wheel.force-include]
 "contracts" = "poolhouse/contracts/_data"
 "patches" = "poolhouse/serve/_patches"
+# a wheel holds no native library: an installed one builds the Tailscale library from this at first use (poolhouse.pool_tailscale)
+"app/poolhouse-tail/tail_build.py" = "poolhouse/_tail/tail_build.py"
+"app/poolhouse-tail/go.mod" = "poolhouse/_tail/go.mod"
+"app/poolhouse-tail/go.sum" = "poolhouse/_tail/go.sum"
+"app/poolhouse-tail/cshared" = "poolhouse/_tail/cshared"
+"app/poolhouse-tail/tail" = "poolhouse/_tail/tail"
+"app/android/android_tools.py" = "poolhouse/_tail/android_tools.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

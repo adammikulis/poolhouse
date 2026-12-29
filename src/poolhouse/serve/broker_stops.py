@@ -88,7 +88,7 @@ class BrokerStops:
         if not held.pid:
             return "its process is not known"
         entry = recorded_servers(self.manager.state_file).get(held.port) or {}
-        asking = inuse.Asking(dict(held.holders), set(self._gone), asker, self.alive)
+        asking = inuse.Asking(dict(held.holders), set(self._gone) | held.guests(), asker, self.alive)
         return inuse.why_in_use(held.port, {**entry, "pid": held.pid}, self.manager.state_file, asking)
 
     def _keep(self, held: Any, why: str) -> None:
@@ -140,12 +140,12 @@ class BrokerStops:
                 return {"stopped": False, "why": f"port {port} was not started through poolhouse"}
             if held.loading:
                 return {"stopped": False, "why": f"port {port} is still loading; stop it once it is up"}
-            if held.holders and not force:
+            if held.kept() and not force:
                 return {"stopped": False, "why": self._held_said(held)}
         if not force and (used := self._in_use(held)):
             return {"stopped": False, "why": f"port {port}: {used}"}
         with self._cond:
-            if self.servers.get(port) is not held or ((held.holders or held.loading) and not force):
+            if self.servers.get(port) is not held or ((held.kept() or held.loading) and not force):
                 return {"stopped": False, "why": f"port {port} was taken while it was being stopped"}
             cut = self._held_said(held) if held.holders else ""
             self.servers.pop(port)

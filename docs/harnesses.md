@@ -14,6 +14,21 @@ poolhouse-claude --on http://127.0.0.1:8080 --permissions read-only -- -p "expla
 poolhouse-claude --sandbox -- -p "fix the failing test"
 ```
 
+### A model another device of the pool serves (`--on DEVICE`)
+
+```
+poolhouse pool status                              # "serving": which device serves what
+poolhouse-claude --on studio                       # the one model it serves
+poolhouse-codex Qwen3.8 --on studio                # name it when it serves several
+```
+
+`claude`, `codex`, `opencode`, `pi` and `chat` take it. `--on` with a device's name or fingerprint (no scheme, path or port) uses a model that device already serves (`poolhouse serve up` or its
+app there). This computer holds a lease on it for the session, so the other device does not unload it, and reaches it over the pool's own
+connection. Poolhouse's daemon runs on both devices; the serving one listens for the pool (`poolhouse-traind --lan`), and this one needs
+no listener. The session runs here, on this computer's files; the model, and so what the agent is
+told to do, is the other device's (`--sandbox` confines it). When that device stops answering, stops the server or puts this one out of the
+pool, the launcher says so within the 60 s the lease lasts, and every later call is answered with the reason. Who can reach what: docs/pools-and-serving.md, 7.6.1.
+
 ### A server already up (`--on`)
 
 `--on URL` names a server that is running; it is left running. A server that asks for no key is used as it answers. A key this computer holds
@@ -402,10 +417,12 @@ taken, and a running job gives its slot up to an agent that waits.
 
 ### The agent's own worktree and branch
 
-`start --edit` on the root of a git project with a commit needs nothing else from the lead (`poolhouse.agent_job_tree`): the launcher adds a worktree
-beside the project (`PROJECT-NAME`) on a new branch `agent/NAME` at the project's commit, and the agent works there. The lead's checkout and
-git configuration are not written, and its uncommitted files are not in the worktree (`start` says how many). `--in-place` changes the project
-folder itself instead; a project with no commit is also changed in place.
+`start --edit` in a git project with a commit needs nothing else from the lead (`poolhouse.agent_job_tree`): the launcher adds a worktree
+beside the project (`PROJECT-NAME`) on a new branch `agent/NAME` at the project's commit, and the agent works there; a folder inside the
+checkout means that checkout. The lead's checkout and git configuration are not written, and its uncommitted files are not in the worktree
+(`start` says how many). No run falls back to editing a checkout: where git cannot read it, the start fails with git's reason. Where another
+account owns it and this account's `safe.directory` settings trust it, so do Poolhouse's own git calls for the job. `--in-place` changes a
+linked worktree itself, never a primary checkout; a folder that is no git project, or one with no commit, is changed in place.
 
 **A run never loses work.** However it ends (done, partial, rejected, failed, stopped or killed), what differs in the worktree is committed to its
 branch, each file by name, as the agent (`NAME@poolhouse.invalid`), on top of anything the agent committed itself, with no repository hook
@@ -457,6 +474,8 @@ it is posted as the person's own session, reaches the agent after its next tool 
 `owner.json`, never from a message's subject, text or sender; the same words inside any message are defused (`nudge_fence.clean`).
 **`poolhouse job steer NAME TEXT`** sends as the session the command runs in and never as the owner: the lead's message is headed as the
 lead's, any other session's with its name as data (`lead_bridge.FROM_AGENT`). An ended run cannot be steered.
+
+**Other devices.** The same page, on a phone or a computer, lists the runs of the pool devices that gave this one a project (`poolhouse project share <this device>` there; `poolhouse project unshare` or `pool remove` takes it back), reads their events, steers and stops them and starts one. The other device answers over the pool's own connection, only to a person of the asking device (`poolhouse.agent_devices`); this device need not hold the project. A message from a device the other one trusts (`poolhouse pool trust`) carries the owner's label, any other names the device it came from.
 
 When the node retires an agent's lead, the run goes on and leads itself (`lead_bridge.ON_YOUR_OWN`): its questions are recorded as open and not
 waited on, and a message sent to steer it reaches it from its own folder, with who sent it. The next main session of the board to look at its inbox takes over every such
@@ -623,8 +642,9 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   environment is a closed list; nothing of the person's home, keystore, other repositories, network or other processes is reachable. After each
   turn the parent applies the changes the stage holds and refuses at once only `.git`, coding tools' settings, credentials and links that
   lead out (above): it keeps the refusal as a patch, tells the launching session in the parent's own words, and the stage keeps the file as the agent made
-  it. A computer that cannot confine refuses a sandboxed launch with one sentence and starts nothing (Linux, WSL and Windows refuse until their
-  slices land), and a sandboxed run is print mode only: `-- --print TEXT` for Claude Code, `-- exec TEXT` for Codex. The hook is a gate on top of the
+  it. A computer that cannot confine refuses a sandboxed launch with one sentence and starts nothing. On Windows the box of a person's own
+  launch does not confine the network, reads, the ending of processes or one box from another; a job worker's or a guest connection's is closed (an
+  AppContainer with no network but the model). On Windows the harness's commands are PowerShell's ([design](design-isolated-launcher.md), 5.4), and a sandboxed run is print mode only: `-- --print TEXT` for Claude Code, `-- exec TEXT` for Codex. The hook is a gate on top of the
   boundary, not the boundary: it denies at once what the profile's role does not run, and a command
   built to hide what it touches (an `eval` of a computed string) is `unsure` and is denied at once rather than being read.
 - A hook that cannot start (a missing interpreter) is a non-blocking error in both harnesses. The

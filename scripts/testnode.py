@@ -33,7 +33,7 @@ import testartifacts
 import testprocess
 import testsecrets
 
-from poolhouse import home, node_binary, worktreerules
+from poolhouse import accountroots, node_binary, worktreerules
 from poolhouse.files import writing
 from poolhouse.lock import held
 from poolhouse.redact.secrets import env_secrets, redact
@@ -51,7 +51,7 @@ SEED_ENV = "DEV_TEST_CARGO_SEED"
 FIXTURES = ("tests/fixtures/phone-approval-vectors.json", "contracts/node/vectors.json",
             "contracts/node/native_boundaries/transcript-vectors.json", "src/poolhouse/data/credential-home-dirs.json")
 """Files of the repository, outside the Rust workspace, that the node or a Rust test includes at compile time."""
-MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "src-tauri", "poolhouse-authority", "poolhouse-manifest",
+MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "src-tauri", "poolhouse-authority", "poolhouse-manifest", "poolhouse-phone",
            "native-host/NativeIdentity.c", "native-host/NativeIdentity.h", "native-host/NativeStaticImage.c", "native-host/NativeStaticImage.h", "native-host/NativeCaller.c", "native-host/NativeCaller.h",
            "native-host/MachCode.c", "native-host/MachCode.h", "native-host/MachSender.c", "native-host/MachSender.h", "native-host/NativeRequest.h",
            "native-host/AuthorityChannel.c", "native-host/AuthorityChannel.h",
@@ -70,7 +70,7 @@ class BuildError(RuntimeError):
 
 def account() -> Path:
     """The account's home directory, whatever HOME says."""
-    return home.account_roots()[0].parent
+    return accountroots.account_roots()[0].parent
 
 
 def tool(name: str) -> str:
@@ -368,8 +368,10 @@ def fetch(cargo: str, work: Path, environment: dict[str, str]) -> None:
 
 
 def build_jobs() -> int:
-    """The compiler processes one build asks for: a quarter of the cores, since the tests it serves each run on one."""
-    return max(1, (os.cpu_count() or 1) // 4)
+    """The compiler processes one build asks for: ``CARGO_BUILD_JOBS`` when set (a test's permit sets 1), else a quarter of
+    the cores, since the tests it serves each run on one."""
+    given = os.environ.get("CARGO_BUILD_JOBS", "")
+    return int(given) if given.isdigit() and int(given) > 0 else max(1, (os.cpu_count() or 1) // 4)
 
 
 def compile_node(work: Path, target: Path, cargo: str, jobs: int) -> Path:
