@@ -1,16 +1,13 @@
 """A person's view of the agent runs on their other pool devices, over the daemons the pool's members already reach each other by.
 
-The device that runs the agents (`answer`, ``POST /agent-runs``) answers another device only when all of this holds, decided at every request:
+The device that runs the agents (`answer`, ``POST /agent-runs``) answers only when, at every request: it arrived over the pool's mutual TLS from
+an active member; it carries a key whose digest a **person's session** of a device wrote on the device board, naming the asking device (only the
+node's person registration gives the harness `board.person.HARNESS`, and the key lives in the asking daemon's memory); and the run's project is
+one this device's sharing gives that device now (`poolhouse project share`, taken back by `project unshare` or `pool remove`). The asking device
+need not hold the project.
 
-- the request arrives over the pool's mutual TLS from an active member (the daemon's own guard);
-- it carries a key whose digest a **person's session** of a device wrote on the device board, naming the asking device. Only the node's person
-  registration gives the harness `board.person.HARNESS`, so an agent or a board token of that device publishes none, and the key itself lives in
-  the asking daemon's memory alone;
-- the run's project is one this device's sharing gives that device now (`poolhouse project share`, taken back by `project unshare` or `pool
-  remove`): the asking device need not hold the project.
-
-`Asking` is the other half: the daemon of the device the person is on. `listing`, `shown`, `steer`, `stop` and `start` are what a page does to a
-run, on this device and for another one alike.
+`Asking` is the other half, in the daemon of the device the person is on. `listing`, `shown`, `steer`, `stop` and `start` are what a page does to
+a run, on this device and for another one alike.
 """
 
 from __future__ import annotations
@@ -30,6 +27,8 @@ from poolhouse import agent_job_record, jobs
 from poolhouse.board import person, person_key, place, session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Error
+
+from . import remote
 
 __all__ = ["ENDED", "MOST", "Asking", "Refused", "answer", "client_of", "listing", "projects", "shown", "start", "steer", "stop"]
 
@@ -244,7 +243,6 @@ class Asking:
 
     def ask(self, device: str, question: dict[str, Any]) -> dict[str, Any]:
         """What the device ``device`` answers to ``question``; `Refused` with its words when it does not."""
-        remote = import_module("poolhouse.fleet.remote")
         row = next((row for row in self.devices() if row.device == device), None)
         if row is None:
             raise Refused(404, "no other device of this pool answers under that name")

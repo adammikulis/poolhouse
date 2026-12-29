@@ -350,7 +350,7 @@ def test_the_page_draws_another_devices_run_and_steers_stops_and_starts_it_there
         view.locator("#agent-send").click()
         view.locator("#agent-stop").click()
         view.locator("#agent-start summary").click()
-        view.locator("#agent-task").fill("PLUMBING new")
+        view.locator("#agent-brief").fill("PLUMBING new")
         view.locator("#agent-begin").click()
         expect(view.locator("#agent-start-status")).to_contain_text("Started.", timeout=10000)
     done = [question for device, question in asked if device == far and question["op"] != "read"]

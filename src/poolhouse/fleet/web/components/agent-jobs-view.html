@@ -47,8 +47,8 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
     <form class="agent-steer" id="agent-start-form">
       <label for="agent-place">Project</label>
       <select id="agent-place"></select>
-      <label for="agent-task">Task</label>
-      <textarea id="agent-task" rows="3" maxlength="4000" required></textarea>
+      <label for="agent-brief">Task</label>
+      <textarea id="agent-brief" rows="3" maxlength="4000" required></textarea>
       <label><input type="checkbox" id="agent-edit"> Let it change the project, on a branch of its own</label>
       <button type="submit" id="agent-begin">Start</button>
       <p class="status" id="agent-start-status" role="status"></p>
@@ -168,7 +168,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
    return run.device?W.post(`/ui/agent-devices/${run.device}`,{op,name:run.name,...body}):W.post(`/ui/agent-jobs/${encodeURIComponent(run.name)}`,body);
   }
   async begin(){
-   const [device,project]=this.places.value.split('/'),task=this.querySelector('#agent-task'),button=this.querySelector('#agent-begin'),status=this.querySelector('#agent-start-status');
+   const [device,project]=this.places.value.split('/'),task=this.querySelector('#agent-brief'),button=this.querySelector('#agent-begin'),status=this.querySelector('#agent-start-status');
    if(!project||!task.value.trim()||button.disabled)return;
    button.disabled=true;status.textContent='Starting…';
    const body={project,task:task.value.trim(),edit:this.querySelector('#agent-edit').checked};
