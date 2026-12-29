@@ -174,17 +174,14 @@ def readable(path: str) -> bool:
 
 
 def _within(root: Path, folders: Collection[str] | None = None) -> Iterator[Path]:
-    """What of the tree ``root`` a copy of it holds: its folders and files, without caches and without a link or junction that leads out of it or
-    back to a folder around itself. With ``folders``, of the folders at the top only these, and no file there whose name starts with a dot."""
-    inside = os.path.normcase(os.path.realpath(root)) + os.sep
+    """What of the tree ``root`` a copy of it holds: its folders and files, without caches, links and junctions (no install copied has one, and
+    one followed can lead to what is left out, or round). With ``folders``, of the folders at the top only these, and no file there whose name
+    starts with a dot."""
 
     def walk(folder: Path) -> Iterator[Path]:
-        here = os.path.normcase(os.path.realpath(folder)) + os.sep
         for path in sorted(folder.iterdir()):
             if path.is_symlink() or os.path.isjunction(path):
-                target = os.path.normcase(os.path.realpath(path)) + os.sep
-                if not target.startswith(inside) or here.startswith(target):
-                    continue
+                continue
             top = folders is not None and folder == root
             if path.is_dir():
                 if path.name != "__pycache__" and not (top and path.name not in folders):

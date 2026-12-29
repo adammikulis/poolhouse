@@ -64,14 +64,17 @@ def _mirrored(source: str, folders: tuple[str, ...] | None = None) -> str:
 
 
 def _shared(folder: str) -> bool:
-    """Whether ``folder`` is or holds the home, or is a tree many programs of one account keep their files in: no box is given a copy of one."""
+    """Whether ``folder`` is or holds the home, or is a tree of the person's files or of many programs': no box is given a copy of one."""
     person, real = home.user_home(), os.path.normcase(os.path.realpath(folder)).rstrip("\\")
     local = Path(os.environ.get("LOCALAPPDATA") or person / "AppData" / "Local")
-    held = (person, local, Path(os.environ.get("APPDATA") or person / "AppData" / "Roaming"))
-    many = [person / name for name in (".local", ".local/bin", ".local/share", ".cargo", ".codex", ".claude", ".config", "bin", "scoop",
-                                       "scoop/apps", "scoop/shims", "AppData/LocalLow")]
+    clouds = [person / "OneDrive", *([Path(os.environ["ONEDRIVE"])] if os.environ.get("ONEDRIVE") else [])]
+    theirs = [base / name for base in (person, *clouds) for name in ("Documents", "Downloads", "Desktop", "Pictures")]
+    roaming = Path(os.environ.get("APPDATA") or person / "AppData" / "Roaming")
+    held = (person, local, roaming)
+    many = [*clouds, *theirs, *(person / name for name in (".local", ".local/bin", ".local/share", ".cargo", ".codex", ".claude", ".config", "bin", "scoop",
+                                       "scoop/apps", "scoop/shims", "AppData/LocalLow"))]
     return (any(f"{os.path.normcase(os.path.realpath(each))}\\".startswith(real + "\\") for each in held)
-            or real in {os.path.normcase(os.path.realpath(each)) for each in (*many, local / "Programs", tempfile.gettempdir())})
+            or real in {os.path.normcase(os.path.realpath(each)) for each in (*many, local / "Programs", roaming / "npm", tempfile.gettempdir())})
 
 
 def _harness_files(binary: str) -> str:
@@ -124,8 +127,10 @@ def programs(binary: str, python: str, git: str) -> Programs:
     interpreter = str(Path(_mirrored(prefix, PYTHON)) / os.path.relpath(os.path.realpath(python), prefix))
     if git and not windows_container.readable(git):
         root = _git_root(git)
-        within = os.path.relpath(os.path.realpath(git), root)
-        git = str(Path(_mirrored(root)) / ("cmd" if within.startswith("..") else within))   # a shim's folder is not in the install
+        real_git, install_of_git = Path(os.path.realpath(git)), Path(os.path.realpath(root))
+        # a shim's folder is not in the install, and may be on another drive
+        within = real_git.relative_to(install_of_git) if real_git.is_relative_to(install_of_git) else Path("cmd")
+        git = str(Path(_mirrored(root)) / within)
     node = _node_root()
     return Programs(interpreter, copied, install, tree, git, _mirrored(node, ("node_modules",)) if node else "")
 

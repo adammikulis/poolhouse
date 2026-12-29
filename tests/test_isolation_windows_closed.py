@@ -408,6 +408,44 @@ def test_what_a_git_shim_answers_is_taken_only_when_it_names_a_git_install(tmp_p
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_a_copy_follows_no_junction_into_a_folder_it_leaves_out_or_round_a_pair_of_siblings(tmp_path, monkeypatch):
+    import _winapi
+
+    from poolhouse.sandbox import windows_container
+
+    person = own_home(tmp_path, monkeypatch, "conda/python.exe", "conda/Lib/os.py", "conda/Lib/a/one", "conda/Lib/b/two", "conda/envs/other/secret")
+    root = person / "conda"
+    _winapi.CreateJunction(str(root / "envs"), str(root / "Lib" / "out"))
+    _winapi.CreateJunction(str(root / "Lib" / "b"), str(root / "Lib" / "a" / "to-b"))
+    _winapi.CreateJunction(str(root / "Lib" / "a"), str(root / "Lib" / "b" / "to-a"))
+    held = sorted(each.relative_to(root).as_posix() for each in windows_container._within(root, ("Lib",)))
+    assert held == ["Lib", "Lib/a", "Lib/a/one", "Lib/b", "Lib/b/two", "Lib/os.py", "python.exe"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+@pytest.mark.parametrize("folder", ["Documents", "Downloads", "Desktop", "OneDrive", "OneDrive/Documents", "AppData/Roaming/npm"])
+def test_no_box_is_given_a_folder_of_the_persons_files(tmp_path, monkeypatch, folder):
+    from poolhouse.isolation import closed_box
+
+    person = own_home(tmp_path, monkeypatch, f"{folder}/file")
+    monkeypatch.setenv("APPDATA", str(person / "AppData" / "Roaming"))   # npm's global folder is under it
+    assert closed_box._shared(str(person / folder)) and not closed_box._shared(str(person / folder / "a-program"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+def test_a_git_shim_on_another_drive_than_its_install_is_taken(tmp_path, monkeypatch):
+    from poolhouse.isolation import closed_box
+
+    install = tmp_path / "Git"
+    (install / "cmd").mkdir(parents=True)
+    other = "Y:" if not str(install).upper().startswith("Y:") else "Z:"
+    monkeypatch.setattr(closed_box, "_git_root", lambda folder: str(install))
+    monkeypatch.setattr(closed_box, "_mirrored", lambda source, folders=None: source)
+    made = closed_box.programs(sys.executable, sys.executable, rf"{other}\shims")
+    assert made.git == str(install / "cmd")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
 def test_claude_code_in_a_box_starts_its_shell_itself_and_not_through_cmd():
     """`cmd.exe` faults in an AppContainer once its command ends, so Claude Code behind it reported every PowerShell command as `Exit code 5`."""
     from poolhouse.isolation.environment import Inputs, environment
