@@ -313,7 +313,7 @@ class Member:
         return self._json("POST", "/availability", {"action": action, **fields})
 
     def agent_runs(self, asked: dict) -> dict:
-        """One question of a person of this device about the member's agent runs (`fleet.agent_devices`)."""
+        """One question of a person of this device about the member's agent runs (`poolhouse.agent_devices`)."""
         return self._json("POST", "/agent-runs", asked)
 
     def models(self) -> list[dict]:

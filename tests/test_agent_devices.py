@@ -1,5 +1,5 @@
 """A person's view of agent runs from another device of the pool, between two real nodes: the daemon of the device that runs them answers over
-the pool's own connection, and only for a project that device gave the other, to a person of the other (`fleet.agent_devices`).
+the pool's own connection, and only for a project that device gave the other, to a person of the other (`poolhouse.agent_devices`).
 
 PLUMBING ONLY: nodes, daemon, certificates, boards, sharing and records are real; the run is written by the test, no model and no harness ran, the
 start command is a canned stand-in, and every word standing in for a model's says it is `[CANNED RESPONSE, NOT A MODEL]`.
@@ -16,10 +16,10 @@ from agent_job_kit import began
 from remote_client_support import RemoteClientServer
 from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
-from poolhouse import agent_job_record, node_health
+from poolhouse import agent_devices, agent_job_record, node_health
 from poolhouse.board import person, place, session as sessions
 from poolhouse.board.service_binding import Keeper
-from poolhouse.fleet import agent_devices, service_pool, tls
+from poolhouse.fleet import service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member, MemberError

@@ -19,29 +19,22 @@ import os
 import secrets
 import subprocess
 import time
-from importlib import import_module
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_record, jobs
+from poolhouse import agent_job_record, agent_job_steer, agent_jobs, jobs
 from poolhouse.board import person, person_key, place, session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Error
-
-from . import remote
+from poolhouse.fleet import remote
 
 __all__ = ["ENDED", "MOST", "Asking", "Refused", "answer", "client_of", "listing", "projects", "shown", "start", "steer", "stop"]
 
-PATH = "/agent-runs"
 KEYS = "#general"
 """The channel of the device board where a person's session writes the digest of its app's key: a room would have to be made and joined on both devices."""
 MOST = 4000
 """The characters of one message or task, which is what the record keeps of a text."""
 ENDED = "This run has ended and cannot be steered."
-STEER = "poolhouse.agent_job_steer"
-"""What sends a message: it speaks to the workspace board, a layer above this one, so it is loaded by name when a message is sent."""
-AGENTS = "poolhouse.agent_jobs"
-"""What stops a run, loaded by name for the same reason."""
 REFUSED = "this device's agent runs are shown to a person on a device that was given the project"
 SYNC_S = 10.0
 """How long a key that is not on this device's board yet is waited for."""
@@ -110,7 +103,7 @@ def steer(name: str, value: object, *, owner: bool = True, device: str = "") -> 
     if device and not owner:
         text = f"From a person on the pool device {device}: {text}"[:MOST]
     try:
-        return {"sent": import_module(STEER).from_person(name, text, owner=owner)}
+        return {"sent": agent_job_steer.from_person(name, text, owner=owner)}
     except (Error, OSError, ValueError, KeyError) as why:
         raise Refused(502, f"not sent: {why}") from None
 
@@ -119,7 +112,7 @@ def stop(name: str, by: str = "a person") -> dict[str, Any]:
     if not shown(name)["run"]["live"]:
         raise Refused(409, "This run has already ended.")
     try:
-        code = import_module(AGENTS).stop(argparse.Namespace(name=name, why=f"stopped by {by}"))
+        code = agent_jobs.stop(argparse.Namespace(name=name, why=f"stopped by {by}"))
     except (Error, NodeError, OSError, ValueError, RuntimeError) as why:
         raise Refused(502, f"not stopped: {why}") from None
     return {"stopped": not code}
@@ -192,10 +185,8 @@ def _asked(client: Client, asked: dict[str, Any], row: dict[str, Any]) -> dict[s
     raise Refused(400, "no such question")
 
 
-def answer(handler: Any, path: str, body: bytes) -> bool:
+def answer(handler: Any, body: bytes) -> bool:
     """``POST /agent-runs`` of the daemon's request handler, once it has screened the request."""
-    if path != PATH:
-        return False
     try:
         member = handler._requester()
         if not member:

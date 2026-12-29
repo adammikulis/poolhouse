@@ -14,7 +14,7 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 |---|---|---|
 | Phone: approve or deny (needed for 0.3.0) | Over pool membership only, no link | `app/android` |
 | Phone: notifications (needed for 0.3.0) | Same | `app/android` |
-| Phone: see and direct other devices' work (needed for 0.3.0) | Built, shown between two nodes; check on the phone after `poolhouse project share <phone>` | `fleet/agent_devices.py` |
+| Phone: see and direct other devices' work (needed for 0.3.0) | Phone-unverified | `agent_devices.py` |
 | Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
 | Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: a person's fresh install and signed-in window; WSL as a pool device (`device_setup.py`) | `app/`, `packaging/` |

@@ -16,6 +16,7 @@ from agent_job_kit import began
 from browser_expect import expect
 
 from poolhouse import (
+    agent_devices,
     agent_job_record,
     harnesshook,
     jobs,
@@ -23,7 +24,6 @@ from poolhouse import (
     lead_mcp,
 )
 from poolhouse.board import person
-from poolhouse.fleet import agent_devices
 from poolhouse.workspace import nudge_fence
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
