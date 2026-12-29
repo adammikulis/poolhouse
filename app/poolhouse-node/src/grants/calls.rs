@@ -106,6 +106,9 @@ fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     whole.insert("sig".into(), json!(sig));
     let parsed = spec::parse_issue(&whole)?;
     fresh(node, p, "at_ms")?;
+    if node.waits.key_for(&node.members, &parsed.action).is_some() {
+        return Err(Error::Denied(format!("{} waits for the person's approval on their phone: ask with `approval request`.", parsed.action)));
+    }
     if Authority::of(node).pool_wide(&parsed.action) {
         return Err(Error::Denied("In a pool your phone gives standing grants: ask for one and tap approve.".into()));
     }
@@ -294,6 +297,9 @@ fn unenroll(node: &mut Node, token: &str, p: &Map<String, Value>, peer: &Peer) -
     let (fingerprint, by) = (text(p, "fingerprint")?, text(p, "by")?);
     if Authority::of(node).lists(fingerprint) {
         return Err(Error::Denied(LISTED.into()));
+    }
+    if node.waits.approver(&node.members).is_some_and(|a| a.key == fingerprint) {
+        return Err(Error::Denied("That key is the phone that approves for this device: it leaves when the pool removes the phone.".into()));
     }
     let at = fresh(node, p, "at_ms")?;
     let (nonce, anchor) = (nonce_of(p, "a removal")?, Anchor::signed(p)?);

@@ -88,7 +88,11 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     sweep(node)?;
     let Checked { asks, note, job, ttl } = check(node, p)?;
     let authority = Authority::of(node);
-    if authority.governed() && !authority.any() {
+    let waiting = asks.iter().filter(|a| node.waits.key_for(&node.members, &a.action).is_some()).count();
+    if waiting > 0 && waiting < asks.len() {
+        return Err(Error::Invalid("An action that waits for the person's phone is asked for apart from actions that do not wait.".into()));
+    }
+    if waiting == 0 && authority.governed() && !authority.any() {
         return Err(Error::Denied("No admin key of this pool is held on this device, so there is nobody here to ask.".into()));
     }
     let scopes: Vec<(&str, &str)> = asks.iter().map(|a| (a.action.as_str(), a.resource.as_str())).collect();

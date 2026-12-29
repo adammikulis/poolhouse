@@ -262,6 +262,7 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `grants`, `grant_log` | board, token | `limit` (log) | every grant with its state, the entries that name none that count, the registry / the newest grant entries |
 | `person_enroll`, `person_unenroll`, `person_keys` | token (enrol, unenrol), none (keys) | `public, about, at_ms, proof` and `secret` (the first key) or `by, approval, approved_ms, nonce, anchor`; `fingerprint, at_ms, by, nonce, anchor, sig` | `{fingerprint, keys}` / the enrolled person keys, each with its `alg` (`ed25519` or `p256`) |
 | `approval_request`, `approval_status`, `approval_cancel`, `approvals` | board, token | `asks` (one to eight of `{action, resource, lasts_ms, uses, review}`), `note`, `task`, `ttl_s`, `expect_policy` / `id` / `id` / `state` | the request with its plain-words `text` and `challenge` / its state and the grants it wrote / the request / the session's own requests |
+| `approval_waits`, `approval_waits_set` | token (any session to read; the person's own to carry) | `device, public, actions, at_ms, sig` | the actions that wait for a phone and which phone ("Actions that wait for a phone") |
 | `approval_pending`, `approval_decide` | token (any registered session; a session only carries a decision) | `key, sig, at_ms` / `id, decision (approve, approve_repeat, deny, block), key, sig, text_sha256, pick` | the session's own waiting requests, or every one with the signature of an enrolled key made in the last thirty seconds / the request decided, once, by the signature of an enrolled key |
 
 No method of the node asks for a grant: every method needs a registered session of this device and no more (test shards need none either: membership is the only rule, docs/test-farm.md). The network methods
@@ -635,6 +636,26 @@ says such a grant matches nobody. A project is added by a session of its own boa
 a git repository, 256 to a node, never in or around another project's place, never the user's home or a
 directory around it, and a person's approval of a git project is not asked ("Boards, projects, links"; "Limits"). The trust ledger (levels from outcomes, suspension on forgery signals, credit to a
 model-and-version account) is not built; a grant is the only thing that widens what a session may do.
+
+## Actions that wait for a phone
+
+A person may require their approval on their phone for actions they choose (`approvals/waits.rs`). Every choice starts off. The actions are
+`file_delete`, `link_read`, `link_write`, `link_remove`, `board_share` and `pool_leave`.
+
+- **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked), and the
+  computer's person session carries them; its daemon takes them only from that phone over the pool (`/agent-runs`, `agent_devices`),
+  for a phone the computer gave a project. The first phone to sign answers for the device from then on. Its key alone changes the choices
+  (an older signature is not taken again) and `person_unenroll` does not remove it. It lapses when the pool removes the phone, which is how
+  a lost phone is replaced.
+- **Waiting.** A chosen action is refused (`denied`, no `grant` hint, so no client signs one by itself) unless a live grant covers it
+  that an approval signed by the phone's key wrote. A grant signed by any other key counts for nothing while the choice stands,
+  `grant_issue` refuses the action, and only the phone decides its requests. `approval request` leaves such a request pending;
+  `approval status ID` reads it. A request nobody answers expires and nothing happens. Every other check of the act still applies: an
+  approval never overrides a protection.
+- **What it does not stop.** A program of the same account that can write the node's state directory can delete `waits.json`. A program
+  outside the sandbox that reads the person's secret can sign the first choice with a key of its own before a phone does; the phone is then
+  told another phone answers. The computer cannot tell a phone's hardware key from another P-256 key: attestation is not built. A pool
+  member that was given a project can likewise be the first to choose.
 
 ## Limits
 

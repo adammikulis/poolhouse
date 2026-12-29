@@ -3,7 +3,7 @@
 import socket
 import sys
 
-from poolhouse import backlog_keep, keystore, runtime, strays
+from poolhouse import backlog_keep, keystore, phone_approvals, runtime, strays
 from poolhouse.api import pool
 from poolhouse.board import model_uploads, service_binding
 from poolhouse.fleet import daemon, runtime_paths
@@ -42,7 +42,7 @@ def _in_the_phone_app(words: list[str]) -> int:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     return daemon.run([*words, "--host", "127.0.0.1", "--port", str(port)],
-                      handed=daemon.DaemonOptions(pool_actions=pool, keepers=(pool.keep_tailscale,), signed_only=True,
+                      handed=daemon.DaemonOptions(pool_actions=pool, keepers=(pool.keep_tailscale, phone_approvals.keep), signed_only=True,
                                                   compute_service=service_binding.Keeper, asks_only=True))
 
 

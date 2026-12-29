@@ -330,7 +330,7 @@ fn run(node: &mut Node, request: &Value, peer: &Peer) -> Result<Value> {
         .map_err(|_| Error::say("unavailable", "node activity registry unavailable", "none", "retry"))?;
     node.gov_tick()?;
     node.asking = Asking::of(&c.token, peer);
-    let done = dispatch(node, &c.method, &c.board, &c.token, &c.params, peer);
+    let done = crate::approvals::waits::gate(node, &c.method, &c.token, &c.params).and_then(|()| dispatch(node, &c.method, &c.board, &c.token, &c.params, peer));
     node.asking = Asking::default();
     let done = done?;
     if let Some(holder) = node.tokens.resolve(&c.token).cloned() {

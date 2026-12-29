@@ -1,7 +1,8 @@
 """Asking for grants, as an agent does it: one request of up to eight asks, and what became of it (docs/node.md, "Standing grants").
 
 A request is decided before it is returned: `poolhouse.board.autoapprove` has this device's key sign at once what the caller may have and refuses
-the rest with the reason. Nothing here waits for an answer, so there is no handle to poll and no pending state to read.
+the rest with the reason. The one exception is an action a person chose to approve on their phone: that request comes back pending, with the
+number to show the person, and its state is read again later.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from poolhouse.board import grants
 __all__ = ["Approval", "Ask", "wire"]
 
 SAYS = {
+    "pending": "It waits for the person's approval on their phone; nothing happens unless they approve it.",
     "approved": "It was approved, so the grants exist.",
     "denied": "It was declined; nothing changed.",
     "expired": "The request ended before it was answered; ask again if it is still needed.",
@@ -50,7 +52,7 @@ class Approval:
     id: str
     """`ap-` and 16 hex digits."""
     state: str
-    """approved, denied, expired, cancelled or failed."""
+    """pending, approved, denied, expired, cancelled or failed."""
     text: str
     """The plain words the node wrote for the request."""
     title: str
@@ -60,15 +62,20 @@ class Approval:
     grants: tuple[str, ...]
     """The ids of the grants an approval wrote."""
     reason: str = ""
+    code: str = ""
+    """The number to show the person, who picks it on the phone; empty when none has to be matched or the request is over."""
 
     @classmethod
     def of(cls, raw: dict[str, Any]) -> Approval:
         """The request as the node returned it."""
-        return cls(str(raw["id"]), str(raw["state"]), str(raw["text"]), str(raw["title"]), str(raw["risk"]), tuple(raw["grants"]), str(raw.get("reason", "")))
+        return cls(str(raw["id"]), str(raw["state"]), str(raw["text"]), str(raw["title"]), str(raw["risk"]), tuple(raw["grants"]), str(raw.get("reason", "")),
+                   str(raw.get("code", "")))
 
     def message(self) -> str:
         """One sentence to pass on for the state this is in."""
         base = SAYS.get(self.state, self.state)
+        if self.state == "pending" and self.code:
+            return f"{base} Show them the number {self.code}; `poolhouse-workspace approval status {self.id}` reads the answer."
         return f"{base}: {self.reason}" if self.state == "failed" and self.reason else base
 
 

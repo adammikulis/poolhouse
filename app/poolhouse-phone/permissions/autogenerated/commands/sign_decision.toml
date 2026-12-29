@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-sign-decision"
+description = "Enables the sign_decision command without any pre-configured scope."
+commands.allow = ["sign_decision"]
+
+[[permission]]
+identifier = "deny-sign-decision"
+description = "Denies the sign_decision command without any pre-configured scope."
+commands.deny = ["sign_decision"]

@@ -7,6 +7,7 @@ computer: Android asks the same permission for it. The picture for the emulator'
 headless Chromium by the web app's own components (``qr-code.html``, ``pool-actions.html``).
 
 For the ``devices`` step the computer also serves its daemon to the pool, shares one project with the phone and has one agent run on it.
+For ``approvals`` one agent's session asks to link two projects, which the phone has chosen to approve.
 PLUMBING ONLY: the run's process is a sleeping interpreter and its words say they are a canned response; no model and no harness run.
 """
 
@@ -130,6 +131,45 @@ class PoolComputer:
         from poolhouse import agent_job_record
 
         return bool(agent_job_record.view(self.run_name)["live"])
+
+    def agent(self) -> None:
+        """PLUMBING ONLY: a session of an agent on one project of this computer and a second project it would link to; no model runs."""
+        from poolhouse import agent_devices
+        from poolhouse.board import place, session as sessions
+
+        client = agent_devices.client_of(self.computer.state)
+        made = []
+        for project in ("ledger", "lab"):
+            tree = self.computer.root / project
+            tree.mkdir()
+            subprocess.run(["git", "init", "-q", str(tree)], check=True)
+            made.append(place.take(client, tree, tree.resolve()))
+        self.lab = made[1]
+        held = sessions.register(client, made[0], sessions.Native("", "claude-code", "plumbing-approvals"))
+        self.asker = sessions.Session(client, made[0], held.token, held.name)
+
+    def link(self) -> str:
+        """What the agent is told when it links its project to the other one; empty when it was done."""
+        from poolhouse.board.client import NodeError
+
+        try:
+            self.asker.call("link", to=self.lab, channels=[], mode="rw")
+        except NodeError as why:
+            return str(why)
+        return ""
+
+    def ask(self):
+        """The agent's request to link, as `approval request` makes it."""
+        from poolhouse.board import autoapprove
+        from poolhouse.board.approval import Ask
+
+        return autoapprove.request(self.asker, [Ask("link_write", self.lab)])
+
+    def request(self, ident: str) -> str:
+        return str(self.asker.call("approval_status", id=ident)["state"])
+
+    def waits(self) -> list[str]:
+        return list(self.asker.call("approval_waits")["actions"])
 
     def close(self) -> None:
         for end in reversed(self.ends):

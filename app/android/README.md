@@ -47,16 +47,19 @@ asks for the local network permission as soon as the phone's node is on (joining
 scanned join code is read by the app itself (ZXing, in the plugin): the WebView's own detector is a Google Play services module
 that is often absent, and then reads nothing without saying so.
 
+## Approving requests
+
+Every choice starts off. Under Pool, **Approvals** lists each computer that gave the phone a project, and what that computer can ask
+the phone about first: deleting a shared file, letting another project read or write into one of its projects, removing such a link,
+sharing a project with another device and leaving the pool. A chosen action is refused on the computer until the phone approves a
+request for it; a request nobody answers means it does not happen. When one waits, the node's service posts a notification and the
+page shows the request; approving it, denying it and changing the choices each open Android's own unlock prompt, which shows what is
+signed. The key is P-256 in Android Keystore (`ApprovalKey.kt`), made at the first choice; the phone needs a screen lock. The rules
+the computer's node holds are in [docs/node.md](../../docs/node.md), "Actions that wait for a phone".
+
 ## Still to build
 
-**Approve or deny.** No request waits on any device yet: `board/autoapprove.py` decides each one in the call that makes it. In order:
-
-1. The person's choices of actions that wait, all off; `autoapprove` leaves those pending.
-2. Members list and decide each other's requests, which now stay on the asking node (`app/poolhouse-node/src/approvals`).
-3. A key on the phone that needs the person's unlock. The device's person key is readable by agents, so it cannot be the one.
-4. The phone's screen.
-
-Then a notification: `NodeService` posts one when a member's request arrives.
+**Lending the phone's model** to the pool, key attestation, and adding and removing devices from a request.
 
 **Other devices' work.** The Agent jobs page lists, steers, stops and starts runs on the pool devices that gave the phone a project
 (`poolhouse project share <phone>` there; `poolhouse.agent_devices`). The phone's daemon answers nobody else, so its certificate is
@@ -113,8 +116,8 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `quiet`, `home`, `models`, `join`, `devices`, `download`, `chat`, `boot`, `swipe`, `off`, `tailscale`, `crashes`. With none named:
-on the emulator `install`, `quiet`, `home`, `models`, `join`, `devices`, `boot`, `swipe`, `off`, `tailscale`, `crashes`; on a phone `install`, `home`,
+Steps: `install`, `quiet`, `home`, `models`, `join`, `devices`, `approvals`, `download`, `chat`, `boot`, `swipe`, `off`, `tailscale`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `join`, `devices`, `approvals`, `boot`, `swipe`, `off`, `tailscale`, `crashes`; on a phone `install`, `home`,
 `models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
 (the emulator alone) puts the app in no pool, opens it and holds that nothing of the node runs or
 listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
@@ -124,7 +127,8 @@ runs, and turns it on again. The three never run on a person's phone. `join` is 
 real node in temporary state of its own founds one on this computer (`pool_computer.py`), its join code is shown to the camera, the app scans it and joins, and both sides must list each
 other, the computer reaching the phone. `devices` then has that computer share a project with the phone and run a plumbing-only
 job (no model), which the Jobs page reads, steers and stops; `tailscale` founds a pool on the phone and opens "Reach devices away
-from home", sending nothing. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
+from home", sending nothing. `approvals` gives the emulator a screen lock, chooses on the phone that a link between two of the computer's projects waits, and
+holds that the computer refuses it until the phone approves: one request denied, one approved with the unlock prompt. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
 gets `report.txt`, numbered pictures of each place and step, and the app's own log. The emulator's
 pictures are the whole screen; a phone's are cut below the status bar, which also cuts into the app's top row.
 
@@ -145,6 +149,7 @@ the end of an emulator run. Change it here and the check follows.
 | Real camera optics | none | The emulator's camera is shown a picture file: focus, distance, glare and reading a code off a real screen are not exercised. | Scan the join code on the computer's screen with the phone. |
 | The real network | none | The emulator reaches this computer at 10.0.2.2: no Wi-Fi, discovery, Tailscale, mobile data or the computer's firewall. | Join your computer's pool over the home network and over Tailscale. |
 | Android 17's local network permission | none | The emulator's image grants it unasked and does not enforce it, so a join that nobody asked permission for passes here. | Turn the node on, allow Android's question about nearby devices, and join over Wi-Fi. |
+| A fingerprint or face unlock | none | The emulator's check unlocks with a PIN: no biometric is enrolled. | Approve a request with your fingerprint. |
 | Hardware-backed keys | none | The emulator keeps Keystore keys in software; a phone uses its secure hardware (StrongBox where there is one). | Turning the node on uses it; nothing else checks it. |
 | Exact screen drawing | none | The emulator draws the screen in software and can leave parts of the app unpainted in its screenshots (seen over the bottom bar). | Look at the screens on the phone. |
 | A maker's Android | none | The emulator runs Google's own Android 17: a maker changes battery rules, permissions, the WebView and gesture areas. | `phone_check.py --serial` on the phone. |

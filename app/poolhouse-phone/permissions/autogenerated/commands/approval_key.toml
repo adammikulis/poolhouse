@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-approval-key"
+description = "Enables the approval_key command without any pre-configured scope."
+commands.allow = ["approval_key"]
+
+[[permission]]
+identifier = "deny-approval-key"
+description = "Denies the approval_key command without any pre-configured scope."
+commands.deny = ["approval_key"]
