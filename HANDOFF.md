@@ -12,9 +12,9 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Phone: approve or deny (needed for 0.3.0) | Nothing pends on any device yet. Build in order: the person's choices of actions that wait (all off; `autoapprove` leaves those pending); members list and decide each other's requests (they stay on the asking node); a phone key that needs the person's unlock (the device person key is readable by agents); the phone's screen | `app/poolhouse-node/src/approvals`, `src/poolhouse/board/autoapprove.py`, `app/android` |
-| Phone: notifications (needed for 0.3.0) | After approve or deny: `NodeService` posts one when a member's request arrives | `app/android` |
-| Phone: see and direct other devices' work (needed for 0.3.0) | `/ui/agent-jobs` answers only its own daemon, and a member sees only the jobs it asked for. Needs a member-to-member route for the owner's own devices to list runs, read events and steer, and the phone page to draw them | `src/poolhouse/fleet/agent_job_routes.py`, `member_view.py`, `app/android` |
+| Phone: approve or deny (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
+| Phone: notifications (needed for 0.3.0) | Same | `app/android` |
+| Phone: see and direct other devices' work (needed for 0.3.0) | [Still to build](app/android/README.md#still-to-build) | `app/android` |
 | Phone: lend its model (needed for 0.3.0) | Same | `app/android/llm` |
 | Phone key attestation; add and remove requests | Same | `app/poolhouse-node` |
 | Windows runs without WSL (required) | Open: a person's fresh install and signed-in window; WSL as a pool device (`device_setup.py`) | `app/`, `packaging/` |
