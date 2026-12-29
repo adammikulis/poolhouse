@@ -18,7 +18,7 @@ from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission, node_memory
 from poolhouse.serve.broker_lifecycle import admitted
 
-__all__ = ["GPU_CLAIM", "JOB_CLAIM", "MODEL_START", "POLL_S", "BrokerHolds"]
+__all__ = ["GPU_CLAIM", "JOB_CLAIM", "MODEL_START", "POLL_S", "BrokerHolds", "keeping"]
 
 POLL_S = 0.5
 GPU_CLAIM = "gpu-training"
@@ -28,6 +28,11 @@ is held, only that process and what runs under it may start or lease a model ser
 node's table, so the job's own steps take the GPU as they always do."""
 MODEL_START = "gpu-model-start:"
 """The prefix of a claim that reserves a native model start until its server lease is recorded."""
+
+
+def keeping(server: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The holders of ``server``, a row of the broker's status, whose use keeps it from others: all but the guests' (``yields``)."""
+    return [one for one in server.get("holders") or [] if not one.get("yields")]
 
 
 class BrokerHolds:
@@ -47,6 +52,10 @@ class BrokerHolds:
         def adopt(self) -> list[Any]: ...
         @staticmethod
         def _held_said(held: Any) -> str: ...
+        def _end(self, held: Any, lease: str) -> None: ...
+        def _flush_ended(self) -> None: ...
+        def _write_held(self) -> None: ...
+        def _stop(self, held: Any, why: str) -> None: ...
 
     @admitted
     def claim(self, name: str, pid: int, info: Mapping[str, Any], *,
@@ -57,17 +66,40 @@ class BrokerHolds:
         waiter = {"name": name, "pid": pid, "started": procscan.started_at(pid), "info": dict(info), "since": time.time()}
         if not self._waiter_alive(waiter, connected):
             raise RuntimeError("The compute requester is no longer connected or cannot prove its process identity.")
-        if name in (GPU_CLAIM, JOB_CLAIM):
+        exclusive = name in (GPU_CLAIM, JOB_CLAIM)
+        if exclusive:
             self.adopt()
+            with self._cond:   # when nothing but a guest is in the way, its requests must not keep the device from the claim either
+                alone = self.gpu_blocker(pid) is None and not any(s.loading or s.unmanaged or s.kept() for s in self.servers.values())
+            if alone:
+                self._end_guests()
         deadline = None if timeout is None else time.monotonic() + timeout
         ticket = uuid.uuid4().hex
         with self._cond:
             self.claim_waiters[ticket] = waiter
             try:
-                return self._await_claim(ticket, deadline, connected)
+                got = self._await_claim(ticket, deadline, connected)
             finally:
                 self.claim_waiters.pop(ticket, None)
                 self._cond.notify_all()
+        if exclusive and got["granted"]:
+            self._end_guests()   # one that took a server while the claim waited
+        return got
+
+    def _end_guests(self) -> None:
+        """Stop each server that only guests hold, ending their holds."""
+        with self._cond:
+            gone = [held for held in self.servers.values() if held.ours and not held.loading and held.holders and not held.kept()]
+            for held in gone:
+                for lease in list(held.holders):
+                    self._end(held, lease)
+                del self.servers[held.port]
+            if gone:
+                self._write_held()
+                self._cond.notify_all()
+        self._flush_ended()
+        for held in gone:
+            self._stop(held, "the owner of this device claimed it, and only a guest held it")
 
     def _claim_alive(self, held: Mapping[str, Any]) -> bool:
         return bool(held.get("started") is not None and self.alive(held["pid"])
@@ -108,7 +140,7 @@ class BrokerHolds:
                 return {"granted": True, **held}
             exclusive = name in (GPU_CLAIM, JOB_CLAIM)
             busy = next((server for server in self.servers.values()
-                         if server.loading or server.unmanaged or server.holders), None) if exclusive else None
+                         if server.loading or server.unmanaged or server.kept()), None) if exclusive else None
             starting = next((value for key, value in self.claims.items()
                              if key.startswith(MODEL_START) and self.alive(value["pid"])), None) if exclusive else None
             blocker = self.gpu_blocker(pid) if exclusive else None

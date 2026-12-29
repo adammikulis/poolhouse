@@ -147,7 +147,7 @@ def observe(pid: int, claim: Mapping[str, Any] | None = None, *, behalf: int = 0
             "program": _line(claim.get("program")), "pid": pid,
             "pid_started": joined.get("started"), "taken": time.time(),
             **{k: seen.get(k, "" if k != "chain" else []) for k in ("cwd", "worktree", "branch", "chain")},
-            "started": seen.get("started")}
+            "started": seen.get("started"), **({"yields": True} if claim.get("yields") else {})}
 
 
 def record_from(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -158,7 +158,7 @@ def record_from(entry: Mapping[str, Any]) -> dict[str, Any]:
             "pid_started": entry.get("pid_started"), "taken": float(entry.get("taken") or 0.0),
             "cwd": str(entry.get("cwd") or ""), "worktree": str(entry.get("worktree") or ""),
             "branch": str(entry.get("branch") or ""), "chain": list(entry.get("chain") or []),
-            "started": entry.get("started")}
+            "started": entry.get("started"), **({"yields": True} if entry.get("yields") else {})}
 
 
 def _age(taken: float, now: float) -> str:

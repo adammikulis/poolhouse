@@ -10,7 +10,9 @@ from typing import Any
 
 from poolhouse import errors, node_join
 from poolhouse.api import pool
+from poolhouse.fleet import roster
 from poolhouse.fleet.onboard.cli import add_service_commands, run as run_service
+from poolhouse.fleet.remote import NO_SERVICES, Member, MemberError
 from poolhouse.log import say
 
 JOIN_CODE_ENV = "POOLHOUSE_JOIN_CODE"
@@ -20,7 +22,7 @@ def parser() -> argparse.ArgumentParser:
     """Return the parser for pool membership operations."""
     root = argparse.ArgumentParser(prog="poolhouse pool", description=__doc__)
     commands = root.add_subparsers(dest="cmd", required=True)
-    for name in ("status", "members", "found", "add-device", "join", "listen", "remove", "trust", "leave"):
+    for name in ("status", "members", "found", "add-device", "join", "listen", "remove", "trust", "leave", "end-leases"):
         command = commands.add_parser(name)
         command.add_argument("--json", action="store_true", help="print the structured node result")
         if name == "found":
@@ -41,6 +43,9 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--revoke", action="store_true", help="stop counting this device's jobs and grants")
         elif name == "members":
             command.add_argument("--include-removed", action="store_true")
+        elif name == "end-leases":
+            command.add_argument("device", nargs="?", default="", help="a member's name or fingerprint (default: every member)")
+            command.add_argument("--port", type=int, default=roster.DEFAULT_HTTP_PORT, help="the port of this device's daemon")
     def common(command):
         command.add_argument("--json", action="store_true")
         command.add_argument("--state", default="")
@@ -74,8 +79,32 @@ def execute(args: argparse.Namespace) -> Any:
             return pool.trust(args.device, not args.revoke)
         case "leave":
             return pool.leave()
+        case "end-leases":
+            return {"ended": _end_leases(args.port, args.device)}
         case _:
             raise errors.Error("Unknown pool operation.")
+
+
+def _end_leases(port: int, device: str) -> list[dict]:
+    """End the leases members hold on this device's models, through its own daemon."""
+    token = roster.owner_token()
+    if not token:
+        raise errors.Error("there is no owner token of this device's daemon to present: a sandboxed process is kept from it, and a "
+                           "daemon that never started has made none (`poolhouse` starts it)")
+    try:
+        return Member(f"http://127.0.0.1:{port}", token).end_member_leases(device)
+    except (MemberError, OSError, ValueError) as why:
+        raise errors.Error(f"this device's daemon did not end them: {why}") from why
+
+
+def _serving() -> list[dict[str, Any]]:
+    """Which device of the pool serves what now: each one whose compute service answers, its served models as ``model:port``.
+    A session here uses another device's with ``--on DEVICE``."""
+    try:
+        rows = roster.members()
+    except NO_SERVICES:
+        return []   # no compute service answers for this device, which `status` itself does not need
+    return [{"device": row["name"], "self": row["is_self"], "models": row["serving"]} for row in rows]
 
 
 def _structured(value: Any) -> Any:
@@ -93,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in ("bootstrap", "share", "fetch", "signing"):
             return run_service(args)
         result = _structured(execute(args))
+        if args.cmd == "status":
+            result = {**result, "serving": _serving()}
     except errors.Error as exc:
         result = {"error": str(exc)}
         if isinstance(exc, pool.Refusal):

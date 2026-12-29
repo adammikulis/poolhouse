@@ -10,6 +10,7 @@ go and ends on `done`. Which calls run unasked is the role (`docs/agent-roles.md
 poolhouse chat                         # the best downloaded mixture-of-experts model ranked for an agent
 poolhouse chat --model PATH_OR_HF_REF  # lease this one, in the settings it scored best with
 poolhouse chat --url http://127.0.0.1:8080
+poolhouse chat --on DEVICE             # a model another device of the pool serves (--model names which, of several)
 poolhouse chat --resume                # the newest saved chat; --resume ID for another
 ```
 

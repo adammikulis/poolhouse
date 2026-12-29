@@ -132,7 +132,7 @@ def test_a_launch_with_no_widening_asks_the_gate_nothing_and_signals_nothing(ter
 
 
 def test_a_non_loopback_server_is_refused_for_every_caller_and_a_numeric_loopback_one_is_not(terminal):
-    for url in ("http://10.0.0.5:8080", "http://localhost:8080", "http://example.test", "http://[::2]:1", "not a url", ""):
+    for url in ("http://10.0.0.5:8080", "http://localhost:8080", "http://example.test", "http://[::2]:1", "10.0.0.5:8080", "example.test/v1", ""):
         with pytest.raises(IsolationRefused, match="can only use a model server on this computer"):
             check_on(url)
         if url:
@@ -141,6 +141,8 @@ def test_a_non_loopback_server_is_refused_for_every_caller_and_a_numeric_loopbac
     for url in ("http://127.0.0.1:8080", "http://127.5.5.5:1", "http://[::1]:8080"):
         check_on(url)
         assert not decide_launch(Arguments(on=url), project=terminal).widened
+    # a bare word is no address: it names a device of the pool, which the node alone resolves and a loopback listener carries
+    assert not decide_launch(Arguments(on="studio"), project=terminal).widened
 
 
 def test_a_marked_agent_the_node_places_nowhere_and_a_confined_process_are_refused_every_widening_argument_project_and_control(
