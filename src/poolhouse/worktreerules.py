@@ -332,27 +332,93 @@ def _switches_to_a_branch(segment: str) -> bool:
 
 
 RESTORE_FLAGS = frozenset({"--staged", "-S", "--worktree", "-W", "--quiet", "-q"})
+CLEAN_FLAGS = frozenset({"-f", "--force", "-q", "--quiet"})
 GLOB_OR_MAGIC = re.compile(r"[*?\[\]\\]|^:")
 
 
+def _ask(primary: Path, *args: str) -> str | None:
+    """What git in ``primary`` says to ``args``; None when it fails or does not answer, which the rules below never read as a yes."""
+    try:
+        done = subprocess.run(["git", "-C", str(primary), "--literal-pathspecs", *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=20, check=False, env=_git_environment())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 def _blob(primary: Path, spec: str) -> str:
-    done = subprocess.run(["git", "-C", str(primary), "rev-parse", "--verify", "-q", spec],
-                          capture_output=True, text=True, timeout=5, check=False, env=_git_environment())
-    return done.stdout.strip() if done.returncode == 0 else ""
+    return _ask(primary, "rev-parse", "--verify", "-q", spec) or ""
 
 
-def _holds_only_published(primary: Path, relative: str, file: Path) -> bool:
-    """Whether `file` and its staged copy are byte-identical to the blob at origin/<development> or at HEAD."""
-    published = {_blob(primary, f"{rev}:{relative}") for rev in (f"origin/{_branch(primary)}", "HEAD")} - {""}
-    done = subprocess.run(["git", "-C", str(primary), "hash-object", "--", str(file)],
-                          capture_output=True, text=True, timeout=5, check=False, env=_git_environment())
-    staged = _blob(primary, f":{relative}")
-    return done.returncode == 0 and done.stdout.strip() in published and staged in published
+def _saved(primary: Path, relative: str, blob: str) -> bool:
+    """Whether ``blob`` is what HEAD, origin/<development> or a commit of a local branch holds at ``relative``."""
+    if blob in (_blob(primary, f"{rev}:{relative}") for rev in ("HEAD", f"origin/{_branch(primary)}")):
+        return True
+    rows = _ask(primary, "log", "--branches", "--full-history", "-m", "--no-renames", "--root", "--format=", "--raw", "--no-abbrev",
+                "--", relative) or ""
+    return any(row.split()[3] == blob for row in rows.splitlines() if row.startswith(":"))
 
 
-def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) -> bool:
-    """Whether `git restore [--source=REV] [--staged] [--worktree] -- <paths>` or `git checkout -- <paths>` names
-    only plain files whose content is already published at origin/<development> or HEAD."""
+def _index(primary: Path) -> dict[str, set[str]] | None:
+    """The names in the index and the blobs each holds, one a stage; None when git cannot list it."""
+    rows = _ask(primary, "ls-files", "-s", "-z")
+    if rows is None:
+        return None
+    found: dict[str, set[str]] = {}
+    for row in rows.split("\0"):
+        fields, tab, name = row.partition("\t")
+        if tab:
+            found.setdefault(name, set()).add(fields.split()[1])
+    return found
+
+
+def _content(primary: Path, relative: str) -> str:
+    """The blob git would store for the working file ``relative``, of its bytes as they are where a clean filter or `ident` would leave
+    some out; empty when git cannot say."""
+    attributes = _ask(primary, "check-attr", "-z", "filter", "ident", "--", relative)
+    if attributes is None:
+        return ""
+    as_is = set(attributes.split("\0")[2::3]) - {"unspecified", "unset", ""}
+    return _ask(primary, "hash-object", *(["--no-filters"] if as_is else []), "--", relative) or ""
+
+
+def _leads_to(path: Path, place: Path) -> bool:
+    return os.path.normcase(pathlook.real(path)) == os.path.normcase(str(place))
+
+
+def _named(primary: Path, where: Path, one: str) -> tuple[str, Path] | None:
+    """``one``, given from ``where``, as git names it in ``primary``, and the file it is; None outside, under `.git`, or where a folder of
+    the name is now a file or a link (a junction too), which putting the file back would replace with a folder."""
+    root = Path(pathlook.real(primary))
+    named = Path(os.path.normpath(Path(pathlook.real(where)) / one))
+    top = next((each for each in reversed(named.parents) if _leads_to(each, root)), None)
+    parts = named.relative_to(top).parts if top else ()
+    if not parts or any(part.casefold() == ".git" for part in parts):
+        return None
+    here = root
+    for part in parts[:-1]:
+        here /= part
+        if os.path.lexists(here) and not (pathlook.is_dir(here) and _leads_to(here, here)):
+            return None
+    return "/".join(parts), root.joinpath(*parts)
+
+
+def _discards_nothing(primary: Path, relative: str, file: Path, staged: set[str]) -> bool:
+    """Whether the working copy of ``relative`` and each ``staged`` copy of it are saved (`_saved`) or not there to lose. A missing file
+    must be one git holds, in the index or at HEAD."""
+    if not all(_saved(primary, relative, blob) for blob in staged):
+        return False
+    if not pathlook.exists(file):
+        return bool(staged) or _ask(primary, "cat-file", "-t", f"HEAD:{relative}") == "blob"
+    if not pathlook.is_file(file):
+        return False
+    held = _content(primary, relative)
+    return bool(held) and _saved(primary, relative, held)
+
+
+def _returns_to_clean(rest: str, verb: str, where: Path, primary: Path) -> bool:
+    """Whether `git restore [--source=HEAD|<development>] [--staged] [--worktree] -- <paths>`, `git checkout -- <paths>` or
+    `git clean -f -- <untracked paths>` names only plain files and discards nothing that no commit holds (`_discards_nothing`)."""
     try:
         words = shlex.split(rest, posix=os.name != "nt")
     except ValueError:
@@ -360,24 +426,34 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
     if "--" not in words:
         return False
     options, paths = words[:words.index("--")], [_unquote(one) for one in words[words.index("--") + 1:]]
-    flags = RESTORE_FLAGS if verb == "restore" else {"-q", "--quiet"}
-    index = 0
-    while index < len(options):
-        if options[index] in {"--source", "-s"} and verb == "restore":
-            index += 1
-        elif not (options[index] in flags or (options[index].startswith("--source=") and verb == "restore")):
+    flags = {"restore": RESTORE_FLAGS, "checkout": {"-q", "--quiet"}, "clean": CLEAN_FLAGS}[verb]
+    sources, at = [], 0
+    while at < len(options):
+        if verb == "restore" and options[at] in {"--source", "-s"}:
+            at += 1
+            sources.append("".join(options[at:at + 1]))
+        elif verb == "restore" and options[at].startswith("--source="):
+            sources.append(options[at].partition("=")[2])
+        elif options[at] not in flags:
             return False
-        index += 1
-    if index != len(options) or not paths:
+        at += 1
+    base = _branch(primary)
+    if not paths or {one.strip("'\"") for one in sources} - {"HEAD", base, f"origin/{base}"}:
         return False
-    root = Path(pathlook.real(primary))
+    index = _index(primary)
+    if index is None:
+        return False
     for one in paths:
-        file = Path(pathlook.real(where / one))
-        if GLOB_OR_MAGIC.search(one) or one in {".", ".."} or not pathlook.is_file(file) or pathlook.is_link(where / one):
+        found = None if GLOB_OR_MAGIC.search(one) or one in {".", ".."} else _named(primary, where, one)
+        if found is None or pathlook.is_link(found[1]):
             return False
-        if root not in file.parents or ".git" in file.relative_to(root).parts:
-            return False
-        if not _holds_only_published(primary, file.relative_to(root).as_posix(), file):
+        relative, file = found
+        if verb == "clean":
+            if relative in index or not pathlook.is_file(file):
+                return False
+        elif any(name.startswith(f"{relative}/") or relative.startswith(f"{name}/") for name in index):
+            return False   # the index has a file where the name has a folder, or files below the name: they would be dropped
+        if not _discards_nothing(primary, relative, file, index.get(relative, set())):
             return False
     return True
 
@@ -441,13 +517,15 @@ def bash_refusal(command: str, cwd: str, owns: Callable[[str], bool] | None = No
                 continue
             if primary and git["verb"] == "switch" and _switches_to_a_branch(segment):
                 continue
-            if primary and git["verb"] in {"restore", "checkout"}:
-                if _restores_published_files(segment[git.end():], git["verb"], where, primary):
+            if primary and git["verb"] in {"restore", "checkout", "clean"}:
+                if _returns_to_clean(segment[git.end():], git["verb"], where, primary):
                     continue
-                return (f"`git {git['verb']}` changes the primary checkout. A restore of plain files "
-                        f"(`git restore -- <file>` or `git checkout -- <file>`, no glob, directory or `.`) is "
-                        f"allowed when each file already holds exactly what origin/{_branch(primary)} or HEAD "
-                        f"holds. " + USE_A_WORKTREE.format(primary=primary))
+                return (f"`git {git['verb']}` changes the primary checkout. Named files may be put back "
+                        f"(`git restore -- <file>`, `git checkout -- <file>`, or `git clean -f -- <file>` for an untracked "
+                        f"one; no glob, directory or `.`) when a commit already holds exactly what each holds: HEAD, "
+                        f"origin/{_branch(primary)} or a local branch (`--source` names HEAD or {_branch(primary)} only; no file or link "
+                        f"may stand where a folder of the name was). To keep other content, commit a copy of it on a branch "
+                        f"of a worktree beside the checkout, then run this again. " + USE_A_WORKTREE.format(primary=primary))
             if primary and not (git["verb"] == "merge" and _landing(segment)):
                 what = ("`git merge` in the primary checkout lands one branch: "
                         "`git merge --ff-only <branch>`" if git["verb"] == "merge"

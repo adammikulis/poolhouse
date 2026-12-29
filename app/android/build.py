@@ -4,7 +4,6 @@
     python app/android/build.py test       the checks only
     python app/android/build.py lint       the checks, Android lint and the debug APK
     python app/android/build.py release    the checks and the release APK (ANDROID_SIGNING_STORE and ANDROID_SIGNING_PASSWORD)
-    python app/android/build.py sample     the classpath of the sample computer that answers canned data (core/.../SampleDay.kt)
     python app/android/build.py --home DIR ...   keep Gradle, its cache and the debug key in DIR instead
 
 The app is the Tauri app of `app/src-tauri` built for Android: its Gradle project is `app/src-tauri/gen/android`, which also holds
@@ -50,7 +49,7 @@ GRADLE = tools.Archive(f"https://services.gradle.org/distributions/gradle-{GRADL
                        "dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f")
 WORKERS = 3
 CHECKS = [":core:test", ":llm:testDebugUnitTest"]
-TASKS = {"test": CHECKS, "lint": [*CHECKS, ":llm:lintDebug"], "sample": [":core:sampleClasspath"],
+TASKS = {"test": CHECKS, "lint": [*CHECKS, ":llm:lintDebug"],
                 "debug": CHECKS, "release": CHECKS}
 """What Gradle runs on its own; the APK of `APP` follows, built by the Tauri command line."""
 APP = {"debug": ["--debug"], "lint": ["--debug"], "release": []}

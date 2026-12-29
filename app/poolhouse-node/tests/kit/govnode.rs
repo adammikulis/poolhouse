@@ -103,7 +103,7 @@ pub fn enrol_as_phone_keys(dev: &Dev, signer: &RigSigner) {
     use poolhouse_node::gov::signer::Signer;
     let mut node = dev.node.lock().unwrap();
     for key in signer.keys() {
-        node.persons.add_phone_key(poolhouse_node::grants::person::ED25519, &key.public, &key.label, poolhouse_node::poolops::wall_ms()).unwrap();
+        node.persons.add_claimed_key(poolhouse_node::grants::person::ED25519, &key.public, &key.label, poolhouse_node::poolops::wall_ms(), poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
     }
 }
 

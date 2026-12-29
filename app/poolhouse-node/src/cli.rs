@@ -6,7 +6,7 @@
 //! group in production, a peer in tests), `--advertise IP` the address it carries,
 //! `--allow-loopback` lets a test advertise loopback. A node on a network swaps pool records and boards with its members every
 //! 20 seconds (`net::SYNC_EVERY`); `--sync-ms N` sets another interval. When another program holds the port `--lan` names, the node takes
-//! a spare one (7460 to 7469; `--spare-port N`, repeatable, names others for `--listen`). A network or phone listener that cannot start
+//! a spare one (7460 to 7469; `--spare-port N`, repeatable, names others for `--listen`). A network listener that cannot start
 //! is reported (`node.log`, and `pool_status` `listen_error` for the network) and the node still serves this device's own programs.
 //!
 //! Nobody is asked for the first person key or the first phone (`crate::presence`): there is no option that makes the node
@@ -117,22 +117,6 @@ fn set_shard_places(node: &mut crate::node::Node, args: &[String]) {
     node.shard_places = crate::shard::consent::Places { python: word("--shard-python"), repo: word("--shard-repo") };
 }
 
-/// Where the node listens for phones: `--phone ADDR`, else the address `phone.json` in the state directory holds (a person's command
-/// writes it); None when neither names one.
-fn phone_listen(state: &Path, args: &[String]) -> Result<Option<SocketAddr>, String> {
-    if let Some(a) = flag(args, "--phone") {
-        return addr(a).map(Some);
-    }
-    match std::fs::read(state.join("phone.json")) {
-        Ok(bytes) => {
-            let listen = serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|v| v["listen"].as_str().map(str::to_string));
-            listen.ok_or_else(|| "phone.json names no listen address".to_string()).and_then(|a| addr(&a)).map(Some)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("phone.json: {e}")),
-    }
-}
-
 /// The key the node was told to run as: one line of 64 hex digits on standard input when ``--key-stdin`` is given, with where it is
 /// kept (``--key-custody keystore|passphrase``, default keystore). Whatever starts the node gives it; nothing the node writes holds it.
 fn supplied_key(args: &[String]) -> Result<Option<Supplied>, String> {
@@ -190,17 +174,10 @@ fn protect_process() -> std::io::Result<()> {
 
 fn run(state: &Path, args: &[String], key: Option<Supplied>) -> Result<(), String> {
     let config = net_config(args)?;
-    let phone = phone_listen(state, args)?;
     let mut server = Server::bind_with(state, key.as_ref()).map_err(|e| e.to_string())?;
     let shared = server.node();
     set_build(&mut *shared.lock().map_err(|e| e.to_string())?, args)?;
     set_shard_places(&mut *shared.lock().map_err(|e| e.to_string())?, args);
-    if let Some(listen) = phone {
-        shared.lock().map_err(|e| e.to_string())?.pusher = Box::new(crate::phone::push::Web::start(state));
-        if let Err(e) = crate::phone::http::start(shared.clone(), listen) {
-            eprintln!("poolhouse-node: no phone can connect, this device still serves its own programs: {listen}: {e}");
-        }
-    }
     if let Some(config) = config {
         match Net::start(server.node(), config) {
             Ok(net) => server = server.attach(net),

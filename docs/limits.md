@@ -192,12 +192,6 @@ names its end to the agent. The owner's orders: "I should never silently have th
 | `OPEN_JOINS_PER_SOURCE` | 5 | `app/poolhouse-node/src/peer.rs:87` | open-pool joins from one address in `OPEN_JOIN_WINDOW`: a flood of strangers asking to join | the owner, in source; a security floor no agent loosens |
 | `OPEN_JOINS_PER_POOL` | 10 | `app/poolhouse-node/src/peer.rs:88` | open-pool joins in all in `OPEN_JOIN_WINDOW` | the owner, in source; a security floor no agent loosens |
 | `OPEN_JOIN_WINDOW` | 600 s | `app/poolhouse-node/src/peer.rs:89` | the window of the two open join limits | the owner, in source; a security floor no agent loosens |
-| `WRONG_CODES` | 10 | `app/poolhouse-node/src/phone/enrol.rs:34` | wrong phone codes from one address in `WRONG_WINDOW`: guessing a code | the owner, in source; a security floor no agent loosens |
-| `WRONG_WINDOW` | 600 s | `app/poolhouse-node/src/phone/enrol.rs:35` | the window of the wrong code limit | the owner, in source; a security floor no agent loosens |
-| `OFFER_TTL_MS` | 10 * 60 * 1000 | `app/poolhouse-node/src/phone/enrol.rs:31` | how long a phone code lives | the owner, in source; a security floor no agent loosens |
-| `MOST_PHONES` | 8 | `app/poolhouse-node/src/phone/mod.rs:38` | phones a device holds | the owner, in source; a security floor no agent loosens |
-| `MOST_TRIES_PER_ADDRESS` | 60 | `app/poolhouse-node/src/phone/http.rs:30` | phone enrolment and decision tries from one address in a minute | the owner, in source; a security floor no agent loosens |
-| `MOST_PER_ADDRESS` | 6 | `app/poolhouse-node/src/phone/http.rs:29` | connections one address holds on the phone endpoint | the owner, in source; a security floor no agent loosens |
 | `MOST_PENDING` | 64 | `app/poolhouse-node/src/approvals/mod.rs:54` | approval requests waiting on a node: memory. Every one is on the person's phone and in `pool_status.waiting`; a request past it is told to have the person answer some | the owner, in source; a security floor no agent loosens |
 | `MAX_TTL_MS` | 24 * 3600 * 1000 | `app/poolhouse-node/src/approvals/mod.rs:56` | the longest a request lives | the owner, in source; a security floor no agent loosens |
 | `OPEN_ASKS_PER_ASKER` | 1 | `app/poolhouse-node/src/presence/firsts.rs:26` | prompts one asker has open for the person at once: it is told what is open; another asker is never blocked | the owner, in source |
