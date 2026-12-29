@@ -172,6 +172,10 @@ words = ["pair"]
 reason = "Kotlin's own Pair type, a tuple of two values, in the Android app; nothing to do with membership"
 
 [[token]]
+token = "StatusWithoutPeers"
+reason = "the name of a method of Tailscale's own client, which the embedded node calls"
+
+[[token]]
 token = "peerCertificates"
 reason = "the Java platform's name for the certificates of a connection's other end"
 
