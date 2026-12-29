@@ -21,7 +21,7 @@ class Failed(Exception):
 def library(path: str) -> ctypes.CDLL:
     loaded = ctypes.CDLL(path)
     handle, failure = ctypes.c_longlong, ctypes.POINTER(ctypes.c_void_p)
-    for name, result, takes in (("start", handle, [ctypes.c_char_p] * 3), ("status", ctypes.c_void_p, [handle]),
+    for name, result, takes in (("start", handle, [ctypes.c_char_p] * 4), ("status", ctypes.c_void_p, [handle]),
                                 ("sign_in", ctypes.c_void_p, [handle, ctypes.c_int]), ("interfaces", ctypes.c_void_p, []),
                                 ("close", ctypes.c_int, [handle])):
         function = getattr(loaded, f"ph_tail_{name}")
@@ -47,7 +47,7 @@ def call(loaded: ctypes.CDLL, name: str, *args: object) -> object:
 def main(argv: list[str]) -> int:
     loaded = library(argv[0])
     with tempfile.TemporaryDirectory(prefix="poolhouse-tail-") as state:
-        node = call(loaded, "start", state.encode(), b"spike", b"")
+        node = call(loaded, "start", state.encode(), b"spike", b"", b"")
         print("started")
         try:
             listed = json.loads(taken(loaded, call(loaded, "interfaces")))["interfaces"]

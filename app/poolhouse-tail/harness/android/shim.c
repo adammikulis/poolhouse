@@ -36,7 +36,7 @@ JNIEXPORT jlong JNICALL Java_app_poolhouse_tailspike_Spike_start(JNIEnv *env, jc
     const char *folder = (*env)->GetStringUTFChars(env, dir, NULL);
     const char *name = (*env)->GetStringUTFChars(env, device, NULL);
     char *failure = NULL;
-    long long node = ph_tail_start((char *)folder, (char *)name, (char *)"", &failure);
+    long long node = ph_tail_start((char *)folder, (char *)name, (char *)"", (char *)"", &failure);
     (*env)->ReleaseStringUTFChars(env, dir, folder);
     (*env)->ReleaseStringUTFChars(env, device, name);
     if (node < 0) thrown(env, failure);

@@ -38,6 +38,7 @@ ZIG = {("macos", "aarch64"): tools.Archive(ZIG_URL + f"aarch64-macos-{ZIG_VERSIO
 ANDROID_API = 31
 """The oldest Android the app runs on."""
 LIBRARIES = {"macos-arm64": ("darwin", "arm64", "libpoolhousetail.dylib"),
+             "linux-amd64": ("linux", "amd64", "libpoolhousetail.so"),
              "android-arm64": ("android", "arm64", "libpoolhousetail.so"),
              "windows-amd64": ("windows", "amd64", "poolhousetail.dll")}
 JOBS = 3

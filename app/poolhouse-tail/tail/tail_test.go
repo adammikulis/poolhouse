@@ -34,7 +34,7 @@ func control(t *testing.T, signIn bool) (string, *testcontrol.Server) {
 }
 
 func start(t *testing.T, url, name string) *Node {
-	node, err := Start(t.TempDir(), name, url)
+	node, err := Start(t.TempDir(), name, url, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,21 @@ func TestSignInLinkThenRunning(t *testing.T) {
 		t.Fatal("the control server did not take the link")
 	}
 	running(t, ctx, node)
+}
+
+func TestAuthKeyJoinsWithoutASignIn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	url, server := control(t, false)
+	server.RequireAuthKey = "tskey-test"
+	node, err := Start(t.TempDir(), "phone", url, "tskey-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+	if now := running(t, ctx, node); now.SignInURL != "" {
+		t.Fatal("a sign-in link was asked for")
+	}
 }
 
 func TestListenDialReadWriteAndCaller(t *testing.T) {

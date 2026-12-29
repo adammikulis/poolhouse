@@ -65,8 +65,8 @@ func within(milliseconds C.int) (context.Context, context.CancelFunc) {
 }
 
 //export ph_tail_start
-func ph_tail_start(dir, device, control *C.char, failure **C.char) C.longlong {
-	node, err := tail.Start(C.GoString(dir), C.GoString(device), C.GoString(control))
+func ph_tail_start(dir, device, control, authKey *C.char, failure **C.char) C.longlong {
+	node, err := tail.Start(C.GoString(dir), C.GoString(device), C.GoString(control), C.GoString(authKey))
 	return number(failure, node, err)
 }
 

@@ -20,8 +20,9 @@ import (
 type Node struct{ server *tsnet.Server }
 
 // Start starts the node that keeps its state in dir and asks to be called `poolhouse-<device>`. control is empty for Tailscale's
-// own control server. A node that is not signed in starts too; its status carries the sign-in link.
-func Start(dir, device, control string) (*Node, error) {
+// own control server. authKey signs a node that has no account yet in without a person (the pool hands one over inside the join);
+// a node that already holds an account ignores it. A node with neither starts too; its status carries the sign-in link.
+func Start(dir, device, control, authKey string) (*Node, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("the node keeps its state in a folder of its own, named by an absolute path")
 	}
@@ -31,7 +32,7 @@ func Start(dir, device, control string) (*Node, error) {
 	isolate()
 	// The sign-in link adds this node to the account of whoever opens it, so tsnet's messages are dropped, not logged.
 	silent := func(string, ...any) {}
-	server := &tsnet.Server{Dir: dir, Hostname: hostName(device), ControlURL: control, Logf: silent, UserLogf: silent}
+	server := &tsnet.Server{Dir: dir, Hostname: hostName(device), ControlURL: control, AuthKey: authKey, Logf: silent, UserLogf: silent}
 	if err := server.Start(); err != nil {
 		return nil, fmt.Errorf("the Tailscale node did not start: %w", err)
 	}

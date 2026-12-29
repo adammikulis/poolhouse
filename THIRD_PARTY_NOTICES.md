@@ -311,6 +311,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `libc` | 0.2.189 | MIT OR Apache-2.0 |
 | `libdbus-sys` | 0.2.7 | Apache-2.0/MIT |
 | `libloading` | 0.7.4 | ISC |
+| `libloading` | 0.8.9 | ISC |
 | `libredox` | 0.1.23 | MIT |
 | `linux-raw-sys` | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `litemap` | 0.8.3 | Unicode-3.0 |
