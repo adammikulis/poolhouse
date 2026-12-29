@@ -1,6 +1,6 @@
 """A daemon started with no flag answers the members of its pool, and nobody else, while this device is in one; two real nodes.
 
-The members' address is stood in for by 127.0.0.2, so nothing here listens on the network. PLUMBING ONLY: the model server the daemon
+The members' address is stood in for by 127.0.0.2 (and by 127.0.0.1 where the listener is made alone, which every system has), so nothing here listens on the network. PLUMBING ONLY: the model server the daemon
 starts is the canned protocol server (it marks every reply `[CANNED RESPONSE, NOT A MODEL]`); no model runs.
 """
 
@@ -9,9 +9,11 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import http.client
+import socket
 import ssl
 import sys
 import threading
+import time
 
 import pytest
 from cryptography import x509
@@ -20,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 from test_member_models import NAME, asked, until
+from testfarm_kit import approve
 
 from poolhouse import lan as lan_policy, node_health
 from poolhouse.board.service_binding import Keeper
@@ -30,7 +33,10 @@ from poolhouse.fleet import (
     tls,
     windows_firewall,
 )
+from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import LOOPBACK, DaemonOptions, DaemonRuntime
+from poolhouse.fleet.jobs import JobRunner
+from poolhouse.fleet.member_door import MemberDoor
 from poolhouse.fleet.serving import Hosting, ServeSettings
 from poolhouse.ownership import lease_file
 from poolhouse.serve import LlamaServerBackend, ServerManager
@@ -144,43 +150,95 @@ def test_a_member_uses_the_model_of_a_daemon_started_with_no_flag(two_nodes, ser
             assert asked(taken.base_url).startswith(CANNED_MARKER)
 
 
+@contextlib.contextmanager
+def door_of(nodes, tmp_path, monkeypatch, index):
+    """The members' listener of device ``index`` alone, at 127.0.0.1 on a free port, and the other device as the member; ``opened`` there."""
+    monkeypatch.setattr(windows_firewall, "check", lambda: True)
+    files = tmp_path / "served" / "files"
+    files.mkdir(parents=True)
+    pool, identity = service_pool.Pool(nodes.devices[index].state), nodes.ids[index]
+    daemon = Daemon(JobRunner(tmp_path / "served", files), files, "owner-token", name="served", members=pool, report=lambda: {},
+                    service_identity=lambda: identity)
+    door = MemberDoor(lambda: (make_handler(daemon), 0), lambda: identity, pool, lambda: "127.0.0.1")
+    def open_it():
+        if door.server is None:
+            door._open("127.0.0.1")
+        return f"https://127.0.0.1:{door.server.server_address[1]}"
+
+    try:
+        for device, held in zip(nodes.devices, nodes.ids, strict=True):
+            endpoint = open_it if held is identity else lambda: service_pool.ASKS_ONLY
+            assert Keeper(device.state, lambda held=held: held, endpoint).check()
+        nodes.settle()
+        yield door, open_it, door.server.server_address[1], showing(nodes.ids[1 - index])
+    finally:
+        door.close()
+
+
+def at_home(port, context, *, path="/jobs"):
+    return opened(port, context, host="127.0.0.1", path=path)
+
+
 @pytest.mark.redteam
 def test_the_members_listener_gives_anybody_else_nothing(two_nodes, tmp_path, monkeypatch):  # noqa: F811
-    with running(two_nodes, tmp_path, monkeypatch) as (runtime, _keeper, _address):
-        reached_at(two_nodes, runtime)
-        port = runtime.httpd.server_address[1]
-        assert opened(port, showing(two_nodes.idb)) == 401, "a member gets as far as signing its request"
+    with door_of(two_nodes, tmp_path, monkeypatch, 0) as (_door, _open_it, port, member):
+        assert at_home(port, member) == 401, "a member gets as far as signing its request"
         stranger = tls.identity(tmp_path / "stranger", "stranger")
         for who in (None, stranger, issued_by(two_nodes.idb, tmp_path)):
             for path in ("/health", "/favicon.ico", "/jobs", "/ui/"):
                 with pytest.raises(OSError):
-                    opened(port, showing(who), path=path)
-        plain = http.client.HTTPConnection(MEMBERS_AT, port, timeout=10)
+                    at_home(port, showing(who), path=path)
+        plain = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         with contextlib.closing(plain), pytest.raises((OSError, http.client.HTTPException)):
             plain.request("GET", "/health")
             plain.getresponse()
-        here = http.client.HTTPConnection(LOOPBACK, port, timeout=10)
-        with contextlib.closing(here):
-            here.request("GET", "/health")
-            assert here.getresponse().status == 200, "this machine's own listener is as it was"
 
 
-def test_the_listener_is_open_only_while_the_device_is_in_a_pool(two_nodes, tmp_path, monkeypatch):  # noqa: F811
-    real = service_pool.Pool.pool_id
+@pytest.mark.redteam
+def test_connections_that_say_nothing_cost_no_node_call_and_keep_no_member_out(two_nodes, tmp_path, monkeypatch):  # noqa: F811
+    with door_of(two_nodes, tmp_path, monkeypatch, 0) as (door, _open_it, port, member):
+        asked_node, real = [], door.members.stamp
+        monkeypatch.setattr(door.members, "stamp", lambda: asked_node.append(1) or real())
+        idle = []
+        try:
+            idle.append(socket.create_connection(("127.0.0.1", port), timeout=10))
+            time.sleep(0.5)
+            assert not asked_node, "a connection that sent no byte made this device ask its node"
+            idle += [socket.create_connection(("127.0.0.1", port), timeout=10) for _ in range(99)]
+            assert at_home(port, member) == 401
+        finally:
+            for one in idle:
+                one.close()
+
+
+def test_a_device_that_leaves_its_pool_closes_the_listener_and_keeps_it_closed(two_nodes, tmp_path, monkeypatch):  # noqa: F811
+    with door_of(two_nodes, tmp_path, monkeypatch, 1) as (door, open_it, port, member):
+        keeper = Keeper(two_nodes.b.state, lambda: two_nodes.idb, open_it, door.close)
+        assert keeper.check() is True
+        assert at_home(port, member) == 401
+        approve(two_nodes.b, "pool_leave")
+        two_nodes.b.call("pool_leave", token=two_nodes.b.token)
+        with pytest.raises(OSError):   # before the keeper looks again: a former pool mate is nobody already
+            at_home(port, member)
+        assert keeper.check() is False
+        assert door.server is None
+        assert Keeper(two_nodes.b.state, lambda: two_nodes.idb, open_it, door.close).check() is False, "a restart opens it again"
+        assert door.server is None
+
+
+def test_the_listener_follows_this_machine_s_address_and_closes_with_the_keeper(two_nodes, tmp_path, monkeypatch):  # noqa: F811
     with running(two_nodes, tmp_path, monkeypatch) as (runtime, keeper, address):
         reached_at(two_nodes, runtime)
         port, member = runtime.httpd.server_address[1], showing(two_nodes.idb)
         assert opened(port, member) == 401
-        monkeypatch.setattr(service_pool.Pool, "pool_id", lambda self, *, or_unfounded=False: "")   # the node's word for no pool
-        assert keeper.check() is False
-        with pytest.raises(OSError):
-            opened(port, member)
-        monkeypatch.setattr(service_pool.Pool, "pool_id", real)
         address[0] = MOVED_TO
         assert keeper.check() is True
-        assert opened(port, member, host=MOVED_TO) == 401, "it follows the address this machine has now"
+        assert opened(port, member, host=MOVED_TO) == 401
         with pytest.raises(OSError):
             opened(port, member)
+        with contextlib.closing(http.client.HTTPConnection(LOOPBACK, port, timeout=10)) as here:
+            here.request("GET", "/health")
+            assert here.getresponse().status == 200, "this machine's own listener is as it was"
         keeper.close()
         with pytest.raises(OSError):
             opened(port, member, host=MOVED_TO)

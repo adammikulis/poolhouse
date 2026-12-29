@@ -186,6 +186,8 @@ impl Services {
 impl Node {
     fn service_row(&self, binding: &Binding) -> Result<Value> {
         let body = &binding.body;
+        // A device that left this pool, or was removed from it, authorizes nothing: not itself and no former pool mate.
+        if !self.members.is_active(&self.cert.fingerprint()) { return Err(denied()); }
         if body.device == self.cert.fingerprint() && !self.services.own_process.is_some_and(|anchor| {
             crate::lease::live::inspect(anchor.pid).is_some_and(|p| !p.zombie && p.start == anchor.start)
         }) { return Err(denied()); }

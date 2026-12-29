@@ -129,6 +129,14 @@ class Pool:
             raise PermissionError("The node returned an invalid pool identity.")
         return pool
 
+    def joined(self) -> bool:
+        """Whether this device is a current member of a pool: not alone in its unfounded one, and not one it left or was removed
+        from, whose id the node still gives."""
+        if not self.pool_id(or_unfounded=True):
+            return False
+        rows = self._call("pool_status").get("members") or []
+        return any(row.get("self") and row.get("status") == "active" for row in rows)
+
     def services(self) -> list[Binding]:
         reply = self._call("service_members")
         if not isinstance(reply, dict) or set(reply) != {"pool", "services"} or not isinstance(reply["services"], list):

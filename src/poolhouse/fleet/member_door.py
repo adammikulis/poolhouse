@@ -55,7 +55,7 @@ class MemberDoor:
 
     def _open(self, address: str) -> LimitedServer:
         handler, port = self.listener()
-        server = self.server = LimitedServer((address, port), handler, tls=tls.member_context(self.identity(), self.members, required=True),
+        server = self.server = LimitedServer((address, port), handler, tls=tls.member_context(self.identity(), self.members, required=True, fresh_s=1.0),
                                     admits=lambda der: self.members.authorize(hashlib.sha256(der).hexdigest()))
         self._bound, self._said = address, ""
         threading.Thread(target=self.server.serve_forever, name="member-listener", daemon=True).start()

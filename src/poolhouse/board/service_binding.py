@@ -59,7 +59,7 @@ class Keeper:
         if node_health.node_health(self.state) is None:
             node_launch.ensure_node(self.state)
         pool = Pool(self.state)
-        if not pool.pool_id(or_unfounded=True):
+        if not pool.joined():
             self.left()
             return False
         identity, endpoint = self.identity(), self.endpoint()
