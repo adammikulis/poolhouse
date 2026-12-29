@@ -165,6 +165,7 @@ class Limited:
             accepted.settimeout(HANDSHAKE_S)
             if accepted.recv(1, socket.MSG_PEEK) == b"\x16":
                 wrapped = self.request = server.context().wrap_socket(accepted, server_side=True, do_handshake_on_connect=False)
+                shaken = False
                 try:
                     if admits is None:
                         wrapped.do_handshake()
@@ -173,12 +174,12 @@ class Limited:
                         wrapped.do_handshake()
                         admits(wrapped.getpeercert(binary_form=True))
                         server.let_in(accepted)
+                    shaken = True
                 except PermissionError as exc:
-                    wrapped.close()
                     raise ConnectionAbortedError("not a member of the pool") from exc
-                except BaseException:
-                    wrapped.close()
-                    raise
+                finally:
+                    if not shaken:
+                        wrapped.close()
             elif admits is not None or not addressed_to_this_machine("localhost", self.client_address[0]):  # type: ignore[attr-defined]
                 raise ConnectionAbortedError("plain HTTP that is not taken here")
         super().setup()  # type: ignore[misc]
