@@ -98,6 +98,12 @@ jobs:
       - run: python -m pip install --upgrade pip build
       - run: python packaging/build.py --bundle
 
+      # An installed app has no source or Go: every daemon the build made must load the Tailscale library it carries, with
+      # its licence notices beside it (the Windows installer's is asked once installed, below).
+      - name: the bundle's Tailscale library loads
+        shell: bash
+        run: python packaging/bundle_check.py dist/bundle
+
       # The node ships on every platform: built here, started under its supervisor on a scratch
       # state directory (a named pipe on Windows) and stopped again.
       - name: the node builds and starts under its supervisor
