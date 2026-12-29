@@ -21,6 +21,7 @@ from poolhouse.sentinel.rails import RailWatch
 from poolhouse.sentinel.rates import Abuse, AbuseLimits, MemberLimits, MemberWatch, ToolMix, Windows
 from poolhouse.sentinel.servers import exe_mismatches, unmanaged_findings
 from tests.kit.grant_helpers import grant
+from tests.kit.models_helpers import _model
 
 
 @pytest.fixture
@@ -33,12 +34,6 @@ def models(tmp_path):
 @pytest.fixture
 def node(tmp_path, models):
     return Sentinel(tmp_path / "sentinel", roots=[models])
-
-
-def _model(models, name="m.gguf", size=1 << 20):
-    path = models / name
-    path.write_bytes(random.Random(1).randbytes(size))
-    return path
 
 
 # -- integrity ------------------------------------------------------------------------
@@ -101,7 +96,7 @@ def test_a_quick_scan_misses_a_change_that_keeps_size_and_mtime_and_a_deep_scan_
 
 
 def test_a_replaced_file_a_deleted_file_and_a_retargeted_link_are_findings(node, models):
-    real, other = _model(models, "a.gguf"), _model(models, "b.gguf", 4096)
+    real, other = _model(models, "a.gguf"), _model(models, "b.gguf", size=4096)
     link = models / "m.gguf"
     link.symlink_to(real)
     node.manifest.pin(link, "model")
@@ -112,7 +107,7 @@ def test_a_replaced_file_a_deleted_file_and_a_retargeted_link_are_findings(node,
     assert node.store.state_of("model", str(link)) == State.QUARANTINED
     assert real.exists() and other.exists()
 
-    gone = _model(models, "c.gguf", 4096)
+    gone = _model(models, "c.gguf", size=4096)
     node.manifest.pin(gone, "binary")
     gone.unlink()
     assert {f.event.kind for f in node.scan()} == {"integrity.missing"}

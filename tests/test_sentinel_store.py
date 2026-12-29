@@ -26,6 +26,7 @@ from poolhouse.sentinel.store import (
     placeholder,
 )
 from tests.kit.grant_helpers import grant
+from tests.kit.models_helpers import _model
 
 
 @pytest.fixture
@@ -38,12 +39,6 @@ def models(tmp_path):
 @pytest.fixture
 def store(tmp_path, models):
     return Store(tmp_path / "sentinel", Bus(), roots=[models])
-
-
-def _model(models, name="m.gguf", body=b"GGUF" + b"\x01" * 4096):
-    path = models / name
-    path.write_bytes(body)
-    return path
 
 
 def test_every_state_has_a_defined_exit():
