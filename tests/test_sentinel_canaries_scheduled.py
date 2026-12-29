@@ -21,7 +21,7 @@ from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.fakes import fake_llama_binary
 from poolhouse.testing.registry import record_server
-from tests.kit.release_permit_helpers import release_permit
+from tests.kit.broker_helpers import release_permit
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

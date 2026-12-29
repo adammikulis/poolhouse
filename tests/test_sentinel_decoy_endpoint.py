@@ -27,7 +27,7 @@ from poolhouse.http import Options, ServerError, request_json
 from poolhouse.sentinel import State, watch
 from poolhouse.serve import decoy
 from poolhouse.testing.canned import CannedServer, Turn
-from tests.kit.release_permit_helpers import release_permit
+from tests.kit.broker_helpers import release_permit
 
 REPO = Path(__file__).resolve().parent.parent
 

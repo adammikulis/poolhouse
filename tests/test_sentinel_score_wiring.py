@@ -26,7 +26,7 @@ from poolhouse.serve import LlamaServerBackend, ServerManager
 from poolhouse.serve.broker import Ask, Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import CannedServer, Turn, canned_binary
-from tests.kit.release_permit_helpers import release_permit
+from tests.kit.broker_helpers import release_permit
 from tests.model_pins import pinned
 from tests.sandbox_kit import policy, seatbelt  # noqa: F401
 
