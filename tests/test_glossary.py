@@ -7,26 +7,17 @@ word is. The places a banned word may stay are in `contracts/glossary-allowlist.
 from __future__ import annotations
 
 import fnmatch
-import importlib.util
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.kit.load_helpers import load_script
+
 ROOT = Path(__file__).resolve().parent.parent
 GLOSSARY = ROOT / "docs" / "glossary.md"
 
-
-def _load():
-    spec = importlib.util.spec_from_file_location("nomenclature", ROOT / "scripts" / "nomenclature.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["nomenclature"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-nomenclature = _load()
+nomenclature = load_script(ROOT / "scripts" / "nomenclature.py", "nomenclature")
 VOCAB = nomenclature.Vocabulary()
 TRACKED = nomenclature.tracked()
 

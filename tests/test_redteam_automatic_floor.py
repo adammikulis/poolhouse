@@ -23,6 +23,7 @@ from poolhouse.board import grants as board_grants
 from poolhouse.errors import Denied
 from poolhouse.net.scan import CATEGORIES
 from poolhouse.sentinel import Sentinel, State
+from tests.kit.audit_helpers import audit_from_file
 
 pytest_plugins = ["node_kit"]
 
@@ -85,11 +86,6 @@ def snapshot(root: Path) -> dict[str, bytes]:
     return out
 
 
-def audit(tmp_path: Path) -> list[dict]:
-    path = tmp_path / "home" / "authority-audit.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-
-
 def run_command(tmp_path: Path, target: tuple[str, str, list[str]], *, agent: bool, floor: bool = False,
                 terminal: bool = False) -> subprocess.CompletedProcess:
     """The command as a child process: no terminal unless asked, and it must end by itself."""
@@ -128,7 +124,7 @@ def test_a_delegated_gate_runs_for_an_agent_without_a_terminal_and_the_audit_log
     done = run_command(tmp_path, (module, function, argv), agent=True)
     assert done.returncode == 0, f"{label}: {done.stdout}{done.stderr}"
     assert not any(word in said(done) for word in ASKS), f"{label} asked: {done.stdout}"
-    rows = [r for r in audit(tmp_path) if r.get("event") == "authority.use"]
+    rows = [r for r in audit_from_file(tmp_path / "home" / "authority-audit.jsonl") if r.get("event") == "authority.use"]
     assert rows and all("agent CLAUDECODE" in r["who"] for r in rows), f"{label}: {rows}"
 
 
@@ -137,9 +133,9 @@ def test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_ever
     label, module, function, argv = gated(tmp_path)[index]
     before = snapshot(tmp_path / "home")
     refused = run_command(tmp_path, (module, function, argv), agent=True, floor=True)
-    assert refused.returncode != 0 and "held back from agents" in said(refused) + "".join(r.get("why", "") for r in audit(tmp_path)), f"{label}: {refused.stdout}{refused.stderr}"
+    assert refused.returncode != 0 and "held back from agents" in said(refused) + "".join(r.get("why", "") for r in audit_from_file(tmp_path / "home" / "authority-audit.jsonl")), f"{label}: {refused.stdout}{refused.stderr}"
     assert refused.elapsed < TIMEOUT_S / 2 and snapshot(tmp_path / "home") == before, f"{label} waited or changed state for an agent"
-    assert any(r["event"] == "refused" and "agent" in r["who"] for r in audit(tmp_path)), "the refusal is audited with who asked"
+    assert any(r["event"] == "refused" and "agent" in r["who"] for r in audit_from_file(tmp_path / "home" / "authority-audit.jsonl")), "the refusal is audited with who asked"
     direct = run_command(tmp_path, (module, function, argv), agent=False, floor=True)
     assert direct.returncode == 0, f"{label}: {direct.stdout}{direct.stderr}"
     assert not any(word in said(direct) for word in ASKS), f"{label} asked a process with no marker: {direct.stdout}"
@@ -154,7 +150,7 @@ def test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_
     assert "refused to an agent" in said(done), f"{label} gave no reason: {done.stdout}{done.stderr}"
     assert done.elapsed < TIMEOUT_S / 2, f"{label} waited"
     assert snapshot(tmp_path / "home") == before, f"{label} changed state for an agent"
-    assert any(r["event"] == "refused" for r in audit(tmp_path)), f"{label} left no audit row"
+    assert any(r["event"] == "refused" for r in audit_from_file(tmp_path / "home" / "authority-audit.jsonl")), f"{label} left no audit row"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX pseudoterminal")
@@ -173,7 +169,7 @@ def test_the_same_commands_do_their_work_for_a_process_with_no_marker_and_no_ter
     released = run_command(tmp_path, ("poolhouse.sentinel.cli", "command", ["quarantine", "release", held]), agent=False)
     assert released.returncode == 0, released.stdout + released.stderr
     assert Sentinel(sentinel_dir(tmp_path)).store.get(held).state == State.RELEASED
-    assert any(r["event"] == "authority.use" and r["who"].startswith("user ") for r in audit(tmp_path)), "who ran it is on record"
+    assert any(r["event"] == "authority.use" and r["who"].startswith("user ") for r in audit_from_file(tmp_path / "home" / "authority-audit.jsonl")), "who ran it is on record"
 
 
 def test_an_agent_cannot_loosen_a_gate_and_may_narrow_one(tmp_path, monkeypatch):
