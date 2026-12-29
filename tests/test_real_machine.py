@@ -303,7 +303,7 @@ def test_the_node_never_touches_the_operating_systems_keystore():
     for source in (app / "src").rglob("*.rs"):
         assert not re.search(r"SecItem|SecKeychain|keyring::|Command::new\(\"(?:security|osascript)\"\)",
                              source.read_text(encoding="utf-8")), source
-    assert "--key-stdin" in (app / "src" / "main.rs").read_text(encoding="utf-8")
+    assert "--key-stdin" in (app / "src" / "cli.rs").read_text(encoding="utf-8")
 
 
 NODE_CALL = re.compile(r"osascript|pkexec|administrator privileges|authtrampoline|SecKeychain|SecItem|Authorization(?:Execute|Create)")
