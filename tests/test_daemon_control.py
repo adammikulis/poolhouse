@@ -264,6 +264,19 @@ def test_runtime_control_preserves_queued_jobs_even_when_otherwise_idle(tmp_path
         control.close()
 
 
+def test_a_stop_ends_the_daemon_with_requests_in_progress_and_hands_nothing_over(device):
+    root, port, control, _busy, stopped, _active, _release = device
+    handed = []
+    control.hand_over = lambda: handed.append(True)
+    control.active = 1  # a request still being answered, as a streamed reply is
+
+    answer = request_replacement(root, port, {'launcher_control': control.instance}, '', restart='stop')
+
+    assert answer['stopping'] is True
+    assert stopped.wait(timeout=10)
+    assert not control.replaced and not handed, 'a stop has no successor, so what the daemon serves is closed with it'
+
+
 def test_control_record_refuses_unknown_version(device):
     root, port, control, _busy, stopped, _active, _release = device
     row = json.loads(control.path.read_text())
