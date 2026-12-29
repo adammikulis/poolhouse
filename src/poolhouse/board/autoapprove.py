@@ -1,6 +1,7 @@
 """Grants decided by policy at once: this device's key is made and enrolled the first time it is needed, a request for grants an agent
-may have is signed on the spot, and one it may not have is refused with the reason before any request exists. Nothing asks a person, nothing
-waits for a key and nothing is left pending: a request that cannot be decided here is withdrawn in the same call.
+may have is signed on the spot, and one it may not have is refused with the reason before any request exists. Only an action a person chose
+to approve on their phone waits (docs/node.md, "Actions that wait for a phone"): its request is left pending and this device's key signs
+nothing for it. Any other request that cannot be decided here is withdrawn in the same call.
 
 The policy is `person_key.agent_refusal`: a process with no agent marker may have every grant the node's own floors allow, an agent every
 one except those that end another device's place in the pool, change who governs it, or release what a scan failed. A device in a pool
@@ -20,11 +21,11 @@ from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.session import Session
 from poolhouse.fleet.onboard.signing import SigningKeys
 
-__all__ = ["POOL", "ensure_key", "refusal", "request"]
+__all__ = ["POOL", "ensure_key", "refusal", "request", "waiting"]
 
 POOL = place.DEVICE
 PENDING = "pending"
-"""The state the node gives a request it has not heard an answer to: it never leaves this module, since a request is decided before it is returned."""
+"""The state the node gives a request it has not heard an answer to: it leaves this module only for an action that waits for the phone."""
 
 
 def refusal(asks: list[approval.Ask]) -> str:
@@ -50,13 +51,23 @@ def _waiting(carrier: Session, key: SigningKeys) -> dict[str, dict[str, Any]]:
     return {a["id"]: a for a in carrier.call("approval_pending", **signed)["approvals"]}
 
 
+def waiting(session: Session) -> frozenset[str]:
+    """The actions a person chose to approve on their phone, on this device (`approval_waits`)."""
+    return frozenset(session.call("approval_waits")["actions"])
+
+
 def request(session: Session, asks: list[approval.Ask], **wire: Any) -> approval.Approval:
-    """Ask for ``asks`` and have the decision at once: refused with the reason, before any request exists, when policy does not allow them or this
-    device's key cannot be made ready; else made and approved with this device's key. A request that could not be carried through is withdrawn,
-    so nothing is left pending."""
+    """Ask for ``asks``. Refused with the reason, before any request exists, when policy does not allow them or this device's key cannot be made
+    ready. An action the person chose to approve on their phone is left pending for the phone to answer (`approval_status` reads it; no answer
+    means it does not happen). Anything else is approved with this device's key before this returns; a request that could not be carried through
+    is withdrawn, so nothing else is left pending."""
     if why := refusal(asks):
         caller.record("approval.refused", asks=[a.action for a in asks], why=why)
         raise Denied("denied", why)
+    if waiting(session) & {a.action for a in asks}:
+        made = dict(session.call("approval_request", **approval.wire(asks, **wire)))
+        caller.record("approval.waits", id=made["id"], asks=[a.action for a in asks])
+        return approval.Approval.of(made)
     if why := grants.listing(session).pool_refusal([a.action for a in asks]):
         caller.record("approval.refused", asks=[a.action for a in asks], why=why)
         raise Denied("denied", why)

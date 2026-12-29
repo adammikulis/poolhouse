@@ -5,4 +5,5 @@ description = "What the phone's own page may ask: its node, the camera's frames 
 permissions = [
     "allow-read-code", "allow-node-state", "allow-set-node",
     "allow-models", "allow-download", "allow-stop-download", "allow-use-model", "allow-delete-model", "allow-chat", "allow-stop-chat",
+    "allow-approval-key", "allow-sign-choices", "allow-sign-decision",
 ]

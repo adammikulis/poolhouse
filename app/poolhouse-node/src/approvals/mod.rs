@@ -12,6 +12,7 @@
 //! | `answered` | what the node remembers of a person's answers: the scopes declined and the sessions blocked. It holds no request back |
 //! | `challenge` | the bytes a key signs, and the grant entries an approval writes |
 //! | `decide` | the signature check, the one-time state change and what an approval does |
+//! | `waits` | the actions a person chose to approve on their phone, and the key that decides them |
 //! | `calls` | the methods of the local API |
 //!
 //! Every request is shown to the person when it is made, and stays open until they answer or it runs out. A session has one open at a
@@ -25,6 +26,7 @@ pub mod context;
 pub mod decide;
 pub mod flags;
 pub mod request;
+pub mod waits;
 
 use std::path::{Path, PathBuf};
 
@@ -113,6 +115,11 @@ impl Approval {
             reason: String::new(), grants: Vec::new(), seq: 0, context: Context::default(), pick_code: String::new(), retries: 0,
             same: String::new(), source: String::new(), by: String::new(),
         }
+    }
+
+    /// The key that alone decides this request: the phone's, when it asks for an action the person chose to approve there.
+    pub fn phone(&self, node: &crate::node::Node) -> Option<String> {
+        self.asks().iter().find_map(|k| node.waits.key_for(node, k["action"].as_str().unwrap_or("")).map(str::to_string))
     }
 
     pub fn pending(&self) -> bool {

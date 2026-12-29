@@ -29,7 +29,7 @@ fn denied<T>(why: &str) -> Result<T> {
 pub fn view(node: &Node, a: &Approval) -> Value {
     json!({"id": a.id, "kind": a.kind, "state": a.state, "title": a.title, "risk": a.risk, "board": a.board, "session": a.session, "text": a.text,
            "created_ms": a.created_ms, "expires_ms": a.expires_ms, "decided_ms": a.decided_ms, "decided_by": a.decided_by, "reason": a.reason,
-           "grants": a.grants, "retries": a.retries, "challenge": challenge::object(a, &node.cert.fingerprint())})
+           "grants": a.grants, "retries": a.retries, "waits": a.phone(node).is_some(), "asks": a.asks(), "repeat": a.context.repeat, "pick": a.context.pick, "challenge": challenge::object(a, &node.cert.fingerprint())})
 }
 
 /// The request as the session that made it reads it: the number it is to show the person is in it while the request waits.
@@ -124,8 +124,11 @@ pub fn decide(node: &mut Node, d: &Decision) -> Result<Value> {
     if node.persons.get(d.key).is_none() {
         return Err(refuse_key(node, d.key));
     }
-    if !Authority::of(node).decides(d.key) {
-        return denied("That key is not an admin key of this pool, so nothing was decided.");
+    match a.phone(node) {
+        Some(phone) if phone != d.key => return denied("This request waits for the phone that approves for this device, so nothing was decided."),
+        Some(_) => {}
+        None if !Authority::of(node).decides(d.key) => return denied("That key is not an admin key of this pool, so nothing was decided."),
+        None => {}
     }
     if !d.text_sha256.is_empty() && d.text_sha256 != sha256_hex(a.text.as_bytes()) {
         return denied("The text you were shown is not the text of this request, so nothing was signed.");

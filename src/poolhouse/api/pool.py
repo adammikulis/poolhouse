@@ -96,6 +96,8 @@ class Member:
     """How it came into the pool: ``found``, ``join-code``, ``open`` (without a code) and so on."""
     words: str = ""
     """The device's fingerprint words, to compare with what its screen shows: its name is whatever it chose."""
+    trusted: bool = False
+    """Whether the person marked it as their own (`trust`): its jobs and grants count here, and a phone so marked may approve."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,7 +178,8 @@ def _member(raw: dict) -> Member:
     return Member(str(name), str(raw["fingerprint"]), raw.get("status") == "active", bool(raw.get("self")),
                   bool(raw.get("connected")), str(raw.get("addr") or ""), int(raw.get("last_seen_ms") or 0),
                   int(raw.get("last_sync_ms") or 0), str(raw.get("last_error") or ""), str(raw.get("reach") or "unknown"),
-                  str(raw.get("reach_hint") or ""), bool(raw.get("shared", True)), str(raw.get("by") or ""), _words(str(raw["fingerprint"])))
+                  str(raw.get("reach_hint") or ""), bool(raw.get("shared", True)), str(raw.get("by") or ""), _words(str(raw["fingerprint"])),
+                  bool(raw.get("trusted")))
 
 
 def _missing(gov: dict) -> str:

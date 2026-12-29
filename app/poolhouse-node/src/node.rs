@@ -95,6 +95,7 @@ pub struct Node {
     pub persons: Persons,
     /// What agents asked of the person and what became of it (`approvals`), and the phones the person answers from (`phone`).
     pub approvals: crate::approvals::Approvals,
+    pub waits: crate::approvals::waits::Waits,
     /// What keeps a request that is made again and again from wearing the person down, and what the node knows of what the person said.
     pub answered: crate::approvals::answered::Answered,
     pub evidence: Box<dyn crate::approvals::context::Evidence>,
@@ -247,7 +248,7 @@ impl Node {
         let activity = update_activity::Registry::new();
         let mut node = Node {
             dir: dir.into(), pool: String::new(), cert, members, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
-            approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
+            approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, waits: crate::approvals::waits::Waits::open(&dir.join("waits.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
             evidence: Box::new(crate::approvals::context::Unrecorded),
             firsts: crate::presence::Firsts::new(crate::presence::default_presence()), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
             tokens: Tokens::open(&dir.join("tokens.json"))?, links: Links::open(&dir.join("links.json"))?,
