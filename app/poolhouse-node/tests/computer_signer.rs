@@ -520,7 +520,7 @@ fn the_sentence_of_a_founding_shows_every_key_the_charter_lists() {
     ok(req(&mut node, "presence_ask", "", &token, json!({"purpose": "pool_key", "card": card, "terminal": ""})));
     let shown = prompt.shown.lock().unwrap()[0].clone();
     for key in drafted["charter"]["admins"].as_array().unwrap() {
-        let words = poolhouse_node::phone::words(&poolhouse_node::gov::keys::fingerprint_of(key["key"].as_str().unwrap()));
+        let words = poolhouse_node::cert::words(&poolhouse_node::gov::keys::fingerprint_of(key["key"].as_str().unwrap()));
         assert!(shown.contains(&words), "the yes is for every key the charter lists, and {words} is one of them: {shown}");
     }
     assert!(shown.contains("Keys "), "{shown}");
@@ -539,7 +539,7 @@ fn the_prompt_for_a_change_of_admins_names_the_key_the_yes_adds_or_removes() {
     let status = ok(req(&mut node, "pool_status", "", &token, json!({})));
     let (pool, charter) = (status["pool"].as_str().unwrap().to_string(), status["governance"]["charter_hash"].as_str().unwrap().to_string());
     let other = kit::gov::entry_on(kit::gov::computer_admin(9, "second"), 2, &pool, &charter);
-    let words = poolhouse_node::phone::words(&other.fingerprint());
+    let words = poolhouse_node::cert::words(&other.fingerprint());
     for (kind, body) in [("admin_add", json!({"entry": other})), ("admin_remove", json!({"key": other.key}))] {
         let card = ok(req(&mut node, "pool_draft", "", &token, json!({"kind": kind, "body": body})));
         let shown_before = prompt.shown.lock().unwrap().len();

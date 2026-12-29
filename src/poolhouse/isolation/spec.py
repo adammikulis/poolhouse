@@ -48,6 +48,11 @@ class Spec:
     it fits; empty where the agent home holds the temporary files."""
     withheld: tuple[int, ...] = ()
     """Loopback ports of this machine's services that a box which reaches its loopback may still not reach: the model server's."""
+    identity: str = ""
+    """On Windows, the SID of the launch's box (`sandbox.windows.new_sid`): the proof, the preflight and the harness are one box."""
+    driven_by: str = ""
+    """Who drives the session where it is not a person or a session of this computer: ``nobody`` (a job worker) or ``guest`` (a model on another
+    person's computer). A box that does not hold what it reads and where it reaches takes neither (`capability.UNDRIVEN_NEEDS`)."""
 
     @property
     def read_only_stage(self) -> bool:

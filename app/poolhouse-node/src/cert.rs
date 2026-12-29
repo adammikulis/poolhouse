@@ -27,6 +27,12 @@ pub fn valid_fingerprint(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The first twenty-four characters of a fingerprint in groups of four, as a person compares them across two screens: 96 bits, so no
+/// key can be ground to look like another.
+pub fn words(fingerprint: &str) -> String {
+    fingerprint.as_bytes().chunks(4).take(6).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(" ")
+}
+
 /// Whether ``der`` is a well-formed certificate.
 pub fn parses(der: &[u8]) -> bool {
     X509Certificate::from_der(der).is_ok_and(|(rest, _)| rest.is_empty())

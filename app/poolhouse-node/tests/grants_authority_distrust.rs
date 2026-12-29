@@ -59,7 +59,7 @@ fn another_admins_distrust_cuts_a_compromised_admin_off_on_every_board_and_its_r
     ok(pool.answer(&pool.phone, made["id"].as_str().unwrap(), "approve"));
     pool.approve_with(&pool.phone, "sync_now", "*");
     let waiting = pool.request("job_authority", "*");
-    let seen = pool.rig.get(&pool.phone, &waiting);
+    let seen = pool.rig.get(&waiting);
     let listing = |token: &str, board: &str| ok(pool.rig.call("grants", board, token, json!({})));
     let gids: Vec<String> = [("demo", pool.token.clone()), ("other", other_token.clone())].iter().map(|(b, t)| listing(t, b)["grants"][0]["gid"].as_str().unwrap().to_string()).collect();
     assert!(gids.len() == 2 && listing(&pool.token, "demo")["grants"].as_array().unwrap().iter().any(|g| g["status"] == "live"));
@@ -71,10 +71,10 @@ fn another_admins_distrust_cuts_a_compromised_admin_off_on_every_board_and_its_r
         assert_eq!(ignored.len(), 1, "{board}: {now}");
         assert_eq!((now["authority"].clone(), now["distrusted"].clone()), (json!([]), json!([pool.phone.fingerprint()])));
     }
-    let refused = pool.rig.phone("POST", "decide", "", pool.phone.decision(&seen, "approve")).1;
+    let refused = pool.rig.decide(pool.phone.decision(&seen, "approve"));
     assert!(Founded::denial(&refused).contains("not an admin key of this pool"), "{refused}");
     let again = pool.rig.ask("demo", &pool.token, json!([kit::phone::ask("note_verify", "*")]), json!({}));
-    assert!(Founded::denial(&again).contains("No admin phone"), "{again}");
+    assert!(Founded::denial(&again).contains("No admin key of this pool"), "{again}");
     let mut revoke = Map::new();
     for (k, v) in [("op", json!("revoke")), ("board", json!("demo")), ("gid", json!(gids[0])), ("at_ms", json!(now_ms())), ("reason", json!("ended")), ("person", json!(pool.phone.fingerprint()))] {
         revoke.insert(k.into(), v);
@@ -141,7 +141,7 @@ fn a_distrust_that_should_not_count_changes_nothing_and_no_row_ends_one() {
 fn two_admins_that_distrust_each_other_leave_no_authority_key_and_no_grant() {
     let pool = found();
     let mut second = FakePhone::new("second phone");
-    pool.rig.add(&mut second, Some(&pool.phone));
+    pool.rig.add(&second);
     pool.add_admin(&second);
     pool.approve_with(&second, "sync_now", "*");
     let (one, two) = (pool.phone.fingerprint(), second.fingerprint());
@@ -151,30 +151,4 @@ fn two_admins_that_distrust_each_other_leave_no_authority_key_and_no_grant() {
     }
     assert!(pool.authority().is_empty());
     assert!(pool.state(&pool.gids().remove(0)).1.contains("distrusted"));
-}
-
-#[test]
-fn a_listed_phone_that_is_distrusted_waits_for_approval_where_a_trusted_one_does_not() {
-    let mut pool = found().joined();
-    ok(distrust(&pool, &pool.phone.fingerprint()));
-    let secret = pool.rig.offer();
-    let (_, reply) = pool.rig.phone("POST", "add", "", pool.phone.add_body(&pool.rig.device(), &secret));
-    assert_eq!(reply["result"]["state"], "pending", "{reply}");
-    assert!(pool.authority().is_empty());
-    pool.phone.token = reply["result"]["token"].as_str().unwrap().into();
-}
-
-#[test]
-fn a_distrusted_phone_is_told_and_shown_nothing() {
-    let pool = found();
-    let mut second = FakePhone::new("second phone");
-    pool.rig.add(&mut second, Some(&pool.phone));
-    pool.add_admin(&second);
-    pool.rig.push_to(&pool.phone, "https://push.example/first");
-    pool.rig.push_to(&second, "https://push.example/second");
-    ok(distrust(&pool, &second.fingerprint()));
-    let id = pool.request("sync_now", "*");
-    assert_eq!(pool.pushed_to(), vec!["https://push.example/first".to_string()]);
-    assert_eq!(pool.endpoint(&second, "list", json!({}))["result"]["approvals"], json!([]));
-    assert_eq!(pool.endpoint(&second, "get", json!({"id": id}))["ok"], false);
 }

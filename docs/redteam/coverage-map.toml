@@ -15,6 +15,18 @@ uncovered = 51
 partial = 162
 
 [[group]]
+match = ["egress:pool_tailscale.py:_ask"]
+status = "covered"
+tests = ["tests/test_pool_tailscale.py::test_a_wrong_secret_is_refused_without_repeating_it_and_is_not_kept", "tests/test_pool_tailscale.py::test_the_client_is_kept_under_the_keystore_and_makes_one_off_tagged_keys"]
+note = "The destination is Tailscale's fixed API with redirects off; a refusal whose reply repeats the secret is not passed on."
+
+[[group]]
+match = ["spawn:pool_tailscale.py:ensure_library"]
+status = "covered"
+tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
+note = "The argument list is this interpreter, the build script of the installed wheel or the source tree, the word host and a temporary folder this process made; no text from outside reaches it. A packaged app builds nothing."
+
+[[group]]
 match = ["handler:fleet/tls.py:_ExactSocket"]
 status = "covered"
 count = 1
@@ -75,6 +87,13 @@ status = "covered"
 count = 2
 tests = ["tests/test_redteam_isolation_bridge.py::test_the_model_bridge_serves_only_its_routes_and_pins_the_model", "tests/test_redteam_isolation_bridge.py::test_a_hostile_upstream_answer_is_framed_by_the_bridge_or_refused_and_never_passed_as_it_came", "tests/test_redteam_isolation_bridge.py::test_the_servers_key_is_added_and_the_sessions_token_never_reaches_the_server", "tests/test_redteam_isolation_bridge.py::test_a_connect_tunnel_is_counted_per_direction_and_cut_when_bytes_out_pass_the_registry_bound_while_a_download_is_not", "tests/test_redteam_isolation_bridge.py::test_the_egress_proxy_refuses_a_name_that_resolves_into_a_range_it_may_never_reach", "tests/test_redteam_isolation_bridge.py::test_the_default_dial_connects_to_the_address_it_is_given_and_to_nothing_else"]
 note = "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
+
+[[group]]
+match = ["spawn:isolation/probe.py:p15"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_windows.py::test_a_coding_session_starts_in_its_box_and_only_the_working_copy_reaches_the_checkout"]
+note = "On Windows the probe's one program here is this interpreter with an empty literal, asked to leave the box's job; the test runs it in a real box, and the launch goes on only where Windows refused."
 
 [[group]]
 match = ["egress:isolation/probe.py:request", "spawn:isolation/probe.py:said_by", "spawn:isolation/probe.py:tool", "spawn:isolation/proof.py:_said"]
@@ -551,6 +570,13 @@ tests = ["tests/test_redteam_board_client.py::test_a_notes_command_is_never_run_
          "tests/test_redteam_board_client.py::test_a_command_off_the_allow_list_is_refused_whatever_the_note_says",
          "tests/test_redteam_board_client.py::test_a_members_note_cannot_choose_the_command_a_verification_records"]
 note = "a note's command runs as an argument vector the owner allow-listed, with no shell; shell syntax and off-list commands do not run, and the recorded command is the note's own"
+
+[[group]]
+match = ["route:fleet/api.py:/agent-runs", "spawn:agent_devices.py:start"]
+status = "covered"
+count = 2
+tests = ["tests/test_agent_devices.py"]
+note = "between two real nodes: an agent's own key, a missing key, a project not given or taken back and a removed member are refused; the start command is a fixed argv run in a folder of a given project"
 
 [[group]]
 match = ["route:fleet/api.py:/jobs/*"]
@@ -1690,6 +1716,13 @@ tests = ["tests/test_redteam_gym_http.py", "tests/test_fleet_gym_boundaries.py"]
 note = "planted files cannot escape the import root; invalid native JSON, XML entities and include paths are rejected; malformed browser JSON and review/frame symlinks are refused"
 
 # -- parsers and readers of files, pages and messages --------------------------------------
+[[group]]
+match = ["parser:sandbox/windows_start.py"]
+status = "covered"
+count = 1
+tests = ["tests/test_sandbox_windows_backend.py::test_the_program_that_starts_a_box_runs_nothing_for_a_box_it_cannot_make"]
+note = "The description of the box comes in the launcher's own argument list; one that is no JSON, has the wrong shape, lacks a part or names nothing starts no command."
+
 [[group]]
 match = ["parser:sandbox/denial_log.py"]
 status = "covered"

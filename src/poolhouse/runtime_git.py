@@ -73,6 +73,15 @@ def environment(*, account: bool = False, protocols: str = "") -> dict[str, str]
             "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": protocols}
 
 
+def account_trust() -> dict[str, str]:
+    """The folders this account's git trusts whoever owns them (`safe.directory` of its system and global settings), as variables a closed
+    git reads. Nothing else of those settings goes with them; empty when the account names none."""
+    done = run(None, "config", "--show-scope", "--get-all", "safe.directory", env=environment(account=True))
+    named = [value for scope, tab, value in (row.partition("\t") for row in done.stdout.splitlines()) if tab and scope in ("system", "global")]
+    found = {f"GIT_CONFIG_{part}_{n}": text for n, value in enumerate(named) for part, text in (("KEY", "safe.directory"), ("VALUE", value))}
+    return {**found, "GIT_CONFIG_COUNT": str(len(named))} if named else {}
+
+
 def _windows_directory() -> str:
     """Obtain the Windows system directory from the OS, not the inherited environment."""
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)

@@ -22,6 +22,13 @@ here; run `pip-licenses` in the environment you build from before redistributing
 
 See `NOTICE` (qwen-spec, DFlash, mlx-lm, SGLang, Strata).
 
+## Go code in the Tailscale library
+
+The release bundles carry the Tailscale library (`app/poolhouse-tail`), Go code the pool node loads into its own process: the
+Go standard library and `tailscale.com` (BSD-3-Clause) with their dependencies, built by a pinned Go release from the versions
+`go.sum` holds. The licence texts of everything linked into it are written by the build and ship with it: `tailscale-notices.txt`
+beside the bundle and inside the installed app, and `NOTICES.txt` beside the library. The wheel carries no built library.
+
 ## Programs run as separate processes
 
 llama.cpp (`llama-server`, MIT), ffmpeg, and the models you download are separate programs with their own
@@ -311,6 +318,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `libc` | 0.2.189 | MIT OR Apache-2.0 |
 | `libdbus-sys` | 0.2.7 | Apache-2.0/MIT |
 | `libloading` | 0.7.4 | ISC |
+| `libloading` | 0.8.9 | ISC |
 | `libredox` | 0.1.23 | MIT |
 | `linux-raw-sys` | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `litemap` | 0.8.3 | Unicode-3.0 |

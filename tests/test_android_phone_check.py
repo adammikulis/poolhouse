@@ -173,29 +173,20 @@ def checking(subject, out: Path, **more):
 
 
 def test_a_whole_run_on_a_phone_asks_it_only_about_the_app(tmp_path):
-    screen = "Chat|Jobs|Pool|Studio|Settings|Devices|Models|Link a computer|Models on this phone|Gemma 4 E2B · in use|" \
+    screen = "Chat|Jobs|Pool|Studio|Settings|Devices|Models|This phone as a node|Models on this phone|Gemma 4 E2B · in use|" \
              "Chat with Gemma 4 E2B|Message|Send|391"
     canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")
-    emulator_only = ("quiet", "scan", "link", "join", "boot", "swipe", "off")
+    emulator_only = ("quiet", "join", "devices", "boot", "swipe", "off", "tailscale")
     assert run.run([step for step in check.STEPS if step not in emulator_only]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     strange = [said for said in canned.asked if not any(re.fullmatch(pattern, said) for pattern in ALLOWED)]
     assert not strange, strange
 
 
-@pytest.mark.parametrize("step", ["scan", "link"])
-def test_no_link_is_made_on_a_persons_phone(tmp_path, step):
-    canned = CannedPhone(screen=("Pool|Devices|Scan the code|Link|Check the words|They match",), raw=raw(4, 100))
-    run = checking(phone(canned), tmp_path / "out", sample=check.Sample("poolhouse://link?canned", tmp_path / "code.png"))
-    assert not run.run([step])
-    assert "link it to your computer by hand" in (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
-    assert not canned.asked, canned.asked
-
-
 class CannedEmulator(CannedPhone):
     """Canned `adb` for the check's own emulator: Android asks for the camera when the scanner opens."""
 
-    SCREEN = "Pool|Devices|Scan the code|Check the words|They match|Linked computer|Unlink|Link a computer|Link|Jobs"
+    SCREEN = "Pool|Join another pool|Scan a code|192.0.2.5:4000|Join that pool|canned computer|Jobs"
     SCAN = "shell input tap 50 825"
 
     def __init__(self, *windows: str):
@@ -219,16 +210,6 @@ class CannedEmulator(CannedPhone):
 
 def own(canned: CannedPhone):
     return check.OwnEmulator("canned-serial", Path("adb"), canned)
-
-
-def test_on_its_own_emulator_it_allows_the_camera_and_links_with_what_the_app_scanned(tmp_path):
-    canned = CannedEmulator()
-    run = checking(own(canned), tmp_path / "out", sample=check.Sample("poolhouse://link?canned", tmp_path / "code.png"))
-    assert run.run(["scan"]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
-    assert "shell input tap 50 925" in canned.asked, "Android's question about the camera was not answered"
-    report = (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
-    assert "Android asked about the camera" in report and "read the join code from its camera" in report
-    assert (tmp_path / "out" / "07-camera-question.png").is_file()
 
 
 class CannedComputer:
@@ -261,40 +242,22 @@ def test_joining_holds_only_when_the_computer_reaches_the_phone_that_joined(tmp_
     assert ("the phone lists the computer" in report) is holds
 
 
+def test_on_its_own_emulator_it_allows_the_camera_and_joins_with_what_the_app_scanned(tmp_path):
+    canned = CannedEmulator()
+    run = checking(own(canned), tmp_path / "out", computer=CannedComputer(tmp_path / "join.png", "direct"), camera=tmp_path / "camera.png")
+    assert run.run(["join"]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert "shell input tap 50 925" in canned.asked, "Android's question about the camera was not answered"
+    report = (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert "Android asked about the camera" in report and "read the computer's join code from its camera" in report
+    assert (tmp_path / "out" / "14-join-camera-question.png").is_file()
+
+
 def test_no_pool_is_joined_on_a_persons_phone(tmp_path):
     canned = CannedPhone(screen=("Pool|Join another pool",), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out", computer=CannedComputer(tmp_path / "join.png", "direct"))
     assert not run.run(["join"])
     assert "join your computer's by hand" in (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     assert not canned.asked, canned.asked
-
-
-class Reloading(CannedPhone):
-    """Canned `adb`: after a link is opened the old page is still shown for a few reads, then the reloaded one with the address filled in."""
-
-    OLD = "Link a computer|Link|Jobs"
-    NEW = "10.0.2.2:54321|Link|Link a computer|Check the words|They match|Linked computer|Unlink|Jobs"
-
-    def __init__(self):
-        super().__init__(screen=(self.OLD, self.OLD, self.OLD, self.OLD, self.NEW), raw=raw(4, 100))
-        self.shown, self.pressed_on_the_new_page = "", []
-
-    def __call__(self, command, **named):
-        done = super().__call__(command, **named)
-        said = " ".join(command[3:])
-        if said.startswith("exec-out uiautomator"):
-            self.shown = done.stdout.decode()
-        elif said.startswith("shell input tap"):
-            self.pressed_on_the_new_page.append("10.0.2.2:54321" in self.shown)
-        return done
-
-
-def test_an_opened_link_is_pressed_only_once_the_reloaded_page_has_filled_it_in(tmp_path):
-    canned = Reloading()
-    offer = check.Sample("poolhouse://link?v=1&at=10.0.2.2%3A54321&code=canned", tmp_path / "code.png")
-    run = checking(own(canned), tmp_path / "out", sample=offer)
-    assert run.run(["link"]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
-    assert canned.pressed_on_the_new_page[0], "Link was pressed on the page from before the link was opened"
 
 
 def test_a_failed_step_leaves_a_picture_only_on_its_own_emulator(tmp_path):
@@ -358,23 +321,6 @@ def test_the_emulator_is_the_default_and_a_phone_is_used_only_when_named(tmp_pat
     apk.write_bytes(b"canned")
     assert check.main([*named, "--apk", str(apk), "--out", str(tmp_path / "out")]) == 0
     assert ran == [(target, list(steps))]
-
-
-def test_the_sample_computer_is_stopped_however_the_linking_ends(tmp_path):
-    ended: list[int] = []
-
-    def start(command, stdout, **_):
-        Path(command[-1]).write_bytes(b"canned picture")
-        stdout.write(b"link for 10.0.2.2: poolhouse://link?canned\nsample computer ready on 127.0.0.1:1\n")
-        stdout.flush()
-        return type("Canned", (), {"pid": 7, "poll": lambda self: None})()
-
-    classpath = tmp_path / "classpath.txt"
-    classpath.write_text("canned.jar", encoding="utf-8")
-    with pytest.raises(RuntimeError), check.sample_computer(classpath, tmp_path, tmp_path / "out", start, ended.append) as offer:
-        assert offer == check.Sample("poolhouse://link?canned", tmp_path / "out" / "join-code.png")
-        raise RuntimeError("the linking broke")
-    assert ended == [7]
 
 
 def test_a_person_is_asked_to_unlock_once_and_nothing_is_done_for_them(tmp_path):
@@ -459,7 +405,7 @@ class CannedNode(CannedPhone):
         super().__init__(screen=(self.RUNNING,), raw=raw(4, 100))
         self.starts_at_boot, self.opened_at_boot, self.survives_swipe = starts_at_boot, opened_at_boot, survives_swipe
         self.starts_when_opened, self.starts_when_reopened = starts_when_opened, starts_when_reopened
-        self.stopped = False
+        self.stopped = self.forgotten = False
         self.node, self.boots, self.recent, self.off, self.opened, self.idle = "77", 1, True, False, False, ""
 
     def __call__(self, command, **named):
@@ -467,13 +413,13 @@ class CannedNode(CannedPhone):
         self.screen = [self.RUNNING if self.node else self.STOPPED]
         out = None
         if said.startswith("shell run-as"):
-            self.node, self.off, out = "", False, ""
+            self.node, self.off, self.forgotten, out = "", False, True, ""
         elif said.startswith("shell am force-stop"):
             self.node, self.idle, self.stopped, out = "", "", True, ""
+        elif said.startswith("shell am start -n") and self.forgotten:
+            self.node, self.forgotten, self.stopped, out = "77" if self.starts_when_opened else "", False, False, ""
         elif said.startswith("shell am start -n") and self.stopped:
             self.node, self.stopped = "88" if self.starts_when_reopened else "", False
-        elif said.startswith("shell am start -a android.intent.action.VIEW"):
-            self.node, out = "77" if self.starts_when_opened else "", ""
         elif said.startswith("shell pidof"):
             out = f"{self.node or self.idle}\n" if self.node or self.idle else ""
         elif said == "shell dumpsys activity services app.poolhouse.phone":
@@ -551,8 +497,8 @@ def test_a_phone_in_no_pool_must_start_nothing_until_it_is_turned_on(tmp_path):
     ok, report = ran(tmp_path / "good", canned, "quiet")
     assert ok and "nothing of the node runs or listens" in report and "turned on: the node runs" in report, report
     forgotten, opened = (next(i for i, said in enumerate(canned.asked) if said.startswith(words))
-                         for words in ("shell run-as", "shell am start -a android.intent.action.VIEW"))
-    assert forgotten < opened, "the phone is in no pool before the link is opened"
+                         for words in ("shell run-as", "shell am start -n "))
+    assert forgotten < opened, "the phone is in no pool before the app is opened"
     ok, report = ran(tmp_path / "eager", CannedNode(starts_when_opened=True), "quiet")
     assert not ok and "nobody turned on" in report, report
 

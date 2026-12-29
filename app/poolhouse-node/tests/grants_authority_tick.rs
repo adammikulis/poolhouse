@@ -14,12 +14,6 @@ fn folds(pool: &kit::pool::Founded) -> u64 {
     pool.rig.node.lock().unwrap().members.gov().unwrap().folds()
 }
 
-fn through_the_phone_endpoint(pool: &kit::pool::Founded) {
-    for _ in 0..REQUESTS {
-        assert_eq!(pool.rig.phone("POST", "status", &pool.phone.token, json!({})).1["ok"], true);
-    }
-}
-
 fn through_the_local_api(pool: &kit::pool::Founded) {
     for _ in 0..REQUESTS {
         assert_eq!(pool.rig.call("whoami", "demo", &pool.token, json!({}))["ok"], true);
@@ -30,7 +24,8 @@ fn through_the_local_api(pool: &kit::pool::Founded) {
 fn requests_fold_a_quiet_pool_never_and_an_expired_hold_once(entry: fn(&kit::pool::Founded)) {
     let pool = found();
     let mut second = FakePhone::new("second phone");
-    pool.rig.add(&mut second, Some(&pool.phone));
+    pool.rig.add(&second);
+    pool.list_admin(&second);
     assert!(pool.rig.node.lock().unwrap().gov_view()["pending"].is_object(), "the listing of the second phone is in its hold");
     let before = folds(&pool);
     let began = Instant::now();
@@ -41,11 +36,6 @@ fn requests_fold_a_quiet_pool_never_and_an_expired_hold_once(entry: fn(&kit::poo
     assert_eq!(folds(&pool), before + 1, "a hold that ran out is folded by the first request after it and by no other");
     assert!(pool.authority().contains(&second.fingerprint()), "the fold made the second phone an admin key");
     assert!(began.elapsed() < Duration::from_secs(20), "{} requests took {:?}", 2 * REQUESTS, began.elapsed());
-}
-
-#[test]
-fn many_phone_requests_fold_a_pool_whose_hold_has_not_run_out_never_and_one_whose_hold_has_run_out_once() {
-    requests_fold_a_quiet_pool_never_and_an_expired_hold_once(through_the_phone_endpoint);
 }
 
 #[test]

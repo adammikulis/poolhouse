@@ -360,9 +360,11 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
             } }, "Remove")))))] : []));
       // The forms stay while the list above them is drawn again, so a code on show and what is typed are not lost when a device changes.
       const founded = pool?.governance === "governed";
-      if (this.actionsFounded !== founded) {
-        this.actionsFounded = founded;
-        this.actions = M.poolForm({ founded, onComplete: refresh });
+      const founder = founded && (pool.members || []).some(m => m.this_device && m.joined_by === "found");
+      const standing = `${founded} ${founder}`;
+      if (this.actionsStanding !== standing) {
+        this.actionsStanding = standing;
+        this.actions = M.poolForm({ founded, founder, pool, onComplete: refresh });
         joined.replaceChildren(status, this.actions);
       }
     }

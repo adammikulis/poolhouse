@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src" / "poolhouse"
 
 STANDALONE = {
+    "agent_devices": "loaded by name by the daemon and its agent-job page routes, since fleet may not import the layer that speaks to the board",
     "core": "the public library for a program outside this repository that serves a model with no pool (docs/core.md); the broker shares its "
             "pieces in poolhouse.serve and never imports it, which would close the core/serve import cycle",
     "pi_tools": "the tool-proxy model's per-tool worker, kept until the native path is proven (docs/design-isolated-launcher.md, 15.2 and 18.10); "

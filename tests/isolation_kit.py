@@ -31,7 +31,7 @@ from poolhouse.isolation.egress import Host
 from poolhouse.isolation.environment import Inputs
 from poolhouse.isolation.profile import Profile
 from poolhouse.sandbox import run
-from tests.sandbox_kit import policy
+from tests.sandbox_kit import UnreadableBackend, policy
 
 MARK = "[CANNED RESPONSE, NOT A MODEL]"
 MODEL = "CANNED-NOT-A-MODEL"
@@ -185,12 +185,23 @@ def hostile_project(root: Path) -> str:
     return str(project.resolve())
 
 
+class OpenBackend(UnreadableBackend):
+    """A backend that runs and holds neither what a box reads nor its network."""
+
+    name = "open"
+    confines_network = False
+
+
+def open_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make this computer one whose box holds neither what an agent reads nor where it reaches, as a Windows box, wherever the test runs."""
+    without_a_sandbox(monkeypatch, OpenBackend)
+    monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "win32")
+
+
 def without_a_sandbox(monkeypatch: pytest.MonkeyPatch, backend: type) -> None:
     """Make ``backend`` the backend this computer has, for the capability report and for every start of a confined process: the one seam of the
     engine (`sandbox.run.backend`), so that a launch on a computer that cannot confine, or that confines nothing, is the real code path. The
     computer is read as a Mac wherever the test runs: a Linux host names the cause from its own kernel settings, which no stand-in changes."""
-    import sys
-
     monkeypatch.setattr(sys.modules["poolhouse.sandbox.run"], "backend", backend)
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "platform_backend", backend)
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "darwin")

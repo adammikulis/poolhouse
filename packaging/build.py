@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import runpy
 import shutil
@@ -23,6 +24,8 @@ APP = ROOT / "app"
 STAMP = runpy.run_path(str(ROOT / "src/poolhouse/fleet/wheel_provenance.py"))["stamp"]
 EXTERNAL = ("pyinstaller", "packaging", "psutil", "ladybug>=0.20.4,<0.24", "py-machineid")
 SIDECAR = "poolhouse-headless"
+NOTICES = "tailscale-notices.txt"
+"""The licence texts of the Go code in the Tailscale library, as they ship: beside the bundle and inside the app."""
 
 
 def run(argv: list[str], **kw) -> None:
@@ -156,6 +159,19 @@ def frozen_extras() -> list[str]:
     return [*extras, "telemetry"]
 
 
+def tail_library(python: Path) -> None:
+    """Build this machine's Tailscale library (`app/poolhouse-tail`, pinned Go and Zig) and its licence notices into
+    dist/carried/tailnet, which the frozen daemon carries (poolhouse.spec), with a copy of the notices beside the bundle.
+    ``python`` is the build venv's: the script needs the installed package."""
+    carried = DIST / "carried" / "tailnet"
+    shutil.rmtree(carried, ignore_errors=True)
+    run([str(python), str(APP / "poolhouse-tail" / "tail_build.py"), "host", "--out", str(carried)])
+    for header in carried.glob("*.h"):
+        header.unlink()
+    (DIST / "bundle").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(carried / "NOTICES.txt", DIST / "bundle" / NOTICES)
+
+
 def daemon() -> Path:
     """Freeze the daemon with PyInstaller. Returns the binary it wrote."""
     env = ROOT / ".build-venv"
@@ -167,7 +183,9 @@ def daemon() -> Path:
          "--force-reinstall", "--no-deps", "poolhouse"])
     run([str(pip), "install", "-q", "--find-links", str(DIST), f"poolhouse[{','.join(frozen_extras())}]"])
 
-    built_from(env / ("Scripts" if sys.platform == "win32" else "bin") / ("python.exe" if sys.platform == "win32" else "python"))
+    python = env / ("Scripts" if sys.platform == "win32" else "bin") / ("python.exe" if sys.platform == "win32" else "python")
+    built_from(python)
+    tail_library(python)
     # the node the bundle carries (poolhouse.spec): an installed bundle holds no source to build one from
     carried = DIST / "carried" / ("poolhouse-node.exe" if sys.platform == "win32" else "poolhouse-node")
     carried.parent.mkdir(parents=True, exist_ok=True)
@@ -191,6 +209,20 @@ def target_triple() -> str:
     raise SystemExit("rustc could not say what it builds for; install Rust")
 
 
+def tauri_cli() -> Path:
+    """The pinned Tauri command line that bundles the window, the one the phone's build fetches (`app/android/android_tools.py`),
+    kept in the build's own folder and fetched the first time."""
+    sys.path[:0] = [str(ROOT / "src"), str(ROOT / "app" / "android")]
+    import android_tools
+
+    from poolhouse import provision
+
+    try:
+        return android_tools.provide_tauri_cli(ROOT / ".build-work" / "tauri-cli", provision.download_refusal)
+    except android_tools.Missing as missing:
+        raise SystemExit(str(missing)) from None
+
+
 def window(frozen: Path) -> list[Path]:
     """Build the window around the frozen daemon. Returns what landed in dist/bundle."""
     binaries = APP / "src-tauri" / "binaries"
@@ -200,11 +232,9 @@ def window(frozen: Path) -> list[Path]:
     shutil.copy2(frozen, beside)
     beside.chmod(beside.stat().st_mode | 0o111)
 
-    npm = shutil.which("npm")
-    if npm is None:
-        raise SystemExit("the window is built with node and npm; neither is installed")
-    run([npm, "ci", "--silent"], cwd=APP)
-    run([npm, "run", "--silent", "build"], cwd=APP)
+    notices = os.path.relpath(DIST / "carried" / "tailnet" / "NOTICES.txt", APP / "src-tauri")
+    config = {"bundle": {"resources": {Path(notices).as_posix(): NOTICES}}}   # merged over tauri.conf.json
+    run([str(tauri_cli()), "build", "--config", json.dumps(config)], cwd=APP)
 
     artifacts = _artifacts(APP / "target" / "release" / "bundle")
     if not artifacts:

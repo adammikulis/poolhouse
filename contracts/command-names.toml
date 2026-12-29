@@ -23,7 +23,7 @@ current = [
   "poolhouse schedule",
   "poolhouse job",
   "poolhouse test",
-  "poolhouse pool",
+  "poolhouse pool", "poolhouse project",
   "poolhouse serve",
   "poolhouse models",
   "poolhouse setup",

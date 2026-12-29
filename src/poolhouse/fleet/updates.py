@@ -17,7 +17,7 @@ from poolhouse import runtime, runtime_git
 from poolhouse.asked import PEEK_S, Asked
 from poolhouse.lock import Busy
 from poolhouse.paths import repo_root
-from poolhouse.platform import reap_in_background
+from poolhouse.platform import detached_kwargs, reap_in_background
 
 from .measuring import installed_commit
 from .runtime_wheel import source_checkout
@@ -26,6 +26,7 @@ __all__ = [
     "checkout_here",
     "current_version",
     "follow_runtime",
+    "hand_to_setup",
     "in_the_way",
     "note",
     "quiet",
@@ -74,10 +75,20 @@ def running_path() -> Path | None:
     return exe
 
 
+_SETUP: list[Path] = []
+"""The Windows installer an update downloaded, which the next `relaunch` runs in place of the program (`releases.install`)."""
+
+
+def hand_to_setup(setup: Path) -> None:
+    """Have the next `relaunch` run ``setup``, the installer that replaces this copy and the window installed with it."""
+    _SETUP[:] = [setup]
+
+
 def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
     """Start the replaced copy and stop this one. False when this is not a bundle.
 
-    The wait is so an answer already being written reaches the browser first.
+    The wait is so an answer already being written reaches the browser first. What is started unpacks for itself: the folder
+    this process runs from goes when it exits.
     """
     target = running_path()
     if target is None:
@@ -85,11 +96,13 @@ def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
 
     def go() -> None:
         time.sleep(delay_s)
+        fresh = {**runtime.environment(), "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+        if _SETUP:   # its hooks end this daemon; /UPDATE keeps the shortcuts and settings, /R reopens the window, which starts the daemon
+            argv = [str(_SETUP[0]), "/S", "/UPDATE", "/R"]
+        else:
+            argv = ["open", "-n", str(target)] if target.suffix == ".app" else [str(target)]
         try:
-            if target.suffix == ".app":
-                reap_in_background(subprocess.Popen(["open", "-n", str(target)]))
-            else:
-                reap_in_background(subprocess.Popen([str(target)], start_new_session=True))
+            reap_in_background(subprocess.Popen(argv, env=fresh, **detached_kwargs()))
         finally:
             if stop:
                 os._exit(0)
