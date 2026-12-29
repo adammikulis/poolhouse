@@ -101,9 +101,10 @@ def _named(members: list[dict[str, Any]], device: str) -> dict[str, Any]:
 
 def _reach(pool: service_pool.Pool, identity: tls.Identity | None, fingerprint: str, name: str) -> Member:
     """The client of the compute service of the device ``fingerprint``, called ``name``."""
-    rows = [row for row in pool.services() if row.device == fingerprint]
+    rows = [row for row in pool.services() if row.device == fingerprint and row.answers]
     if not rows:
-        raise Unavailable(f"{name} offers nothing now: start Poolhouse there")
+        raise Unavailable(f"{name} takes no calls now: it serves other devices while its Poolhouse daemon runs and listens for them "
+                          "(`poolhouse-traind --lan` there)")
     return Member.from_binding(rows[0], pool=pool, identity=identity)
 
 

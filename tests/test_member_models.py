@@ -72,7 +72,7 @@ class Shared:
 
 
 @contextlib.contextmanager
-def serving(nodes, tmp_path, index):
+def serving(nodes, tmp_path, index, *, bound=True):
     """The daemon of device ``index`` serving a model it holds, both devices bound as compute services of the pool."""
     root = tmp_path / "serving-daemon"
     (root / "models").mkdir(parents=True)
@@ -93,6 +93,8 @@ def serving(nodes, tmp_path, index):
         server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(identity, pool))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         for number, (device, held) in enumerate(zip(nodes.devices, nodes.ids, strict=True)):
+            if number != index and not bound:
+                continue
             endpoint = f"https://127.0.0.1:{server.server_port if number == index else 9}"
             assert Keeper(device.state, lambda held=held: held, lambda endpoint=endpoint: endpoint).check() is True
         nodes.settle()
@@ -612,3 +614,36 @@ def test_the_owner_ends_members_leases_and_the_use_ends(served, monkeypatch):
     finally:
         local.shutdown()
         local.server_close()
+
+
+def test_a_daemon_that_listens_on_its_own_machine_alone_uses_another_devices_model_and_takes_no_calls(two_nodes, tmp_path):  # noqa: F811
+    from poolhouse import member_model
+    from poolhouse.fleet.daemon import LOOPBACK, DaemonOptions, DaemonRuntime
+
+    with serving(two_nodes, tmp_path, 1, bound=False) as shared:
+        runtime = DaemonRuntime(DaemonOptions(compute_service=Keeper))
+        runtime.listening, runtime.members = LOOPBACK, service_pool.Pool(two_nodes.a.state)
+        runtime.identity = lambda: two_nodes.ids[0]
+        keeper = runtime.keep_service()
+        try:
+            def bound():
+                return any(row.fingerprint == two_nodes.ids[0].fingerprint for row in service_pool.Pool(two_nodes.a.state).services())
+
+            assert until(bound)
+            [mine] = [row for row in service_pool.Pool(two_nodes.a.state).services() if row.fingerprint == two_nodes.ids[0].fingerprint]
+            assert not mine.answers
+            two_nodes.settle()
+            with member_model.used(shared.device, say=lambda _line: None) as taken:
+                assert asked(taken.base_url).startswith(CANNED_MARKER)
+        finally:
+            keeper.close()
+
+
+def test_a_device_that_takes_no_calls_is_refused_with_what_to_do(two_nodes, tmp_path):  # noqa: F811
+    from poolhouse import member_model
+
+    for device, identity in zip(two_nodes.devices, two_nodes.ids, strict=True):
+        assert Keeper(device.state, lambda held=identity: held, lambda: service_pool.ASKS_ONLY).check()
+    two_nodes.settle()
+    with pytest.raises(member_model.Unavailable, match="poolhouse-traind --lan"):
+        member_model.find(two_nodes.fingerprint(two_nodes.b))
