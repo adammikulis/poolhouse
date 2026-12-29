@@ -18,32 +18,41 @@ sys.path[:0] = [str(ROOT / "app" / "poolhouse-tail"), str(ROOT / "scripts")]
 import tail_build  # noqa: E402
 import testnode  # noqa: E402
 
-from poolhouse import provision  # noqa: E402
+from poolhouse import pool_tailscale, provision  # noqa: E402
 
 TARGET = {"darwin": "macos-arm64", "win32": "windows-amd64", "linux": "linux-amd64"}[sys.platform]
 
 
-def build(work: Path) -> tuple[Path, Path]:
-    """The library and the control server, from this tree; Go keeps its build cache between runs."""
-    home = tail_build.default_home({}, testnode.account())
+def built(work: Path, *, control: bool) -> tuple[Path, Path]:
+    """The library, and the control server when asked for, from this tree; Go keeps its build cache between runs."""
+    local = {"LOCALAPPDATA": str(testnode.account() / "AppData" / "Local")} if sys.platform == "win32" else {}
+    home = tail_build.default_home(local, testnode.account())  # where a build by hand keeps the pinned Go
     go = tail_build.pinned(tail_build.GO, "go", home, provision.download_refusal)
     env = tail_build.environment(testnode.account_environment(), home, go, provision.download_refusal())
     program = str(go / "bin" / ("go.exe" if sys.platform == "win32" else "go"))
-    control = work / ("testcontrol.exe" if sys.platform == "win32" else "testcontrol")
+    server = work / ("testcontrol.exe" if sys.platform == "win32" else "testcontrol")
+    if control:
+        subprocess.run([program, "build", "-o", str(server), "./testcontrol"], cwd=tail_build.HERE, env=env, check=True, timeout=900)
     library = work / tail_build.LIBRARIES[TARGET][2]
-    for command, with_env in ((["build", "-o", str(control), "./testcontrol"], env),
-                              (["build", "-buildmode=c-shared", "-o", str(library), "./cshared"],
-                               tail_build.target_environment(env, TARGET, home, provision.download_refusal))):
-        subprocess.run([program, *command], cwd=tail_build.HERE, env=with_env, check=True, timeout=900)
+    with_env = tail_build.target_environment(env, TARGET, home, provision.download_refusal)
+    subprocess.run([program, "build", "-buildmode=c-shared", "-o", str(library), "./cshared"], cwd=tail_build.HERE, env=with_env,
+                   check=True, timeout=900)
     notices = tail_build.notices_text(tail_build.linked_modules(program, with_env))  # every linked module has a licence to ship
     assert "Go standard library and runtime" in notices and "\ntailscale.com v" in notices
-    return library, control
+    return library, server
+
+
+@pytest.mark.slow  # builds the library
+@pytest.mark.timeout(900, func_only=True)
+def test_the_built_library_answers_the_check_a_packaged_app_makes(tmp_path):
+    library, _ = built(tmp_path, control=False)
+    assert pool_tailscale.loaded(library) > 0, "it listed no network interface of this computer"
 
 
 @pytest.mark.slow  # builds the library, a control server and the node's test
 @pytest.mark.timeout(900, func_only=True)
 def test_a_member_that_cannot_be_dialed_is_reached_over_the_tailnet(tmp_path):
-    library, control_program = build(tmp_path)
+    library, control_program = built(tmp_path, control=True)
     control = subprocess.Popen([str(control_program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         said = control.stdout.readline()

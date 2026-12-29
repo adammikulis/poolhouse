@@ -3,6 +3,7 @@ line, never a traceback."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import runpy
 import shutil
@@ -233,6 +234,32 @@ def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_up
     node_supervise.point(state, chosen, node_binary.sha256(chosen))
     node_launch.provide(state)
     assert node_supervise.resolve(state) == (chosen, node_binary.sha256(chosen)) and made == []
+
+
+def test_a_bundle_keeps_its_tailscale_library_where_the_node_loads_it_before_the_node_starts(bare, tmp_path, monkeypatch):
+    state, _, _ = bare
+    name = {"win32": "poolhousetail.dll", "darwin": "libpoolhousetail.dylib"}.get(sys.platform, "libpoolhousetail.so")
+    unpacked = tmp_path / "unpacked"
+    (unpacked / "node").mkdir(parents=True)
+    (unpacked / "tailnet").mkdir()
+    (unpacked / "node" / node_binary.name()).write_bytes(b"the node of this bundle")
+    (unpacked / "tailnet" / name).write_bytes(b"the library of this bundle")
+    (unpacked / "tailnet" / "NOTICES.txt").write_text("notices", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
+    node_launch.provide(state)
+    assert (state / "tailnet" / name).read_bytes() == b"the library of this bundle"
+    assert (state / "tailnet" / "NOTICES.txt").is_file()
+
+    @contextlib.contextmanager
+    def held(path):
+        raise PermissionError("a running node has this library loaded")
+        yield path
+
+    (unpacked / "tailnet" / name).write_bytes(b"the library of the next bundle")
+    monkeypatch.setattr(node_binary, "writing", held)
+    node_launch.provide(state)
+    assert (state / "tailnet" / name).read_bytes() == b"the library of this bundle", "the loaded one stays until the next start"
 
 
 @pytest.mark.parametrize("carries", [True, False])
