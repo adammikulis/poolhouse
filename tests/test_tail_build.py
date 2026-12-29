@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,3 +57,24 @@ def test_the_notices_carry_every_linked_licence_and_refuse_a_module_without_one(
     with pytest.raises(tail_build.tools.Missing, match="no licence"):
         tail_build.notices_text([("example.org/without", "v1.0.0", tmp_path / "without")])
 
+
+
+def test_this_computers_library_and_notices_go_into_the_folder_named(tmp_path, monkeypatch):
+    """`host --out`, which the app's build and a source install ask for without knowing the target's name."""
+    built = []
+
+    def go(argv, **kwargs):
+        library = Path(argv[argv.index("-o") + 1])
+        library.parent.mkdir(parents=True, exist_ok=True)
+        library.write_bytes(b"not built: the test stands in for Go")
+        built.append(library)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(tail_build, "pinned", lambda *args: tmp_path / "go")
+    monkeypatch.setattr(tail_build, "target_environment", lambda env, *args: env)
+    monkeypatch.setattr(tail_build, "linked_modules", lambda *args: [])
+    monkeypatch.setattr(tail_build.subprocess, "run", go)
+    out = tmp_path / "out"
+    assert tail_build.main(["host", "--out", str(out), "--home", str(tmp_path / "home")]) == 0
+    name = {"win32": "poolhousetail.dll", "darwin": "libpoolhousetail.dylib"}.get(sys.platform, "libpoolhousetail.so")
+    assert built == [out.resolve() / name] and (out / "NOTICES.txt").is_file()

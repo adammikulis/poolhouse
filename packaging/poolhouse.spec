@@ -55,6 +55,11 @@ hidden += project_modules
 binaries = collect_dynamic_libs("ladybug")
 binaries += [(str(made), "node") for made in Path("../dist/carried").glob("poolhouse-node*")]
 
+# The Tailscale library the node loads and its licence notices, which build.py builds first: an installed bundle has no source or Go.
+_tail = Path("../dist/carried/tailnet")
+binaries += [(str(made), "tailnet") for made in _tail.glob("*poolhousetail.*") if made.suffix != ".h"]
+datas += [(str(made), "tailnet") for made in _tail.glob("NOTICES.txt")]
+
 a = Analysis(["launcher-headless.py"], datas=datas, hiddenimports=hidden,
              binaries=binaries,
              excludes=["tkinter", "test", "unittest", "pydoc_data", "webview",

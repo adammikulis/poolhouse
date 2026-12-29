@@ -21,6 +21,9 @@ DIRECTORY = "node"
 RECORD = "node.json"
 BUILD_TIMEOUT = 1800.0
 CHUNK = 1 << 20
+TAILNET = "tailnet"
+"""The folder, of a node's state and of a frozen bundle, that holds the Tailscale library and its licence notices."""
+NOTICES = "NOTICES.txt"
 
 
 class NodeBinaryError(OSError, errors.NotRunning):
@@ -46,6 +49,35 @@ def shipped() -> Path | None:
         return None
     carried = Path(sys._MEIPASS) / "node" / name()
     return carried if carried.is_file() else None
+
+
+def library_name() -> str:
+    """The Tailscale library's file name (`app/poolhouse-tail`), which the node loads."""
+    return "poolhousetail.dll" if is_windows() else "libpoolhousetail.dylib" if sys.platform == "darwin" else "libpoolhousetail.so"
+
+
+def shipped_library() -> Path | None:
+    """The Tailscale library a frozen bundle carries, or None where this runs from anything else."""
+    if not getattr(sys, "frozen", False):
+        return None
+    carried = Path(sys._MEIPASS) / TAILNET / library_name()
+    return carried if carried.is_file() else None
+
+
+def keep_library(built: Path, state: Path) -> None:
+    """Put the library ``built`` and the licence notices beside it where the node of ``state`` loads it, unless the same is there.
+    Windows does not replace one a running node has loaded: the earlier one stays until the next start."""
+    have = state / TAILNET / library_name()
+    if have.is_file() and sha256(have) == sha256(built):
+        return
+    have.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    shutil.copyfile(built.with_name(NOTICES), have.with_name(NOTICES))
+    try:
+        with writing(have) as fresh:
+            shutil.copyfile(built, fresh)
+    except PermissionError:
+        if not have.is_file():
+            raise
 
 
 def target() -> str:

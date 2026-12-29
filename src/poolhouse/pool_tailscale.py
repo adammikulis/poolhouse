@@ -7,17 +7,17 @@ access policy lets a tagged device reach more than the pool.
 
 from __future__ import annotations
 
+import ctypes
 import json
-import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
-from poolhouse import credentials, errors, node_launch
-from poolhouse.files import writing
+from poolhouse import credentials, errors, node_binary, node_launch
 from poolhouse.http import Options, ServerError, open_stream
-from poolhouse.platform import is_windows
+from poolhouse.log import say
 
 API = "https://api.tailscale.com"
 TAG = "tag:poolhouse"
@@ -25,8 +25,8 @@ KEY_LASTS_S = 300
 """How long a new auth key may be used: the device it is for is asking for it."""
 NAME = "TAILSCALE_OAUTH_CLIENT"
 POOL_PORT = 7447
-_LIBRARIES = {"darwin": ("macos-arm64", "libpoolhousetail.dylib"), "linux": ("linux-amd64", "libpoolhousetail.so"),
-              "win32": ("windows-amd64", "poolhousetail.dll")}
+LOADED = ("start", "status", "listen", "accept", "dial", "caller", "read", "write", "close", "set_interfaces", "free")
+"""The library's functions the node asks for as it loads it (`app/poolhouse-node/src/tail.rs`), each `ph_tail_`-prefixed."""
 
 
 def _kept() -> dict | None:
@@ -226,22 +226,67 @@ def _make_key(kept: dict, port: int) -> str:
     return key
 
 
+def _source() -> Path:
+    """The library's source: what an installed wheel carries, else the checkout's."""
+    own = Path(__file__).with_name("_tail")
+    return own if (own / "tail_build.py").is_file() else node_launch.SOURCE / "app" / "poolhouse-tail"
+
+
 def ensure_library(state: Path) -> None:
-    """Put the Tailscale library in the node's state the first time it is wanted, built from this source (`tail_build.py` fetches its
-    pinned Go itself). Android's app package carries it."""
+    """Put the Tailscale library in the node's state: the one a packaged app carries (an upgrade's replaces the earlier one), else
+    built from source the first time it is wanted (`tail_build.py` fetches its pinned Go itself). Android's app package carries it."""
     if hasattr(sys, "getandroidapilevel"):
         return
-    target, name = _LIBRARIES["win32" if is_windows() else sys.platform]
-    have = state / "tailnet" / name
-    if have.is_file():
+    if carried := node_binary.shipped_library():
+        node_binary.keep_library(carried, state)
         return
-    tail = node_launch.SOURCE / "app" / "poolhouse-tail"
+    if (state / node_binary.TAILNET / node_binary.library_name()).is_file():
+        return
+    if getattr(sys, "frozen", False):
+        raise errors.Error("This app carries no Tailscale library: install it again from the release page.")
+    tail = _source()
     if not (tail / "tail_build.py").is_file():
         raise errors.Error(f"This installation carries no Tailscale library and no source to build it from ({tail} is missing).")
-    built = subprocess.run([sys.executable, str(tail / "tail_build.py"), target], capture_output=True, text=True, timeout=1800, check=False)
-    if built.returncode:
-        raise errors.Error(f"The Tailscale library did not build: {(built.stderr or built.stdout).strip()[-400:]}")
-    have.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    shutil.copy2(tail / "out" / target / "NOTICES.txt", have.parent / "NOTICES.txt")
-    with writing(have) as fresh:
-        shutil.copy2(tail / "out" / target / name, fresh)
+    with tempfile.TemporaryDirectory(prefix="poolhouse-tail-") as out:
+        built = subprocess.run([sys.executable, "-B", str(tail / "tail_build.py"), "host", "--out", out], capture_output=True,
+                               text=True, timeout=1800, check=False)
+        if built.returncode:
+            raise errors.Error(f"The Tailscale library did not build: {(built.stderr or built.stdout).strip()[-400:]}")
+        node_binary.keep_library(Path(out) / node_binary.library_name(), state)
+
+
+def loaded(library: Path) -> int:
+    """Load ``library`` with every function the node asks for, and have it list this device's network interfaces, which starts its
+    Go runtime and reaches no network. How many it listed."""
+    try:
+        api = ctypes.CDLL(str(library))
+    except OSError as exc:
+        raise errors.Error(f"{library.name} did not load: {exc}") from None
+    for name in LOADED:
+        getattr(api, f"ph_tail_{name}")
+    api.ph_tail_interfaces.restype = ctypes.c_void_p
+    api.ph_tail_free.argtypes = [ctypes.c_void_p]
+    failure = ctypes.c_void_p()
+    said = api.ph_tail_interfaces(ctypes.byref(failure))
+    if failure.value or not said:
+        raise errors.Error(f"{library.name} did not list the network interfaces.")
+    listed = json.loads(ctypes.string_at(said))["interfaces"]
+    api.ph_tail_free(said)
+    return len(listed)
+
+
+def check_library() -> str:
+    """What a packaged app is checked with (`packaging/bundle_check.py`): the library is kept as the node gets it, then loaded."""
+    with tempfile.TemporaryDirectory(prefix="poolhouse-tail-", ignore_cleanup_errors=True) as state:
+        ensure_library(Path(state))
+        kept = Path(state) / node_binary.TAILNET / node_binary.library_name()
+        # the carried copy holds the same bytes, and loading it leaves nothing in the temporary folder held open
+        count = loaded(node_binary.shipped_library() or kept)
+    return f"tailnet: {kept.name} loads and lists {count} network interfaces"
+
+
+if __name__ == "__main__":  # `poolhouse-headless -m poolhouse.pool_tailscale`
+    try:
+        say(check_library())
+    except (errors.Error, OSError, AttributeError, ValueError) as exc:
+        raise SystemExit(f"tailnet: {exc}") from None

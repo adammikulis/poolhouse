@@ -2,7 +2,7 @@
 
     python packaging/windows_proof.py dist/bundle
 
-A silent install, the `poolhouse` command, the app's own window (driven over its WebView2 debugging port) signed in to the daemon it
+A silent install, the `poolhouse` command, the Tailscale library it carries, the app's own window (driven over its WebView2 debugging port) signed in to the daemon it
 started, first run and every screen, a pool founded, an install over the running copy that keeps the pool, and uninstall. It changes
 the machine it runs on (programs, the user's state folder), so it runs only where CI is set and neither the state folder nor the
 installed app is there yet: it removes no state, whoever made it.
@@ -21,6 +21,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import psutil
+from bundle_check import NOTICES, carries_tailnet
 from playwright.sync_api import Browser, Error, Page, sync_playwright
 from smoke import every_screen, first_run, watch
 
@@ -198,6 +199,8 @@ def main() -> int:
         if not said.startswith("Poolhouse "):
             raise SystemExit(f"poolhouse --version said {said!r}")
         print(said.strip())
+        step("the installed app carries the Tailscale library, which loads, and its licence notices")
+        carries_tailnet(folder / "poolhouse-headless.exe", folder / NOTICES)
         with sync_playwright() as playwright:
             step("the app starts its daemon and its window is signed in")
             window, browser, page = opened(app, playwright)
