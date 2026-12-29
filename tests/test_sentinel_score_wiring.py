@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 
 import pytest
 
@@ -23,9 +22,10 @@ from poolhouse.sandbox import Limits
 from poolhouse.sentinel import State, permit
 from poolhouse.sentinel.score import QUARANTINE_AT, WATCH_AT
 from poolhouse.serve import LlamaServerBackend, ServerManager
-from poolhouse.serve.broker import Ask, Broker, BrokerError
+from poolhouse.serve.broker import Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import CannedServer, Turn, canned_binary
+from tests.kit.ask_helpers import ask_path
 from tests.model_pins import pinned
 from tests.sandbox_kit import policy, seatbelt  # noqa: F401
 
@@ -128,9 +128,7 @@ def model(name: str):
     return pinned(path)
 
 
-def ask(path, label: str) -> Ask:
-    return Ask(purpose="chat", models=(str(path),), pid=os.getpid(), label=label,
-               spec={"context": 512})
+
 
 
 def test_a_caller_that_keeps_asking_for_a_held_model_is_blocked_and_others_are_not(broker) -> None:
@@ -139,16 +137,16 @@ def test_a_caller_that_keeps_asking_for_a_held_model_is_blocked_and_others_are_n
     node.store.quarantine(("model", str(held)), "test", {})
     for _ in range(6):
         with pytest.raises(BrokerError):
-            broker.lease(ask(held, "pest"), timeout=5)
+            broker.lease(ask_path(held, "pest"), timeout=5)
     assert node.store.state_of("caller", "pest") == State.QUARANTINED
     with pytest.raises(BrokerError, match="quarantined by sentinel"):
-        broker.lease(ask(fine, "pest"), timeout=5)
-    grant = broker.lease(ask(fine, "polite"), timeout=30)
+        broker.lease(ask_path(fine, "pest"), timeout=5)
+    grant = broker.lease(ask_path(fine, "polite"), timeout=30)
     assert node.store.state_of("caller", "polite") == State.CLEAR
     broker.release(grant.lease)
     record = node.store.find("caller", "pest")
     node.store.release(record.id, release_permit(record))
-    again = broker.lease(ask(fine, "pest"), timeout=30)
+    again = broker.lease(ask_path(fine, "pest"), timeout=30)
     broker.release(again.lease)
 
 

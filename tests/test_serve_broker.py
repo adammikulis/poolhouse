@@ -26,6 +26,7 @@ from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.broker import Ask, Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.ask_helpers import ask
 from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
@@ -76,9 +77,7 @@ def holders():
         proc.wait(timeout=10)
 
 
-def ask(model: str, pid: int, purpose: str = "chat") -> Ask:
-    return Ask(purpose=purpose, models=(model,), pid=pid, label=f"pid {pid}",
-               spec={"context": 512})
+
 
 
 def test_test_runners_share_the_machine_s_cores(broker, holders):

@@ -17,9 +17,10 @@ import pytest
 from poolhouse import gate, home, leasetable, limits, procscan
 from poolhouse.http import Server
 from poolhouse.serve import LlamaServerBackend, ServerManager, admission
-from poolhouse.serve.broker import Ask, Broker, BrokerError
+from poolhouse.serve.broker import Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.ask_helpers import ask
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -63,8 +64,7 @@ def holders():
         proc.wait(timeout=10)
 
 
-def ask(model: str, pid: int, purpose: str = "chat") -> Ask:
-    return Ask(purpose=purpose, models=(model,), pid=pid, label=f"pid {pid}", spec={"context": 512})
+
 
 
 def of(table: leasetable.Table, tag: str) -> list[dict]:
