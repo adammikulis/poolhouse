@@ -28,18 +28,21 @@ A check that cannot run says why and stops nothing; every held state has a teste
 
 | Flow, in order | Next | Where |
 |---|---|---|
-| Updates need nothing from a person | The host follows the selected runtime, says what it waits for, and the service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
+| Updates need nothing from a person | Built. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | A hung older daemon keeps port 8770 after an update | `runtime restart-host` stops at no `/health` answer: end it without a person | `runtime_host.py` |
+| `backlog run` from a source checkout holds itself | From its `.venv`: reports success, then holds on runtime overlap. Use the installed launcher or refuse at once | `backlog_cli.py`, `runtime.module_argv` |
+| A dead model server's record stops the backlog runner | The runner waits until `serve down --port N`. Drop a record whose process is gone | `backlog_run.py`, `serve/broker.py` |
+| On Windows no kept agent branch is pushed | git's alternates file gets CRLF, so each push fails ("src refspec does not match any") and floods `runner.log`. Write LF, with a test | `keeping._clean` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
-| A job that only repeats itself ends | A local job's self-check looped for 2h45m (2,700 turns, one missing-file read 157 times) and the no-progress check never ended it. Repeated identical results should count as no progress | `agent_job_resume.py` |
+| A job that only repeats itself ends | A self-check looped 2h45m (one missing-file read 157 times). Count identical results as no progress | `agent_job_resume.py` |
 | A session on any device uses a model on any pool device | `--on DEVICE` built; a pooled daemon takes members' calls unflagged. Open: two-device proof; app chat takes no lease; no remote model start | `src/poolhouse/member_model.py` |
 | `serve up` of a listed model needs `--context` | Without it, `hf:owner/repo/file.gguf` raises a traceback: "not a GGUF file on this machine" | `serve/fitted.py` |
 | `serve up` on Windows is not announced to the fleet | `[WinError 32]`, a file in use | `fleet/serving.py` |
-| A shared-board message from another computer skips the inbox | It shows only in `digest`, full of the sender's old queue-doctor announcements. Wanted: a message from another computer's agent reaches the inbox and wakes it | `app/poolhouse-node` |
+| A shared-board message from another computer skips the inbox | It shows only in `digest`. It should reach the inbox and wake the agent | `app/poolhouse-node` |
 | Tests run across pool devices | #191 merged. Open: live run on two devices, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
 | Phone and devices reach the pool away from home, automatically | Tailscale in the node, proven between two processes; next: member traffic over it, keys in the join, Android, real phone | `docs/tailscale.md` |
-| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
+| An ordinary test run signals no process outside itself | A check once signalled 216 of 570 processes; test the rule | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | See [schedules.md](docs/schedules.md), "Open work" | `docs/schedules.md`, `src/poolhouse/schedule/checks.py` |
 | `poolhouse doctor --live` proves the installed setup works | On the installed build: start the daemon's job path, lease a real model, send one chat, stop it. `poolhouse test` stays the only test command | `src/poolhouse/doctor.py` |
 | The local model's jobs never run dry | Work mechanical jobs (tests, function splits, named exceptions, document fixes) in turn; write the next batch before the last runs | `docs/jobs/` |
@@ -67,7 +70,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_job_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
 | 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and backlog jobs, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 | 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. Stopped attempt: fit-check and broker errors escape the session | `src/poolhouse/harnessing.py` |
-| 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem`. Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
+| 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows such folders also grant the system and administrators, failing `windows_private.problem`. One helper for the ~94 places, with a test | `src/poolhouse`, `runtime.protect` |
 | 10 | `runtime ensure --checkout PATH` from a clone on a non-development branch | Fails with "git rev-parse failed: fatal: Needed a single revision": name the branch it needs, with a test | `src/poolhouse/runtime_source.py`, `runtime_trust.py` |
 | 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py` | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | See [strata.md](docs/strata.md), "Open work" | `src/poolhouse/serve/strata/proof.py` |
@@ -128,7 +131,7 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 
 | Item | State | Where |
 |---|---|---|
-| Rename `caller` to `agent_marker` and the push-credential role `lander` to `publisher` | An earlier build is the local commit `c67c750c9` (local branch `hold/w3-renames`). Its changes to `scripts/release-key`, `scripts/github-protection-apply` and `scripts/github-protection` need the guard-code rule in section 5 | `git show c67c750c9` |
+| Rename `caller` to `agent_marker` and the push-credential role `lander` to `publisher` | An earlier build is the local commit `c67c750c9` (local branch `hold/w3-renames`). Its `scripts/release-key` and `github-protection*` changes need section 5's guard-code rule | `git show c67c750c9` |
 | Lead agents installing login units | Decided, not built; open findings are in the document | `docs/agent-login-unit-install.md` |
 | Outside a project a subagent is still refused and Codex has no device session | Follow-up from #170: `session.device` serves a session with no project, but not these two; give each a device session or refuse it with the reason, with tests | `src/poolhouse/board/session.py`, `tests/test_board_first_command.py` |
 | A session with no agent name gets a different name on the pool board | Follow-up from #170: use one name for one session on every board, with a test | `src/poolhouse/board/session.py`, `src/poolhouse/board/founding.py` |
@@ -136,7 +139,7 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
 | Windows: a cancel cannot wake a blocked TLS handshake or body read from a silent peer that never closes; with no timeout, a chat Stop can hang | Follow-up to #590; `CancelIoEx` on the socket is untested | `src/poolhouse/fleet/chat_stream.py` |
-| Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
+| Strata pictures | Off: its server reads any path or address a request names. Allow only `data:`, test refusals, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
 | Strata engine choice in the app and agents | See [strata.md](docs/strata.md), "Open work" | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, code sharing, accept, remove, `fetch` | `docs/pool.md` |
