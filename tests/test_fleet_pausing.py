@@ -64,6 +64,14 @@ class TestWhichPauseIsAdopted:
         assert adopt_pause(mine, pause_among([_paused("larch", time.time() + 600, "a call")])) is None
         assert mine.paused_reason == "rendering here"
 
+    def test_the_pool_s_longer_pause_is_not_left_to_the_member_who_paused_here(self):
+        mine = Availability()
+        mine.pause(minutes=5, by="f" * 64)
+        adopt_pause(mine, pause_among([_paused("larch", None, "somebody is here")]))
+        with pytest.raises(PermissionError):
+            mine.resume(by="f" * 64)
+        assert mine.paused
+
     def test_a_pause_with_no_reason_still_says_why(self):
         mine = Availability()
         adopt_pause(mine, pause_among([_paused("larch", None)]))
