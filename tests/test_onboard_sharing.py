@@ -12,12 +12,16 @@ from poolhouse.fleet.onboard import manifest as mf, share_cli, sharing, transfer
 from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.sharing import Licences
 from poolhouse.sentinel.permit import AgentRefused, mint
-from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
 
 CHUNK = 65536
 PAYLOAD = os.urandom(CHUNK * 2 + 17)
 POOL = macauth.derive(b"c" * 32)
 URL = "https://example.org/licence"
+
+
+@pytest.fixture(autouse=True)
+def needs_cryptography():
+    pytest.importorskip("cryptography")
 
 
 def join(tmp_path, rec, fp, *, mine):

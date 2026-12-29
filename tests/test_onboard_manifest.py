@@ -6,7 +6,11 @@ import json
 import pytest
 
 from poolhouse.fleet.onboard import manifest as mf
-from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
+
+
+@pytest.fixture(autouse=True)
+def needs_cryptography():
+    pytest.importorskip("cryptography")
 
 
 @pytest.fixture

@@ -14,7 +14,11 @@ from poolhouse import caller, keystore as keystore_module
 from poolhouse.fleet.onboard import manifest as mf, signing
 from poolhouse.fleet.onboard.signing import KeyStoreError, SigningKeys
 from poolhouse.sentinel.permit import AgentRefused, mint
-from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
+
+
+@pytest.fixture(autouse=True)
+def needs_cryptography():
+    pytest.importorskip("cryptography")
 
 
 @pytest.fixture

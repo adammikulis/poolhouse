@@ -6,9 +6,13 @@ import signal
 import subprocess
 import sys
 
-from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
+import pytest
 
 FP1 = "1" * 64
+
+@pytest.fixture(autouse=True)
+def needs_cryptography():
+    pytest.importorskip("cryptography")
 
 
 def env_for(root):

@@ -17,9 +17,13 @@ from poolhouse.fleet.onboard import (
     manifest as mf,
 )
 from poolhouse.fleet.onboard.transfer import Share
-from tests.kit.needs_cryptography_helpers import needs_cryptography  # noqa: F401  (autouse fixture)
 
 WHEEL = b"PK-this-is-a-wheel" * 5000
+
+
+@pytest.fixture(autouse=True)
+def needs_cryptography():
+    pytest.importorskip("cryptography")
 
 
 @pytest.fixture
