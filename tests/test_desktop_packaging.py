@@ -1,6 +1,7 @@
 """Native bundles require artifacts, verified signing and a runnable installer."""
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -20,7 +21,7 @@ def builder(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "APP", tmp_path / "app")
     monkeypatch.setattr(module, "DIST", tmp_path / "dist")
     monkeypatch.setattr(module, "target_triple", lambda: "test-host")
-    monkeypatch.setattr(module.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(module, "tauri_cli", lambda: Path("cargo-tauri"))
     return module
 
 
@@ -30,6 +31,43 @@ def test_window_refuses_empty_native_build(builder, tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "run", lambda *args, **kwargs: None)
     with pytest.raises(SystemExit, match="no application bundle"):
         builder.window(sidecar)
+
+
+def test_the_window_is_bundled_with_the_pinned_tauri_command_line_and_no_node(builder, tmp_path, monkeypatch):
+    sidecar = tmp_path / "daemon"
+    sidecar.write_bytes(b"daemon")
+    calls = []
+    monkeypatch.setattr(builder, "run", lambda argv, **kwargs: calls.append((argv, kwargs.get("cwd"))))
+    monkeypatch.setattr(builder.shutil, "which", lambda _: pytest.fail("looked for a program on PATH"))
+    with pytest.raises(SystemExit, match="no application bundle"):
+        builder.window(sidecar)
+    assert calls == [(["cargo-tauri", "build"], builder.APP)]
+
+
+def test_the_tauri_command_line_is_the_pinned_one_kept_in_the_builds_own_folder(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("desktop_builder_cli", ROOT / "packaging/build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.syspath_prepend(str(ROOT / "app" / "android"))
+    import android_tools
+
+    asked = []
+    monkeypatch.setattr(android_tools, "provide_tauri_cli", lambda root, refused: asked.append(root) or root / "cargo-tauri")
+    assert module.tauri_cli() == ROOT / ".build-work" / "tauri-cli" / "cargo-tauri"
+    assert asked == [ROOT / ".build-work" / "tauri-cli"]
+
+
+def test_the_windows_installer_stops_the_daemon_and_installs_the_poolhouse_command():
+    config = json.loads((ROOT / "app/src-tauri/tauri.windows.conf.json").read_text(encoding="utf-8"))["bundle"]
+    (source, installed), = config["resources"].items()
+    assert installed == "poolhouse.cmd"
+    command = (ROOT / "app/src-tauri" / source).read_bytes()
+    assert command == b'@"%~dp0poolhouse-headless.exe" --cli %*\r\n'
+    hooks = (ROOT / "app/src-tauri" / config["windows"]["nsis"]["installerHooks"]).read_text(encoding="utf-8")
+    for hook in ("NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"):
+        assert f"!macro {hook}\n  !insertmacro PoolhouseStop\n!macroend" in hooks
+    assert "taskkill.exe\" /F /IM poolhouse-headless.exe" in hooks and " /T" not in hooks.split("!macro PoolhouseStop")[1]
 
 
 def test_built_desktop_wheel_carries_full_commit_and_distribution_metadata(builder, monkeypatch):
