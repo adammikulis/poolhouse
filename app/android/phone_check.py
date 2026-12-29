@@ -3,13 +3,15 @@
     python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
     python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``quiet``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
-``crashes``. With none named: on the emulator install, quiet, home, models, scan, link, boot, swipe, off, crashes; on a phone install,
+Steps: ``install``, ``quiet``, ``home``, ``models``, ``scan``, ``link``, ``join``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
+``crashes``. With none named: on the emulator install, quiet, home, models, scan, link, join, boot, swipe, off, crashes; on a phone install,
 home, models, crashes. A step that needs the node's screens turns the node on first, on a phone only by asking its person to.
 ``quiet`` is the emulator's alone: it puts the app in no pool, opens it by a link and holds that nothing of the node runs or listens
 until Turn on is pressed.
 ``scan`` and ``link`` are the emulator's alone: each links to a sample computer on this computer that answers canned data, ``scan`` by
 the app reading that computer's QR code with the camera (which is shown the code), ``link`` by the same link opened from outside.
+``join`` is the emulator's alone too: a real node in temporary state founds a pool (`pool_computer.py`), the app scans its join code
+with the camera and joins, and each side must list the other, the computer reaching the phone.
 ``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
 swipe the app away from recents and turn the phone's node off, and hold that the node runs, or does not, as it should; ``boot`` and
 ``off`` found a pool on it first, and ``boot`` also force stops the app and holds that opening it is enough to run the node again. What the emulator cannot show is the table in app/android/README.md, which this
@@ -38,6 +40,7 @@ import functools
 import os
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -80,9 +83,9 @@ BARS = ("Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "Models", "What
 CLEAR = (0.1, 0.87)
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with no computer linked.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "Link a computer"), ("Studio", ""), ("Settings", ""))
-STEPS = ("install", "quiet", "home", "models", "scan", "link", "download", "chat", "boot", "swipe", "off", "crashes")
+STEPS = ("install", "quiet", "home", "models", "scan", "link", "join", "download", "chat", "boot", "swipe", "off", "crashes")
 PHONE_STEPS = ("install", "home", "models", "crashes")
-EMULATOR_STEPS = ("install", "quiet", "home", "models", "scan", "link", "boot", "swipe", "off", "crashes")
+EMULATOR_STEPS = ("install", "quiet", "home", "models", "scan", "link", "join", "boot", "swipe", "off", "crashes")
 #: A link as another app or a web page may hand one to Poolhouse; nothing answers at it.
 QUIET_LINK = "poolhouse://link?v=1&at=10.0.2.2%3A9&code=quiet"
 #: Seconds a restarted emulator has to finish starting.
@@ -404,11 +407,12 @@ def printed(line: str) -> None:
 class Check:
     def __init__(self, phone: Phone, apk: Path, out: Path, patience: float = 900, pause: Callable[[float], None] = time.sleep,  # noqa: PLR0913
                  clock: Callable[[], float] = time.monotonic, say: Callable[[str], None] | None = None,  # the clock and the voice are injected
-                 blocked: dict[str, str] | None = None, sample: Sample | None = None):
+                 blocked: dict[str, str] | None = None, sample: Sample | None = None, computer: object = None,
+                 camera: Path | None = None):
         self.phone, self.apk, self.out, self.patience = phone, apk, out, patience
         self.pause, self.clock, self.say = pause, clock, say or printed
         self.own = phone if isinstance(phone, OwnEmulator) else None
-        self.blocked, self.sample = blocked or {}, sample
+        self.blocked, self.sample, self.computer, self.camera = blocked or {}, sample, computer, camera
         self.passed: list[str] = []
         self.failed: list[str] = []
         self.unchecked: list[str] = []
@@ -593,7 +597,7 @@ class Check:
 
     def scan(self) -> None:
         """Linking by the join code: the app reads the sample computer's QR code with the camera, which is shown it."""
-        self.sampled()
+        self.shown(self.sampled().picture)
         self.node_on()
         self.tab("Pool")
         self.press("Devices")
@@ -613,6 +617,43 @@ class Check:
         self.press("Link")
         self.words()
         self.agree("11-link")
+
+    def shown(self, picture: Path) -> None:
+        """What the emulator's camera sees from now on."""
+        if self.camera:
+            shutil.copyfile(picture, self.camera)
+
+    def join(self) -> None:
+        """Joining a computer's pool: a real node of its own founds one, the app scans its join code and joins, and each side lists
+        the other, the computer reaching the phone."""
+        if not self.own or not self.computer:
+            raise Failed("This joins the pool of a computer made beside the emulator; on a phone, join your computer's by hand.")
+        computer = self.computer
+        self.mine().forget_pool()
+        self.node_on()
+        self.tab("Pool")
+        self.press("Join another pool")
+        address = computer.invite()
+        self.shown(computer.picture)
+        self.press("Scan a code")
+        self.asked("the camera", "14-join-camera-question")
+        self.see(address, patience=90)
+        self.report("the app read the computer's join code from its camera")
+        self.picture("15-join-scanned")
+        self.press("Join that pool")
+        self.until("the computer to list the phone as a member", computer.members, patience=90)
+        self.report("the computer lists the phone as a member")
+        # Behind the emulator's NAT the computer cannot dial the phone, so it is reached over the connection the phone keeps to it.
+        try:
+            member = self.until("the computer to reach the phone",
+                                lambda: next((m for m in computer.members() if m["connected"] and m["reach"] in ("direct", "channel")), None),
+                                patience=120)
+        except Failed as failure:
+            raise Failed(f"{failure}; the computer's node says {computer.members()}") from failure
+        self.report(f"the computer reaches the phone ({member['name']}): {member['reach']}")
+        self.wait("the computer on the phone's Pool screen", lambda nodes: pick(nodes, computer.own_name()), patience=90)
+        self.report("the phone lists the computer in its pool")
+        self.picture("17-joined")
 
     def button_under(self, title: str, labels: tuple[str, ...]) -> Callable[[list[Node]], Node | None]:
         def found(nodes: list[Node]) -> Node | None:
@@ -879,6 +920,7 @@ def on_emulator(args: argparse.Namespace, steps: list[str]) -> bool:
     android()
     import build
     import emulator
+    import pool_computer
     import testslots
 
     from poolhouse import provision
@@ -891,12 +933,18 @@ def on_emulator(args: argparse.Namespace, steps: list[str]) -> bool:
         sdk = emulator.provide(home, env, provision.download_refusal)
         apk = ours(args.apk, sdk)
         linking = {"scan", "link"} & set(steps)
-        computer = sample_for(home, args.out) if linking else contextlib.nullcontext
-        with testslots.lease(PERMITS, 1, label="Android emulator check"), computer() as sample:
-            camera = sample.picture if sample else None
+        sampling = sample_for(home, args.out) if linking else contextlib.nullcontext
+        joining = functools.partial(pool_computer.pooled, args.out) if "join" in steps else contextlib.nullcontext
+        with testslots.lease(PERMITS, 1, label="Android emulator check"), sampling() as sample, joining() as computer:
+            first = sample or computer
+            camera = args.out / "camera.png" if first else None
+            if first:
+                args.out.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(first.picture, camera)
             with emulator.owned(home, sdk, keep_data=args.keep_data, camera=camera) as device:
                 phone = OwnEmulator(device.serial, device.adb, functools.partial(subprocess.run, env=device.env))
-                check = Check(phone, apk, args.out, patience=OWN_PATIENCE, blocked=blocked, sample=sample)
+                check = Check(phone, apk, args.out, patience=OWN_PATIENCE, blocked=blocked, sample=sample, computer=computer,
+                              camera=camera)
                 check.report(f"on the check's own emulator, {device.serial}")
                 ok = check.run(steps)
                 emulator_report(check, rows)

@@ -192,13 +192,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         return false
     }
 
-    /** Whether Android lets the app reach the local network; when not, it asks the person and the call says to try again. */
-    private fun network(invoke: Invoke): Boolean {
+    /** Whether Android lets the app reach the local network; when not, it asks the person. */
+    private fun askNetwork(): Boolean {
         if (Build.VERSION.SDK_INT < 37 || activity.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return true
         activity.runOnUiThread { activity.requestPermissions(arrayOf(LOCAL_NETWORK), 7450) }
+        return false
+    }
+
+    /** [askNetwork] for a command that needs the network now: without it, the call says to try again. */
+    private fun network(invoke: Invoke): Boolean {
+        if (askNetwork()) return true
         invoke.reject("Android asks whether Poolhouse may reach devices on your network. Allow it, then try again.")
         return false
     }
+
+    /** Whether the node's own use of the network has been asked about since the app opened. */
+    @Volatile private var askedForNode = false
 
     private fun background(invoke: Invoke, work: suspend () -> JSObject?): Job = scope.launch {
         try {
@@ -221,7 +230,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun nodeState(invoke: Invoke) {
         if (!allowed(invoke, OWN_PAGE)) return
-        invoke.resolve(JSObject().put("on", NodeService.up(activity)))
+        val on = NodeService.up(activity)
+        // The node's own sockets join a pool and reach its members, and cannot ask Android: the app asks once the node is in use.
+        if (on && !askedForNode) {
+            askedForNode = true
+            askNetwork()
+        }
+        invoke.resolve(JSObject().put("on", on))
     }
 
     /** Turn this phone's node on or off. Off stops its service now and keeps it from starting again. */
