@@ -33,7 +33,7 @@ from poolhouse.agent import (
 )
 from poolhouse.client import Client
 from poolhouse.testing.canned import CANNED_MARKER, CannedServer, Turn, unmarked
-from tests.kit.served_helpers import collect_events
+from tests.kit.collect_helpers import collect
 from tests.sandbox_kit import no_sandbox_here
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -69,10 +69,6 @@ def served():
     yield start
     for fake in started:
         fake.close()
-
-
-def collect(agent: Agent, task: str = "go") -> list:
-    return collect_events(agent, task)
 
 
 def spoken(events: list) -> list:
