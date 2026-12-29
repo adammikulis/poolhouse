@@ -15,12 +15,13 @@ import pytest
 
 from poolhouse import gate, home, sentinel
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.sentinel import State, canary, permit, watch
+from poolhouse.sentinel import State, canary, watch
 from poolhouse.serve import LlamaServerBackend, ServerManager, canaries, guarded
 from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.fakes import fake_llama_binary
 from poolhouse.testing.registry import record_server
+from tests.kit.broker_helpers import release_permit
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -84,10 +85,6 @@ def served(broker, model):
 def rounds(broker) -> tuple[canaries.Canaries, Clock]:
     clock = Clock()
     return canaries.Canaries(sentinel.default(), broker.canary_targets, 3600.0, clock=clock), clock
-
-
-def release_permit(record):
-    return permit.mint("release", record.id, env={})
 
 
 def test_the_first_round_records_a_sealed_baseline_and_a_steady_model_is_left_alone(
