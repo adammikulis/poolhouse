@@ -27,6 +27,7 @@ from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary
 from poolhouse.testing.registry import record_server
 from poolhouse.ui.verdict import THRESHOLDS
+from tests.kit.manager_helpers import manager
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -90,10 +91,6 @@ def weights(tmp_path: Path, name: str, gib: float) -> Path:
     with path.open("wb") as handle:
         handle.truncate(int(gib * GIB))
     return path
-
-
-def manager(tmp_path: Path, backend: ServerBackend) -> ServerManager:
-    return ServerManager(backend, state_file=tmp_path / "servers.json")
 
 
 def spec(path: Path, **fields) -> ServerSpec:
