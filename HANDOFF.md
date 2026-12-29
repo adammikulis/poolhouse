@@ -50,7 +50,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
-| Nine tests fail on the Windows PC, on 0.3dev too | `test_node_binary_build` hostile path (6 cases), `test_redteam_spawn` hostile argument (2), `test_tail_nodes` undialable member | `tests/` |
+| Nine tests fail on the Windows PC | `test_node_binary_build` hostile path (6 cases), `test_redteam_spawn` hostile argument (2), `test_tail_nodes` undialable member | `tests/` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | See [github-protection.md](docs/github-protection.md), "Open work" | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |
