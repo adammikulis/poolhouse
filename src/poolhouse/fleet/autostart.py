@@ -276,6 +276,8 @@ def _windows_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
 def plan(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
          report: str = "") -> list[str]:
     """The exact command line that would be installed. Shown before anything is."""
+    if sys.platform == "win32":
+        return [sys.executable, "-m", "poolhouse.fleet.launch", "--no-browser", *_args(slots, labels, report)]
     return _executable() + _args(slots, labels, report)
 
 
