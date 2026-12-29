@@ -24,27 +24,44 @@ func (n *Node) Listen(port int) (net.Listener, error) {
 
 // Dial connects to a tailnet address or `.ts.net` name; nothing is sent outside the tailnet.
 func (n *Node) Dial(ctx context.Context, address string) (net.Conn, error) {
-	host, _, err := net.SplitHostPort(address)
+	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, fmt.Errorf("an address is a host and a port, not %q", address)
 	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if ip.Zone() != "" || !onTailnet(ip) {
-			return nil, fmt.Errorf("%s is not a tailnet address", host)
-		}
-	} else if !strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".ts.net") {
-		return nil, errors.New("only a tailnet address or a .ts.net name is dialed")
-	}
-	conn, err := n.server.Dial(ctx, "tcp", address)
+	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		return nil, err
+		if ip, err = n.lookUp(ctx, host); err != nil {
+			return nil, err
+		}
+		address = net.JoinHostPort(ip.String(), port)
 	}
-	// A name is looked up by Tailscale; whatever it resolved to must still be on the tailnet.
-	if at, err := netip.ParseAddrPort(conn.RemoteAddr().String()); err != nil || !onTailnet(at.Addr()) {
-		_ = conn.Close()
-		return nil, errors.New("the name did not lead to the tailnet")
+	// Checked before anything is sent: only an address of the tailnet is dialed.
+	if ip.Zone() != "" || !onTailnet(ip) {
+		return nil, fmt.Errorf("%s is not a tailnet address", host)
 	}
-	return conn, nil
+	return n.server.Dial(ctx, "tcp", address)
+}
+
+// lookUp is the tailnet address of the device of this tailnet with the .ts.net name host; no other name is resolved anywhere.
+func (n *Node) lookUp(ctx context.Context, host string) (netip.Addr, error) {
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	if !strings.HasSuffix(name, ".ts.net") {
+		return netip.Addr{}, errors.New("only a tailnet address or a .ts.net name is dialed")
+	}
+	client, err := n.server.LocalClient()
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	status, err := client.Status(ctx)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	for _, peer := range status.Peer {
+		if strings.ToLower(strings.TrimSuffix(peer.DNSName, ".")) == name && len(peer.TailscaleIPs) > 0 {
+			return peer.TailscaleIPs[0], nil
+		}
+	}
+	return netip.Addr{}, fmt.Errorf("%s is not a device of this tailnet", host)
 }
 
 func onTailnet(ip netip.Addr) bool {

@@ -4,6 +4,7 @@
     python app/poolhouse-tail/tail_build.py test                 the Go tests, offline against a control server in the test
     python app/poolhouse-tail/tail_build.py go -- ARGS...        the pinned Go, in this module, with this build's environment
 
+Beside each library it writes `NOTICES.txt`, the licence texts of everything linked into it, which ships wherever the library does.
 Go and Zig (the C compiler for Windows) are pinned releases checked against their SHA-256, fetched the first time into the
 build's own folder; Go's modules are held to `go.sum`. Nothing is written to the person's Go, shell or configuration files. The
 Android NDK is the newest one already on the computer, used as it is.
@@ -105,6 +106,30 @@ def target_environment(base: dict[str, str], target: str, home: Path, refused: t
     return out
 
 
+LICENCE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS")
+
+
+def linked_modules(program: str, env: dict[str, str]) -> list[tuple[str, str, Path]]:
+    """``(module, version, folder)`` of every module the library of ``env``'s target links, Go's own standard library first."""
+    listed = subprocess.run([program, "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}{{end}}",
+                             "./cshared"], cwd=HERE, env=env, capture_output=True, text=True, check=True, timeout=600).stdout
+    found = {tuple(line.split("|")) for line in listed.splitlines() if line}
+    standard = ("Go standard library and runtime", GO_VERSION, Path(env["GOROOT"]))
+    return [standard, *((name, version, Path(folder)) for name, version, folder in sorted(found))]
+
+
+def notices_text(modules: list[tuple[str, str, Path]]) -> str:
+    parts = ["Poolhouse's Tailscale library links the following Go software. Written by `tail_build.py`.", ""]
+    for name, version, folder in modules:
+        texts = sorted(p for p in folder.iterdir() if p.is_file() and p.name.split(".")[0].upper() in LICENCE_NAMES)
+        if not any(p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")) for p in texts):
+            raise tools.Missing(f"{name} {version} carries no licence file in {folder}.")
+        parts += ["=" * 80, f"{name} {version}", "=" * 80]
+        for text in texts:
+            parts += [text.read_text(encoding="utf-8", errors="replace").rstrip(), ""]
+    return "\n".join(parts) + "\n"
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python app/poolhouse-tail/tail_build.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -127,11 +152,12 @@ def main(argv: list[str]) -> int:
             parser.error(f"not a target: {' '.join(rest or unknown)}")
         for target in args.what:
             library = HERE / "out" / target / LIBRARIES[target][2]
+            to = target_environment(env, target, home, provision.download_refusal)
             code = subprocess.run([program, "build", "-p", str(JOBS), "-trimpath", "-buildmode=c-shared", "-ldflags=-s -w",
-                                   "-o", str(library), "./cshared"], cwd=HERE,
-                                  env=target_environment(env, target, home, provision.download_refusal), check=False).returncode
+                                   "-o", str(library), "./cshared"], cwd=HERE, env=to, check=False).returncode
             if code:
                 return code
+            (library.parent / "NOTICES.txt").write_text(notices_text(linked_modules(program, to)), encoding="utf-8")
             print(f"build: {library} ({library.stat().st_size} bytes)")
     except tools.Missing as missing:
         print(f"build: {missing}", file=sys.stderr)

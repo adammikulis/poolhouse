@@ -32,6 +32,7 @@ REQUESTS = {"open_stream", "request_json", "request_bytes", "request_stream", "h
 PIPELINE = ("net/",)
 
 ALLOWED: dict[str, str] = {
+    "pool_tailscale.py": "Tailscale's API, for the founder's own OAuth client: a fixed HTTPS host, no redirects, replies never shown",
     "http.py": "the client for model servers on this machine and network; urllib lives here",
     "httpguard.py": "the guarded connection the pipeline is built on",
     "branches.py": "the checkout's own `origin`, the repository the person develops: it deletes one landed branch at the sha it recorded "

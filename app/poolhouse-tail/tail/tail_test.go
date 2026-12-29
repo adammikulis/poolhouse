@@ -146,6 +146,11 @@ func TestListenDialReadWriteAndCaller(t *testing.T) {
 	if _, err := in.Read(heard); err == nil || !isTimeout(err) {
 		t.Fatalf("the deadline did not end the read: %v", err)
 	}
+	attempt, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	if _, err := phone.Dial(attempt, "nobody.tail-scale.ts.net:7447"); err == nil || !strings.Contains(err.Error(), "not a device of this tailnet") {
+		t.Fatalf("a name outside the tailnet was tried: %v", err)
+	}
 	number := Hold(listener)
 	if err := Release(number); err != nil {
 		t.Fatal(err)

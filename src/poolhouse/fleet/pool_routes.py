@@ -47,7 +47,8 @@ class PoolRoutes:
             return self._guarded(self._status)
         changes = {("POST", "/ui/pool/found"): self._found, ("POST", "/ui/pool/add-device"): self._add_device,
                    ("POST", "/ui/pool/join"): self._join, ("POST", "/ui/pool/remove-device"): self._remove,
-                   ("POST", "/ui/pool/share"): self._share, ("POST", "/ui/pool/claim-owner"): self._claim_owner,
+                   ("POST", "/ui/pool/share"): self._share, ("POST", "/ui/pool/tailscale"): self._tailscale,
+                   ("POST", "/ui/pool/claim-owner"): self._claim_owner,
                    ("DELETE", "/ui/pool"): self._leave}
         if act := changes.get((self.method, self.path)):
             return self._by_a_window(act)
@@ -108,6 +109,10 @@ class PoolRoutes:
 
     def _add_device(self) -> dict[str, Any]:
         return dict(self.ui.pool_actions.add_device(_whole(self.body(), "ttl_s", 300, 30, 3600)))
+
+    def _tailscale(self) -> dict[str, Any]:
+        req = self.body()
+        return dict(self.ui.pool_actions.set_up_tailscale(_text(req, "client_id", most=128), _text(req, "secret", most=256)))
 
     def _join(self) -> dict[str, Any]:
         req = self.body()

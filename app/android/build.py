@@ -190,11 +190,24 @@ def main(argv: list[str]) -> int:
             except Missing as missing:
                 print(f"build: {missing}", file=sys.stderr)
                 return 3
+            if code := tail_library(sdk, built, PYTHON):
+                return code
             code = subprocess.run([str(cli), "android", "build", "--apk", "--target", TARGET, "--ci", *APP[kind]], cwd=TAURI,
                                   env=tauri_environment(built, sdk, cli, rust), check=False).returncode
     if code == 0 and kind in APK:
         print(f"build: {PROJECT / APK[kind]}")
     return code
+
+
+def tail_library(sdk: Path, env: dict[str, str], out: Path) -> int:
+    """The Tailscale library the node loads, built for the phone into the package's libraries, with its licences in the assets."""
+    tail = ROOT / "app" / "poolhouse-tail"
+    done = subprocess.run([sys.executable, str(tail / "tail_build.py"), "android-arm64"], check=False,
+                          env={**env, "ANDROID_NDK_HOME": str(sdk / tools.PACKAGES["ndk"].places[0])})
+    if done.returncode == 0:
+        shutil.copy2(tail / "out" / "android-arm64" / "libpoolhousetail.so", out / "jniLibs" / python_bundle.ABI)
+        shutil.copy2(tail / "out" / "android-arm64" / "NOTICES.txt", out / "assets" / "tailscale-notices.txt")
+    return done.returncode
 
 
 def phone_page(out: Path) -> None:

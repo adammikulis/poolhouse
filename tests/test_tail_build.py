@@ -38,3 +38,14 @@ def test_a_missing_toolchain_is_not_fetched_when_downloads_are_off(tmp_path):
 def test_the_pinned_go_is_the_one_the_module_names():
     module = (ROOT / "app" / "poolhouse-tail" / "go.mod").read_text(encoding="utf-8")
     assert f"\ngo {tail_build.GO_VERSION}\n" in module
+
+
+def test_the_notices_carry_every_linked_licence_and_refuse_a_module_without_one(tmp_path):
+    (tmp_path / "with").mkdir()
+    (tmp_path / "with" / "LICENSE").write_text("Redistribution is permitted.", encoding="utf-8")
+    (tmp_path / "without").mkdir()
+    said = tail_build.notices_text([("example.org/with", "v1.0.0", tmp_path / "with")])
+    assert "example.org/with v1.0.0" in said and "Redistribution is permitted." in said
+    with pytest.raises(tail_build.tools.Missing, match="no licence"):
+        tail_build.notices_text([("example.org/without", "v1.0.0", tmp_path / "without")])
+

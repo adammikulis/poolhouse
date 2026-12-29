@@ -15,6 +15,18 @@ uncovered = 51
 partial = 162
 
 [[group]]
+match = ["egress:pool_tailscale.py:_ask"]
+status = "covered"
+tests = ["tests/test_pool_tailscale.py::test_a_wrong_secret_is_refused_without_repeating_it_and_is_not_kept", "tests/test_pool_tailscale.py::test_the_client_is_kept_under_the_keystore_and_makes_one_off_tagged_keys"]
+note = "The destination is Tailscale's fixed API with redirects off; a refusal whose reply repeats the secret is not passed on."
+
+[[group]]
+match = ["spawn:pool_tailscale.py:ensure_library"]
+status = "covered"
+tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
+note = "The argument list is this interpreter, the source tree's own build script and a target chosen from a fixed table by the operating system; no text from outside reaches it."
+
+[[group]]
 match = ["handler:fleet/tls.py:_ExactSocket"]
 status = "covered"
 count = 1

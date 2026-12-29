@@ -2,7 +2,7 @@
 
 A Go package around Tailscale's `tsnet`, built as a C shared library (macOS arm64, Windows amd64, Android arm64) to be loaded
 into the pool node's own process: no second program, app or VPN, and no loopback proxy, so the node sees who is calling.
-The design is [docs/tailscale.md](../../docs/tailscale.md); **the product does not use it yet.** Tailscale carries the bytes; pool membership decides access.
+The design is [docs/tailscale.md](../../docs/tailscale.md). Tailscale carries the bytes; pool membership decides access.
 
 ```
 python app/poolhouse-tail/tail_build.py macos-arm64 android-arm64 windows-amd64 linux-amd64
