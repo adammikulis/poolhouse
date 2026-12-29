@@ -166,6 +166,9 @@ def test_the_founder_gives_an_admitted_device_its_key_and_deletes_a_departed_one
 LIBRARY = {"win32": "poolhousetail.dll", "darwin": "libpoolhousetail.dylib"}.get(sys.platform, "libpoolhousetail.so")
 
 
+NOTICES = "the licence texts of this release"
+
+
 @pytest.fixture
 def bundle(tmp_path, monkeypatch):
     """This process as a packaged app runs: frozen, unpacked into a folder that holds what the app carries, and no building."""
@@ -179,7 +182,7 @@ def bundle(tmp_path, monkeypatch):
 
 def carries(bundle, library: bytes) -> None:
     (bundle / LIBRARY).write_bytes(library)
-    (bundle / "NOTICES.txt").write_text("tailscale.com v1 BSD 3-Clause", encoding="utf-8")
+    (bundle / "NOTICES.txt").write_text(NOTICES, encoding="utf-8")
 
 
 def test_a_packaged_app_uses_the_library_it_carries_and_an_upgrades_replaces_it(bundle, tmp_path):
@@ -187,7 +190,7 @@ def test_a_packaged_app_uses_the_library_it_carries_and_an_upgrades_replaces_it(
     carries(bundle, b"the library of this release")
     pool_tailscale.ensure_library(state)
     assert (state / "tailnet" / LIBRARY).read_bytes() == b"the library of this release"
-    assert "tailscale.com" in (state / "tailnet" / "NOTICES.txt").read_text(encoding="utf-8")
+    assert (state / "tailnet" / "NOTICES.txt").read_text(encoding="utf-8") == NOTICES
     carries(bundle, b"the library of the next release")
     pool_tailscale.ensure_library(state)
     assert (state / "tailnet" / LIBRARY).read_bytes() == b"the library of the next release"
