@@ -15,14 +15,16 @@ ANDROID_APP = "--android-app"
 """The Android app's word: it starts this command beside the phone's node (`app/android/phone`, `NodeService`)."""
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, start_node=None) -> int:
+    """Run the daemon with the pool actions and keepers. ``start_node`` is how a bundle starts the node it carries."""
     words = list(sys.argv[1:] if argv is None else argv)
     if ANDROID_APP in words:
         return _in_the_phone_app([word for word in words if word != ANDROID_APP])
     runtime.forward("poolhouse.cli.daemon", words)
     return daemon.run(argv, handed=daemon.DaemonOptions(pool_actions=pool, announcer=model_uploads.board_notice,
                                                         compute_service=service_binding.Keeper, member_box=member_box,
-                                                        keepers=(backlog_keep.keep, keeper.keep, strays.keep)))
+                                                        keepers=(backlog_keep.keep, keeper.keep, strays.keep),
+                                                        start_node=start_node))
 
 
 def _in_the_phone_app(words: list[str]) -> int:

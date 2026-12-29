@@ -37,6 +37,7 @@ from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.serve.serving import Serving
 from poolhouse.testing import canned
+from tests.kit.until_helpers import until
 from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
@@ -142,13 +143,6 @@ def test_progress_is_read_from_the_counters_of_the_slot_that_holds_this_sessions
     got = prompt_watch.progress(slots, OURS)
     assert (None if got is None else (got.read, got.cached, got.written)) == found
     assert prompt_watch.progress(slots, ()) is None, "a request that cannot be told from another's is given no counts"
-
-
-def until(holds, seconds=10.0):
-    over = time.monotonic() + seconds
-    while not (found := holds()) and time.monotonic() < over:
-        time.sleep(0.02)
-    return found
 
 
 def test_the_bridge_says_what_it_saw_and_how_far_the_server_is_while_a_request_is_with_it():

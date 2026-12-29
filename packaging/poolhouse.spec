@@ -42,6 +42,8 @@ hidden = [
     # today (checked in a frozen build); naming them keeps a change to that hook from silently
     # taking the keystore out of the app.
     "keyring.backends.macOS", "keyring.backends.Windows", "keyring.backends.SecretService",
+    # Asked for by name (`provision.module`), so no import shows them: the passphrase-sealed key needs both.
+    "cryptography.hazmat.primitives.kdf.scrypt", "cryptography.hazmat.primitives.ciphers.aead",
 ]
 
 hidden += collect_submodules("agents")

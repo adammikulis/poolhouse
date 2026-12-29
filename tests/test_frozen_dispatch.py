@@ -203,3 +203,30 @@ def test_a_routed_command_module_dispatches_to_its_command_with_no_console_scrip
     monkeypatch.setattr(sys, "argv", ["frozen-app"])
     assert frozen_dispatch.main(["-m", "poolhouse.serve.cli", "broker"]) == 7
     assert calls == [["broker"]]
+
+
+def test_the_installed_commands_own_words_run_a_poolhouse_command(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["frozen-app"])
+    monkeypatch.setattr(frozen_dispatch, "_owned", lambda module: module == "poolhouse.cli")
+    monkeypatch.setattr(frozen_dispatch, "_target", lambda module: lambda rest: calls.append((module, rest)) or 3)
+    monkeypatch.setattr(frozen_dispatch.launch, "main", lambda *a, **kw: pytest.fail("started the daemon"))
+    assert frozen_dispatch.main(["--cli", "pool", "status"]) == 3
+    assert calls == [("poolhouse.cli", ["pool", "status"])]
+
+
+def test_the_installed_command_on_its_own_starts_the_app_and_its_node(monkeypatch):
+    calls = []
+    monkeypatch.setattr(frozen_dispatch.launch, "main",
+                        lambda args, **kwargs: calls.append((args, kwargs)) or 0)
+    daemon_main = object()
+    assert frozen_dispatch.main(["--cli"], daemon_main=daemon_main) == 0
+    assert calls == [([], {"daemon_main": daemon_main})]
+
+
+def test_the_login_tasks_module_form_gets_the_daemon_command_too(monkeypatch):
+    calls = []
+    monkeypatch.setattr(frozen_dispatch.launch, "main", lambda args, **kwargs: calls.append((args, kwargs)) or 0)
+    daemon_main = object()
+    assert frozen_dispatch.main(["-m", "poolhouse.fleet.launch", "--no-browser"], daemon_main=daemon_main) == 0
+    assert calls == [(["--no-browser"], {"daemon_main": daemon_main})]
