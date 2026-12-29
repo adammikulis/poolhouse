@@ -67,7 +67,8 @@ def test_the_windows_installer_stops_the_daemon_and_installs_the_poolhouse_comma
     hooks = (ROOT / "app/src-tauri" / config["windows"]["nsis"]["installerHooks"]).read_text(encoding="utf-8")
     for hook in ("NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"):
         assert f"!macro {hook}\n  !insertmacro PoolhouseStop\n!macroend" in hooks
-    assert "taskkill.exe\" /F /IM poolhouse-headless.exe" in hooks and " /T" not in hooks.split("!macro PoolhouseStop")[1]
+    stop = hooks.split("!macro PoolhouseStop")[1]
+    assert "Where-Object Path -eq $$env:POOLHOUSE_SETUP_STOPS | Stop-Process" in stop and "taskkill" not in stop
 
 
 def test_built_desktop_wheel_carries_full_commit_and_distribution_metadata(builder, monkeypatch):

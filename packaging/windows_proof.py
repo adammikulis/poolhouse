@@ -20,6 +20,7 @@ import urllib.request
 from contextlib import suppress
 from pathlib import Path
 
+import psutil
 from playwright.sync_api import Browser, Page, sync_playwright
 from smoke import every_screen, first_run, watch
 
@@ -51,6 +52,17 @@ def wait(what: str, probe, window: subprocess.Popen):
             raise SystemExit(f"the app ended with {window.returncode} before {what}")
         time.sleep(1)
     raise SystemExit(f"no {what} within {STARTS_S:.0f}s")
+
+
+def end_what_runs_from(*folders: Path) -> None:
+    """Ends the programs whose executable is under one of ``folders``."""
+    ours = []
+    for process in psutil.process_iter(["exe"]):
+        if process.info["exe"] and any(Path(process.info["exe"]).is_relative_to(folder) for folder in folders):
+            with suppress(psutil.NoSuchProcess):
+                process.kill()
+                ours.append(process)
+    psutil.wait_procs(ours, timeout=30)
 
 
 def healthy() -> bool:
@@ -120,9 +132,8 @@ def main() -> int:
     folder = Path(os.environ["LOCALAPPDATA"]) / "Poolhouse"
     shots = args.bundle.resolve().parent
     try:
-        step("a clean machine: the daemon the earlier steps started, and its state, are removed")
-        for name in ("poolhouse-headless.exe", "poolhouse-node.exe"):
-            subprocess.run(["taskkill", "/F", "/T", "/IM", name], capture_output=True, check=False)
+        step("a clean machine: what the earlier steps started from the bundle and its state is ended, and the state removed")
+        end_what_runs_from(args.bundle.resolve(), STATE)
         shutil.rmtree(STATE, ignore_errors=True)
         step(f"silent install of {setup.name}")
         app = install(setup, folder)
