@@ -540,7 +540,7 @@ def test_nothing_in_chat_names_a_file_outside_the_state_root(tmp_path):
 
 
 def test_a_host_that_only_contains_the_openai_name_is_not_openai():
-    from poolhouse.client.chat import parse_url
+    from poolhouse.client.address import parse_url
 
     assert parse_url("https://api.openai.com/v1", None)[1] == "openai"
     assert parse_url("https://api.openai.com.evil.example/v1", None)[1] == "llama"

@@ -36,7 +36,7 @@ from poolhouse.bench import (
     thinking,
 )
 from poolhouse.bench.askings import _asked, asking_from, halves, sampling_from, with_card
-from poolhouse.bench.backends import client_for, http_of, parse_on
+from poolhouse.bench.backends import client_for, parse_on
 from poolhouse.bench.detail import missed, shape
 from poolhouse.bench.estimate import estimate
 from poolhouse.bench.frontier import plot, rates
@@ -62,6 +62,7 @@ from poolhouse.bench.serve import (
 )
 from poolhouse.bench.show import compare, table
 from poolhouse.bench.underway import MEASURING, detach, ended, remember, wants_smoke
+from poolhouse.client.address import parse_url
 from poolhouse.client.settings import Request, Transport
 from poolhouse.command import Group
 from poolhouse.graph.community import QUESTIONS, graph as invented
@@ -392,7 +393,7 @@ def _measured_on(args: Any, named: Sequence[tuple[str, str]], questions: Any, gr
                                store=args.store or None, embed_url=args.embed_url,
                                embed_model=args.embed_model, margin=args.margin)
             say(f"\n{label} on {url}, look_up by {ask.finder}")
-            if not _idle(http_of(url), args):
+            if not _idle(parse_url(url)[0], args):
                 raise _NotIdle
             # the client for whatever program the URL names -- a llama-server, Ollama,
             # an OpenAI-style server -- at the sweep's context

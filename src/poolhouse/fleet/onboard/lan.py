@@ -15,8 +15,9 @@ import socket
 from urllib.parse import urlsplit
 
 from poolhouse.httpguard import allowed_address
+from poolhouse.lan import loopback_host
 
-__all__ = ["DEFAULT_HTTP_PORT", "NotLocal", "can_bind", "in_tailnet", "loopback_host", "primary_ip", "require_local",
+__all__ = ["DEFAULT_HTTP_PORT", "NotLocal", "can_bind", "in_tailnet", "primary_ip", "require_local",
            "require_local_url", "secure_scheme"]
 
 DEFAULT_HTTP_PORT = 8770
@@ -36,17 +37,6 @@ def in_tailnet(address: str) -> bool:
     except ValueError:
         return False
     return ip in (TAILNET_V4 if ip.version == 4 else TAILNET_V6)
-
-
-def loopback_host(host: str) -> bool:
-    """Whether ``host`` is this machine by name or loopback address."""
-    host = host.strip("[]").lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host.split("%")[0]).is_loopback
-    except ValueError:
-        return False
 
 
 def secure_scheme(url: str) -> bool:

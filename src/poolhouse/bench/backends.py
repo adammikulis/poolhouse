@@ -1,7 +1,8 @@
 """The serving programs a run can be measured against, and what each one reports.
 
 `parse_on` reads a ``--on NAME=URL`` -- ``http://`` is a llama-server, ``ollama://host:port/model``
-and ``openai://host/model`` name the program and the model -- and `client_for` builds the
+and ``openai://host/model`` name the program and the model (`poolhouse.client.address` says
+which address each is reached at) -- and `client_for` builds the
 client for it. `served_by` is the record every run carries of what served it: the
 program, its version, the weights' format, the runtime and the quantisation, read off the
 client when it can say and off ``/props`` and the GGUF name when it is a llama-server.
@@ -18,11 +19,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from poolhouse.client.address import PROGRAMS, parse_url
 from poolhouse.client.settings import Request, Transport
 from poolhouse.http import Options, request_json
-
-# The programs a URL can name ahead of its host, and the api each is spoken to with.
-SCHEMES = {"ollama": "ollama", "openai": "openai"}
 
 # Every timing a reply may carry, in the words llama.cpp uses for them.
 TIMING_KEYS = ("prompt_ms", "predicted_ms", "prompt_n", "cache_n", "predicted_n", "draft_n",
@@ -46,29 +45,16 @@ def parse_on(spec: str) -> tuple[str, str, dict[str, Any]]:
 
 def how_of(url: str) -> dict[str, Any]:
     """The ``api`` and ``model`` a URL names, empty for ``http(s)://``."""
-    parts = urlsplit(str(url))
-    api = SCHEMES.get(parts.scheme.lower())
-    if api is None:
+    if urlsplit(str(url)).scheme.lower() not in PROGRAMS:
         return {}
-    model = parts.path.strip("/")
-    out: dict[str, Any] = {"api": api}
-    if model:
-        out["model"] = model
-    return out
-
-
-def http_of(url: str) -> str:
-    """The plain ``http://host:port`` a program's URL points at."""
-    parts = urlsplit(str(url))
-    if parts.scheme.lower() in SCHEMES:
-        return f"http://{parts.netloc}"
-    return str(url).rstrip("/")
+    _, api, model = parse_url(str(url))
+    return {"api": api, "model": model} if model else {"api": api}
 
 
 def client_for(url: str, *, client: Any = None, model: str | None = None,
                request: Request | None = None, transport: Transport | None = None) -> Any:
     """A client on ``url``, told the program and the model a program's URL names, at
-    the plain http address it points at."""
+    the address it points at with the transport's key."""
     if client is None:
         from poolhouse.client import Client
 
@@ -78,7 +64,7 @@ def client_for(url: str, *, client: Any = None, model: str | None = None,
     if how:
         transport = replace(transport, api=how["api"])
         model = how.get("model") or model
-    return client(http_of(url) if how else url, model=model, request=request,
+    return client(parse_url(url, key=transport.api_key)[0] if how else url, model=model, request=request,
                   transport=transport)
 
 
@@ -108,7 +94,7 @@ def props_of(base_url: str) -> dict[str, Any]:
     if not base_url:
         return {}
     try:
-        props = request_json(f"{http_of(base_url)}/props", method="GET", options=Options(timeout=5.0)) or {}
+        props = request_json(f"{parse_url(base_url)[0]}/props", method="GET", options=Options(timeout=5.0)) or {}
     except Exception:  # noqa: BLE001 - nothing on that port
         return {}
     return dict(props) if isinstance(props, Mapping) else {}

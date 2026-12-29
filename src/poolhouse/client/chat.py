@@ -13,10 +13,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from poolhouse import procscan
 from poolhouse.client import families
+from poolhouse.client.address import parse_url
 from poolhouse.client.families import Family
 from poolhouse.client.health import reported_models
 from poolhouse.client.settings import Request, Transport
@@ -43,28 +43,6 @@ _OPENAI_UNSUPPORTED = ("top_k", "min_p", "typical_p", "repeat_penalty",
                        "repeat_last_n", "mirostat", "mirostat_tau", "mirostat_eta",
                        "n_predict", "cache_prompt", "id_slot", "grammar",
                        "chat_template_kwargs", "speculative")
-
-APIS = ("llama", "openai", "ollama")
-
-
-def parse_url(base_url: str, api: str | None) -> tuple[str, str, str | None]:
-    """``(base_url, api, model)`` from a server URL: ``ollama://host:port/tag`` names all
-    three, ``api.openai.com`` names the second, anything else is llama.cpp's."""
-    url = base_url.rstrip("/")
-    model: str | None = None
-    if url.startswith("ollama://"):
-        rest = url[len("ollama://"):]
-        host, _, tag = rest.partition("/")
-        url = f"http://{host}"
-        model = tag or None
-        api = api or "ollama"
-    elif urlsplit(url).hostname == "api.openai.com":
-        api = api or "openai"
-    api = api or "llama"
-    if api not in APIS:
-        raise ValueError(f"unknown api {api!r}; one of {', '.join(APIS)}")
-    return url, api, model
-
 
 # Servers that refused a per-request speculative field, so it is asked once. A build
 # without the override ignores the field instead, and serves the depth it was started with.
@@ -133,7 +111,7 @@ class Client:
     ) -> None:
         self.request = request or Request()
         self.transport = transport or Transport()
-        self.base_url, self.api, found = parse_url(base_url, self.transport.api)
+        self.base_url, self.api, found = parse_url(base_url, self.transport.api, self.transport.api_key)
         # The model tag, where the server wants one named per request (openai, ollama).
         self.model = model or found
         self.pinned_family = families.resolve(family)

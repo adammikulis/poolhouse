@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from poolhouse import httpguard
 from poolhouse.client import Client, thinking
+from poolhouse.client.address import parse_url
 from poolhouse.decide.base import Asked, BaseDecider
 from poolhouse.decide.calibrate import Calibration
 from poolhouse.decide.types import DecideError, Option
@@ -121,7 +122,10 @@ class LogprobDecider(BaseDecider):
                  ) -> None:
         self.chat = Chat(chat) if isinstance(chat, str) else chat or Chat()
         require_decider_host(self.chat.url)
-        self.base_url = self.chat.url.rstrip("/")
+        try:
+            self.base_url = parse_url(self.chat.url, key=self.chat.key)[0]
+        except ValueError as exc:
+            raise DecideError(str(exc)) from exc
         self.model = self.chat.model
         self.calibration = calibration
         self._client = Client(self.base_url, model=self.chat.model or None)

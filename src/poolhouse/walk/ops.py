@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home
-from poolhouse.fleet.onboard.lan import loopback_host
+from poolhouse.lan import loopback_host
 from poolhouse.scrape.browser import Window, browser
 
 __all__ = ["FLEET", "FLEET_STEPS", "FLEET_VIEWS", "GRAPH", "PAGES", "Stop", "Walk",

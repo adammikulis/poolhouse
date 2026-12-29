@@ -22,12 +22,13 @@ from typing import Any
 from poolhouse import bench, gate, hub
 from poolhouse.bench import fitcontext
 from poolhouse.bench.askings import sampling_from
-from poolhouse.bench.backends import client_for, describe, http_of, parse_on, timings_of
+from poolhouse.bench.backends import client_for, describe, parse_on, timings_of
 from poolhouse.bench.holding import _idle, said_by
 from poolhouse.bench.keep import read_back, save
 from poolhouse.bench.ops import measured_run, swept
 from poolhouse.bench.serve import NotLoaded, SmokeFailed, refused, up
 from poolhouse.bench.underway import wants_smoke
+from poolhouse.client.address import parse_url
 from poolhouse.client.settings import Request, Transport
 from poolhouse.client.tokens import CHARS_PER_TOKEN
 from poolhouse.http import ServerError
@@ -401,7 +402,7 @@ def measure_on(args: Any, named: Sequence[tuple[str, str]], *, smoke: bool,
     context = int(getattr(args, "context", 0) or 0) or None
     for name, url in named:
         label = f"{name}{getattr(args, 'label_suffix', '') or ''}-speed"
-        if not _idle(http_of(url), args):
+        if not _idle(parse_url(url)[0], args):
             return keys
         sampling = {"temperature": 0.0, **sampling_from(args), "n_predict": int(args.generate)}
         client = client_for(url, request=Request(context=context, **sampling),

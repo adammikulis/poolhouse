@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from poolhouse import sentinel
 from poolhouse.agent.confined import Options, confine
+from poolhouse.client.address import refuse_readable_key
 
 __all__ = ["FunctionTools", "McpAuthError", "McpBlocked", "McpTools", "ToolOutput", "ToolSource"]
 
@@ -163,6 +164,7 @@ class McpTools:
                 sent["Authorization"] = f"Bearer {token}"
             owner._secrets = [v for k, v in sent.items() if k.lower() in SENSITIVE]
             owner._secrets += [token] if token else []
+            refuse_readable_key(url, next(filter(None, owner._secrets), None))   # this client signs nothing: a credential goes as it is
             client = create_mcp_http_client(headers=sent)
 
             async def note(response: Any) -> None:

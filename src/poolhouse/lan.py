@@ -1,4 +1,4 @@
-"""Whether a node or daemon on this machine may listen on the network.
+"""Which host is this device's loopback, and whether a node or daemon on this machine may listen on the network.
 
 Safe by default: the network is allowed only for the installed software running on the account's real
 state root. A process under a moved state root (a worktree, a rig, a test's temporary home) or under
@@ -9,6 +9,7 @@ pytest listens on loopback alone, and a missing variable never means "open". The
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import sys
 
@@ -18,6 +19,17 @@ from poolhouse.caller import AGENT_MARKERS
 OFF_ENV = "POOLHOUSE_NODE_LAN"
 TESTS_ENV = "POOLHOUSE_LAN_TESTS"
 LAN_FLAG = "--lan"
+
+
+def loopback_host(host: str) -> bool:
+    """Whether ``host`` is this machine by name or loopback address."""
+    host = host.strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False
 
 
 def under_test() -> bool:
