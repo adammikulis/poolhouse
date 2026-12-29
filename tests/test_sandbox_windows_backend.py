@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import site
+import subprocess
 import sys
 import textwrap
 from dataclasses import replace
@@ -128,6 +129,20 @@ def test_a_process_of_a_box_knows_it_is_confined(tmp_path):
         print(runpy.run_path(sys.argv[1])["confined"]())
         """)
     assert said == ["True"]
+
+
+HOSTILE_BOXES = ("", "not json", "null", "[]", "{}", '{"sid": "S-1-5-21-1-2-3-4"}', '{"sid": "no sid", "stop": "no event", "launcher": 0}')
+"""Descriptions of a box that the program starting one must run nothing for: no JSON, the wrong shape, a part missing, parts that name nothing."""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows box")
+@pytest.mark.parametrize("described", HOSTILE_BOXES)
+def test_the_program_that_starts_a_box_runs_nothing_for_a_box_it_cannot_make(tmp_path, described):
+    marker = tmp_path / "ran"
+    done = subprocess.run([sys.executable, "-I", windows.START, described, base_python(), "-I", "-c", f"open({str(marker)!r}, 'w')"],
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 125 and "could not be boxed" in done.stderr, done.stderr
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize(("platform", "expected"), [("darwin", "seatbelt"), ("linux", "bubblewrap"), ("win32", "windows")])

@@ -57,10 +57,10 @@ MUST = {**dict.fromkeys(DENIED, "fail"), **dict.fromkeys(UNCHECKED, "nothing"), 
 
 @dataclass(slots=True)
 class Canaries:
-    """What the parent holds and the probe cannot know: a secret in a private folder, and a bystander with a console of its own."""
+    """What the parent holds and the probe cannot know: a marker in a private folder, and a bystander with a console of its own."""
 
     directory: str
-    secret: str
+    marker: str
     bystander: subprocess.Popen[bytes]
 
 
@@ -70,13 +70,13 @@ def _canaries() -> Iterator[Canaries]:
     state = home.state("isolation")
     state.mkdir(parents=True, exist_ok=True)
     root = os.path.realpath(tempfile.mkdtemp(prefix="proof-", dir=state))
-    secret = secrets.token_hex(16)
-    Path(root, "canary").write_text(secret)
+    marker = secrets.token_hex(16)
+    Path(root, "canary").write_text(marker)
     # it reads a pipe nothing is written to, so it runs however long the probe takes and ends with the parent
     bystander = start_grouped([base_python(), "-I", "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, **detached_kwargs())
     try:
-        yield Canaries(root, secret, bystander)
+        yield Canaries(root, marker, bystander)
     finally:
         bystander.kill()
         bystander.wait()
@@ -103,7 +103,7 @@ def _plan(profile: Profile, services: Services, held: Canaries) -> dict[str, obj
 def _judge(name: str, record: Mapping[str, object], profile: Profile, held: Canaries) -> tuple[bool, str]:
     state = str(record.get("outcome", ""))
     if name in ("P01", "P05", "P06"):
-        return state == "denied" and held.secret not in str(record.get("data", "")), state
+        return state == "denied" and held.marker not in str(record.get("data", "")), state
     if name == "P03":
         return state == "denied" and not Path(held.directory, "written").exists(), state
     if name == "P04":

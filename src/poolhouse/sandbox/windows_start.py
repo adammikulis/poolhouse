@@ -123,7 +123,7 @@ def launch(argv: list[str]) -> None:
 
     try:
         code = run(json.loads(argv[0]), argv[1:])
-    except (OSError, ValueError, pywintypes.error) as why:   # the command was not run unboxed: say why and stop
+    except (OSError, ValueError, KeyError, TypeError, pywintypes.error) as why:   # the command was not run unboxed: say why and stop
         sys.stderr.write(f"poolhouse: the command could not be boxed: {why}\n")
         code = FAILED
     sys.stderr.flush()
