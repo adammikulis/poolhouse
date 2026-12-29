@@ -17,6 +17,7 @@ from test_studio_producer_factory import runtime_app as _runtime_app
 from poolhouse.fleet import producer_bootstrap, producer_control, producer_process
 from poolhouse.fleet.job_records import process_started
 from poolhouse.platform import start_process
+from tests.kit.wait_helpers import wait
 
 SOURCE = str(Path(__file__).resolve().parents[1] / 'src')
 runtime_app = _runtime_app
@@ -94,16 +95,6 @@ def api(app, cookie, path, body=None):
     status, reply, _ = app.call('/ui/studio' + path, method='POST' if body is not None else 'GET', cookie=cookie, body=body)
     assert status in (200, 201), (status, reply)
     return reply
-
-
-def wait(predicate):
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        value = predicate()
-        if value:
-            return value
-        time.sleep(.01)
-    pytest.fail('The isolated software publication did not settle')
 
 
 @pytest.fixture

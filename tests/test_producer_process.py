@@ -16,15 +16,7 @@ from poolhouse import lock, maintenance, unix_socket
 from poolhouse.fleet import producer_bridge, producer_control, producer_process as process, tls
 from poolhouse.fleet.job_records import process_started
 from poolhouse.studio.store import digest
-
-
-def wait(predicate):
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(.01)
-    pytest.fail('Owned bridge did not settle')
+from tests.kit.wait_helpers import wait
 
 
 @pytest.fixture
