@@ -192,17 +192,6 @@ class _Fanout:
                         self.pending.remove(unit.id)
                 self.emit("unplaceable", unit=unit.id, reasons=refused)
 
-    def interrupt(self) -> None:
-        self.stop.set()
-        with self.lock:
-            outstanding = list(self.live.items())
-        for uid, (member, job_id) in outstanding:
-            try:
-                member.stop(job_id)
-                self.results[uid].state = "stopped"
-            except Exception:                         # noqa: BLE001
-                pass
-
     def start(self) -> list[Placement]:
         bench = {machine: score for (machine, k), score in self.rates.as_map().items()
                  if k == BENCH_KIND}
@@ -218,7 +207,15 @@ class _Fanout:
             for t in threads:
                 t.join()
         except BaseException:
-            self.interrupt()
+            self.stop.set()
+            with self.lock:
+                outstanding = list(self.live.items())
+            for uid, (member, job_id) in outstanding:
+                try:
+                    member.stop(job_id)
+                    self.results[uid].state = "stopped"
+                except Exception:                         # noqa: BLE001
+                    pass
             raise
         finally:
             self.stop.set()
