@@ -1,4 +1,4 @@
-package app.poolhouse.core.link
+package app.poolhouse.core
 
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource

@@ -1,4 +1,4 @@
-"""Attestation unit checks and native compiler cancellation ownership."""
+"""Native compiler cancellation ownership."""
 from __future__ import annotations
 
 import os
@@ -8,23 +8,15 @@ import sys
 import time
 
 import pytest
-import testunits
 
 from poolhouse.platform import start_process
 
 pytest_plugins = ["native_cargo"]
-NATIVE_TARGETS = (testunits.LIB,)
 
 
 @pytest.fixture
 def native_cargo_module(request):
     return request.config.pluginmanager.get_plugin("native_cargo")
-
-
-@pytest.mark.slow
-@pytest.mark.timeout(120, func_only=True)
-def test_phone_attestation(native_targets_built):
-    native_targets_built.run("attestation")
 
 
 @pytest.mark.parametrize("interrupted,reaped", [(False, False), (True, False), (True, True)])

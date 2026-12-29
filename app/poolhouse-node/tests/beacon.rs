@@ -125,7 +125,7 @@ fn a_device_in_no_pool_only_lists_an_open_pool_it_hears_and_joins_it_when_it_is_
 
     let heard = nearby(&b, &a.fp()).expect("the pool heard is listed for the person to choose");
     assert_eq!(heard["pool"], a.pool().as_str());
-    assert_eq!(heard["words"], poolhouse_node::phone::words(&a.fp()).as_str(), "the words the person compares are those of the device that answers");
+    assert_eq!(heard["words"], poolhouse_node::cert::words(&a.fp()).as_str(), "the words the person compares are those of the device that answers");
     assert_eq!((heard["host"].as_str(), heard["port"].as_u64()), (Some("127.0.0.1"), Some(u64::from(a.net.port))));
     b.net.join_pool(a.addr(), "", &a.fp()).unwrap();
     assert!(a.is_member(&b.fp()) && b.is_member(&a.fp()));

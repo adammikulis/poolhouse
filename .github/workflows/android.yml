@@ -1,13 +1,13 @@
 name: android
-# The phone's app (app/src-tauri built for Android): its protocol checks (app/android/core, on a real TLS socket), the model module's
+# The phone's app (app/src-tauri built for Android): its QR frame checks (app/android/core), the model module's
 # checks, Android lint and the debug APK. The build fetches the SDK packages (the NDK among them), the JDK, Gradle, the Tauri command
 # line and Rust's Android target the runner image lacks, each pinned (app/android/android_tools.py).
 on:
   push:
     branches: [main, "*dev"]
-    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
+    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
+    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:

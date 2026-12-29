@@ -24,7 +24,7 @@ impl Governed {
         let mut node = kit::node(dir.path());
         let admin = Person { key: SigningKey::from_bytes(&[1; 32]) };
         // Existing governance fixtures establish a strong charter key without claiming physical phone evidence.
-        node.persons.add_phone_key("ed25519", &admin.public(), "pool-admin", kit::grants::now_ms()).unwrap();
+        node.persons.add_claimed_key("ed25519", &admin.public(), "pool-admin", kit::grants::now_ms(), poolhouse_node::gov::keys::Claim::phone_keystore()).unwrap();
         node.set_signer(kit::gov::person(1, "pool-admin"));
         node.pool_create("fixture-pool", Policy::Secure, "").unwrap();
         let (name, token) = session(&mut node, "demo", "carrier");
