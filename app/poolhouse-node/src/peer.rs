@@ -227,6 +227,7 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
         // code like any other: it is handed the record again and nothing else changes
         ("join_exchange" | "join_confirm", _) => net.join_code_step(node, der, op, req, place),
         (_, Standing::Unknown) => Err(Error::Denied("this device is not a member of the pool".into())),
+        ("tail_key", _) => Ok(net.overlay_key(node, &fp)),
         ("members", _) => members(node, &fp, req),
         ("service_binding", _) => crate::services::peer_binding(node, req),
         ("acts", _) => crate::gov::wire::serve(node, req),

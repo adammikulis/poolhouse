@@ -1,10 +1,13 @@
 //! Reaching members over the node's own Tailscale node (`crate::tail`) when they cannot be reached directly. It only carries bytes:
 //! every connection runs the node's pinned TLS inside it and pool membership decides, whatever address or account the caller has.
 //!
+//! The founder alone makes auth keys (its app holds the Tailscale client): a device it admitted by a join code asks for one over its
+//! authenticated connection, and gets it once.
+//!
 //! State in `<state>/tailnet/`: `config.json` (the control server), `node/` (the Tailscale node's own state), `peers.json` (the
 //! tailnet address each member said it has) and the library. A device in no pool keeps none of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -24,6 +27,8 @@ use crate::tail::{Tail, TailListener, TailStream};
 const JOIN_FOR: Duration = Duration::from_secs(45);
 /// How long a dial over the tailnet may take.
 const DIAL_FOR: Duration = Duration::from_secs(20);
+/// How long a device that has just joined asks for its key: a first setup on the founder can take a while.
+const ASK_FOR: Duration = Duration::from_secs(180);
 
 #[cfg(target_os = "macos")]
 const LIBRARY: &str = "libpoolhousetail.dylib";
@@ -52,6 +57,12 @@ fn on_tailnet(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether `control` names a control server on this machine: the only one besides Tailscale's own, for tests.
+fn loopback(control: &str) -> bool {
+    let at = control.strip_prefix("http://").and_then(|rest| rest.split('/').next());
+    at.and_then(|at| at.parse::<SocketAddr>().ok()).is_some_and(|at| at.ip().is_loopback())
+}
+
 struct Running {
     tail: Arc<Tail>,
     listener: Arc<TailListener>,
@@ -64,8 +75,10 @@ pub(crate) struct Overlay {
     /// Held while the node starts or stops, so there is never more than one.
     changing: Mutex<()>,
     peers: Mutex<BTreeMap<String, IpAddr>>,
-    /// What a device joining through the open join-code window is given.
-    offer: Mutex<Option<(String, String)>>,
+    /// The devices this one admitted by a join code that have no key yet.
+    wanted: Mutex<BTreeSet<String>>,
+    /// The key and control server made for one of them, until it asks again.
+    given: Mutex<BTreeMap<String, (String, String)>>,
     /// The key and control server this device was given and has not joined with yet (its library may still be on its way).
     pending: Mutex<Option<(String, String)>>,
     interfaces_read: Mutex<Option<SystemTime>>,
@@ -74,6 +87,16 @@ pub(crate) struct Overlay {
 impl Net {
     fn overlay_dir(&self) -> Result<PathBuf> {
         Ok(tracked_node(&self.node, Source::Network)?.dir.join("tailnet"))
+    }
+
+    /// Only the person's own session on the device that founded the pool sets up the tailnet or hands out keys to it.
+    pub(crate) fn overlay_founder(&self, node: &crate::node::Node, holder: &crate::identity::Holder) -> Result<()> {
+        let person = node.boards.get(&holder.board).and_then(|h| h.names.get(&holder.name)).is_some_and(|i| i.person);
+        let founder = node.members.get(&self.me.fingerprint()).is_some_and(|d| d.by == "found");
+        if person && founder {
+            return Ok(());
+        }
+        Err(Error::Denied("only the person of the device that founded the pool sets up Tailscale".into()))
     }
 
     /// Put this device on the tailnet with `key` (empty when it already is), at `control` (empty for Tailscale's own server).
@@ -93,6 +116,9 @@ impl Net {
 
     fn overlay_start(self: &Arc<Net>, key: &str, control: &str) -> Result<Value> {
         let _changing = locked(&self.overlay.changing)?;
+        if !(control.is_empty() || loopback(control)) {
+            return Err(Error::Denied("only Tailscale's own control server is used".into()));
+        }
         if let Some(running) = locked(&self.overlay.running)?.as_ref() {
             return Ok(json!({"address": running.address.to_string()}));
         }
@@ -157,7 +183,7 @@ impl Net {
             if let Ok(mut peers) = self.overlay.peers.lock() {
                 peers.clear();
             }
-            for file in ["config.json", "peers.json", "oauth.json"] {
+            for file in ["config.json", "peers.json"] {
                 let _ = std::fs::remove_file(dir.join(file));
             }
             let _ = std::fs::remove_dir_all(dir.join("node"));
@@ -233,29 +259,72 @@ impl Net {
         json!(known)
     }
 
-    pub(crate) fn overlay_offer(&self, key: &str, control: &str) {
-        if let Ok(mut offer) = self.overlay.offer.lock() {
-            *offer = (!key.is_empty()).then(|| (key.to_string(), control.to_string()));
+    /// What the founder's app has to do: the devices waiting for a key, and the tailnet addresses of members no longer in the pool,
+    /// whose devices it deletes from the tailnet.
+    pub(crate) fn overlay_status(&self, node: &crate::node::Node) -> Value {
+        let wanted: Vec<String> = self.overlay.wanted.lock().map(|w| w.iter().filter(|f| node.members.is_active(f)).cloned().collect()).unwrap_or_default();
+        let peers = self.overlay.peers.lock().map(|p| p.clone()).unwrap_or_default();
+        let held: BTreeSet<IpAddr> = peers.iter().filter(|(f, _)| node.members.is_active(f)).map(|(_, a)| *a).collect();
+        let gone: Vec<String> = peers.iter().filter(|(f, a)| !node.members.is_active(f) && !held.contains(a)).map(|(_, a)| a.to_string()).collect();
+        let held: Vec<String> = held.iter().map(ToString::to_string).collect();
+        json!({"tailnet_wanted": wanted, "tailnet_gone": gone, "tailnet_held": held})
+    }
+
+    /// The key the founder's app made for the device `fp`, which this device admitted; or why there is none.
+    pub(crate) fn overlay_give(&self, node: &mut crate::node::Node, fp: &str, key: &str, control: &str, why: &str) -> Result<Value> {
+        node.facts.tailnet_error = why.to_string();
+        if key.is_empty() {
+            return Ok(json!({}));
+        }
+        if !node.members.is_active(fp) || !locked(&self.overlay.wanted)?.remove(fp) {
+            return Err(Error::Denied("no device admitted here waits for a key under that fingerprint".into()));
+        }
+        locked(&self.overlay.given)?.insert(fp.to_string(), (key.to_string(), control.to_string()));
+        Ok(json!({}))
+    }
+
+    /// A device has just proved the join code: a founder that is on the tailnet says so in its grant and waits to give it a key.
+    pub(crate) fn overlay_admitted(&self, node: &crate::node::Node, fp: &str, grant: &mut Value) {
+        let founder = node.members.get(&self.me.fingerprint()).is_some_and(|d| d.by == "found");
+        if founder && node.dir.join("tailnet").join("config.json").is_file() {
+            if let Ok(mut wanted) = self.overlay.wanted.lock() {
+                wanted.insert(fp.to_string());
+                grant["tailnet"] = json!(true);
+            }
         }
     }
 
-    /// Put into the grant of a device that proved the code what it joins the tailnet with; the key is handed over once.
-    pub(crate) fn overlay_grant(&self, node: &crate::node::Node, grant: &mut Value) {
-        if let Some((key, control)) = self.overlay.offer.lock().ok().and_then(|mut o| o.take()) {
-            grant["tailnet"] = json!({"key": key, "control": control});
-            grant["tails"] = self.overlay_known(node);
+    /// The answer to a member that asks for its key: the key once, else whether one is still coming.
+    pub(crate) fn overlay_key(&self, node: &crate::node::Node, fp: &str) -> Value {
+        if let Some((key, control)) = self.overlay.given.lock().ok().and_then(|mut g| g.remove(fp)) {
+            return json!({"key": key, "control": control, "tails": self.overlay_known(node), "tail": self.overlay_own()});
         }
+        json!({"wait": self.overlay.wanted.lock().is_ok_and(|w| w.contains(fp))})
     }
 
-    /// Join the tailnet with what a grant carries, without making the join wait for it.
-    pub(crate) fn overlay_take(&self, from: &str, grant: &Value) {
-        let given = &grant["tailnet"];
-        let (Some(key), Some(net)) = (given["key"].as_str(), self.this.get().and_then(Weak::upgrade)) else { return };
-        if let Ok(node) = tracked_node(&self.node, Source::Network) {
-            self.overlay_learn(&node, from, grant);
-        }
-        let (key, control) = (key.to_string(), given["control"].as_str().unwrap_or("").to_string());
-        let _ = std::thread::Builder::new().name("tail-start".into()).spawn(move || net.overlay_join(&key, &control));
+    /// After a join whose grant says the founder is on the tailnet: ask it for this device's key, without making the join wait.
+    pub(crate) fn overlay_ask(&self, founder: &str, addr: SocketAddr, grant: &Value) {
+        let (true, Some(net)) = (grant["tailnet"] == true, self.this.get().and_then(Weak::upgrade)) else { return };
+        let founder = founder.to_string();
+        let _ = std::thread::Builder::new().name("tail-key".into()).spawn(move || {
+            let began = Instant::now();
+            while began.elapsed() < ASK_FOR && !net.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let answer = net.reach(&founder, Some(addr), false).and_then(|(mut c, _)| c.call(&json!({"op": "tail_key"})));
+                if let Ok(answer) = answer {
+                    if let Some(key) = answer["key"].as_str() {
+                        if let Ok(node) = tracked_node(&net.node, Source::Network) {
+                            net.overlay_learn(&node, &founder, &answer);
+                        }
+                        let _ = net.overlay_join(key, answer["control"].as_str().unwrap_or(""));
+                        return;
+                    }
+                    if answer["wait"] != true {
+                        return;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
     }
 
     /// A connection to the member `fp` with its certificate pinned: directly at `addr`, else over the tailnet. The address it was

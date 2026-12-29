@@ -107,16 +107,17 @@
     const link = (path, text) => el("a", { href: `https://login.tailscale.com/admin/${path}`, target: "_blank", rel: "noopener" }, text);
     return el("div", { class: "group", id: "pool-away-form", hidden: true },
       el("h3", {}, "Reach devices away from home"),
-      el("div", { class: "hint" }, "Do this once, on the device that founded the pool. Devices you add afterwards reach each other from other networks, with nothing to install or sign in to."),
+      el("div", { class: "hint" }, "Do this once, on the device that founded the pool. Devices you add with a code afterwards reach each other from other networks, with nothing to install or sign in to."),
       pool.tailnet ? el("div", { class: "ok" }, `Connected: this device is at ${pool.tailnet}.`) : null,
       pool.tailnet_error ? el("div", { class: "err" }, pool.tailnet_error) : null,
       el("ol", {},
         el("li", {}, "Sign in to Tailscale (a free account) at ", link("machines", "the admin console"), "."),
-        el("li", {}, "Open ", link("acls/file", "Access controls"), " and add this to the policy, then save: ",
-          el("code", {}, '"tagOwners": {"tag:poolhouse": ["autogroup:admin"]}')),
-        el("li", {}, "Open ", link("settings/oauth", "Trust credentials"), " (OAuth clients), create an OAuth client with write access to auth keys, and choose the tag ",
+        el("li", {}, "Open ", link("acls/file", "Access controls"), ". Add the tag, and replace the rule whose source is \"*\" (it lets every device reach every device) with the two below. Your own devices keep full access; the pool's devices reach only each other, on the pool's port. If your policy uses \"acls\", change that rule's source the same way. Then save:",
+          el("pre", {}, '"tagOwners": {"tag:poolhouse": ["autogroup:admin"]},\n"grants": [\n  {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},\n  {"src": ["tag:poolhouse"], "dst": ["tag:poolhouse"], "ip": ["tcp:7447"]}\n]')),
+        el("li", {}, "If an SSH rule or a server of yours tagged otherwise uses \"*\", give it the source it needs: no key is made while a pool device could reach more."),
+        el("li", {}, "Open ", link("settings/oauth", "Trust credentials"), " (OAuth clients), create an OAuth client that writes auth keys and devices and reads the policy file, with the tag ",
           el("code", {}, "tag:poolhouse"), "."),
-        el("li", {}, "Copy the client ID and client secret here. The secret stays in a private file on this device.")),
+        el("li", {}, "Copy the client ID and client secret here. The secret is kept under this device's keystore.")),
       el("label", { for: "pool-tailscale-id" }, "client ID"), id,
       el("label", { for: "pool-tailscale-secret" }, "client secret"), secret, save, note);
   }

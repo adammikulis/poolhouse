@@ -2691,15 +2691,15 @@
    "note": ""
   },
   {
-   "id": "egress:pool_tailscale.py:_post",
+   "id": "egress:pool_tailscale.py:_ask",
    "kind": "egress",
-   "source": "pool_tailscale.py:_post",
+   "source": "pool_tailscale.py:_ask",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
    "tests": [
     "tests/test_pool_tailscale.py::test_a_wrong_secret_is_refused_without_repeating_it_and_is_not_kept",
-    "tests/test_pool_tailscale.py::test_the_client_is_kept_private_and_makes_one_off_tagged_keys"
+    "tests/test_pool_tailscale.py::test_the_client_is_kept_under_the_keystore_and_makes_one_off_tagged_keys"
    ],
    "note": "The destination is Tailscale's fixed API with redirects off; a refusal whose reply repeats the secret is not passed on."
   },
@@ -3843,9 +3843,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:api/pool.py:add_device",
+   "id": "human:api/pool.py:set_up_tailscale",
    "kind": "human",
-   "source": "api/pool.py:add_device",
+   "source": "api/pool.py:set_up_tailscale",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -3858,9 +3858,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:api/pool.py:set_up_tailscale",
+   "id": "human:api/pool.py:tend_tailscale",
    "kind": "human",
-   "source": "api/pool.py:set_up_tailscale",
+   "source": "api/pool.py:tend_tailscale",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",

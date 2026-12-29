@@ -95,7 +95,7 @@ impl Net {
         node.enrol_device(der, &name, "join-code", w.by_yes)?;
         let mut grant = peer::record_json(node, &fp)?;
         grant["v"] = json!(1);
-        self.overlay_grant(node, &mut grant);
+        self.overlay_admitted(node, &fp, &mut grant);
         let grant = grant.to_string().into_bytes();
         *window = None;
         node.facts.join_code_until_ms = 0;
@@ -158,12 +158,12 @@ impl Net {
         }
         let grant: Value = serde_json::from_slice(&grant)?;
         self.adopt(&c, &grant, addr)?;
-        self.overlay_take(&c.fingerprint, &grant);
+        self.overlay_ask(&c.fingerprint, addr, &grant);
         let ask = peer::hello_request(&*tracked_node(&self.node, Source::Network)?);
         if let Ok(hello) = c.call(&ask) {
             tracked_node(&self.node, Source::Network)?.observe_build(&c.fingerprint, &hello);
         }
-        Ok(json!({"pool": grant["pool"], "peer": c.fingerprint, "approved": self.approved_words()?, "tailnet": grant["tailnet"].is_object()}))
+        Ok(json!({"pool": grant["pool"], "peer": c.fingerprint, "approved": self.approved_words()?, "tailnet": grant["tailnet"] == true}))
     }
 
     /// How the pool this device is in approves a change, in the words the joiner's screen shows (a pool approved by a typed yes says so plainly).

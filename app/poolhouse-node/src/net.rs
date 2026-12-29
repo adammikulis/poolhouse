@@ -715,7 +715,7 @@ impl Net {
         match parsed {
             Ok(c) if NETWORK.contains(&c.method.as_str()) => respond(request, self.network(&c, peer)),
             Ok(c) if c.method == "pool_status" => match tracked_node(&self.node, Source::Network) {
-                Ok(mut n) => respond(request, n.gov_tick().map(|_| merged(n.pool_status(), self.network_facts(n.members.can_join_other())))),
+                Ok(mut n) => respond(request, n.gov_tick().map(|_| merged(merged(n.pool_status(), self.overlay_status(&n)), self.network_facts(n.members.can_join_other())))),
                 Err(error) => respond(request, Err(error)),
             },
             _ => {
@@ -752,9 +752,7 @@ impl Net {
                 let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::AddDevice).map_err(activity_error)?;
                 let by_yes = self.allow_join(c, peer)?;
                 let ttl_s = c.params.get("ttl_s").and_then(Value::as_u64).unwrap_or(120);
-                let made = self.open_window(text("passphrase"), ttl_s, c.params.get("presigned") == Some(&Value::Bool(true)), by_yes, op)?;
-                self.overlay_offer(text("tail_key"), text("tail_control"));
-                Ok(made)
+                self.open_window(text("passphrase"), ttl_s, c.params.get("presigned") == Some(&Value::Bool(true)), by_yes, op)
             }),
             "join_pool" => self.admitted(Source::Network, EffectFlow::Join, |op| {
                 let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::Join).map_err(activity_error)?;
@@ -766,12 +764,19 @@ impl Net {
             "tail_join" => {
                 let mut node = tracked_node(&self.node, Source::Network)?;
                 let holder = crate::poolapi::session_from(&mut node, &c.token, peer)?;
+                self.overlay_founder(&node, &holder)?;
                 node.record_event("tailnet_join", &holder.name, "")?;
                 drop(node);
                 let net = self.this.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid("the network is stopping".into()))?;
                 net.overlay_join(text("key"), text("control"))
             }
             "service_authorize" => self.authorize_service(text("fingerprint")),
+            "tail_give" => {
+                let mut node = tracked_node(&self.node, Source::Network)?;
+                let holder = crate::poolapi::session_from(&mut node, &c.token, peer)?;
+                self.overlay_founder(&node, &holder)?;
+                self.overlay_give(&mut node, text("fingerprint"), text("key"), text("control"), text("error"))
+            }
             _ => Err(Error::Invalid("unknown network method".into())),
         }
     }
@@ -796,8 +801,6 @@ impl Net {
         let mut args = c.params.clone();
         args.remove("ticket");
         let window = args.remove("window");
-        args.remove("tail_key");
-        args.remove("tail_control");
         node.spend_op(&by, ticket, &c.method, &args)?;
         match window.filter(|_| c.method == "add_device") {
             Some(act) => {

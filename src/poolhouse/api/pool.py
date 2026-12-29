@@ -8,10 +8,13 @@ shares that board with it (`share`). A member is removed with `remove`. See docs
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import os
 import re
 import socket
+import threading
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -32,6 +35,7 @@ from poolhouse.board import computer_key, founding, person_key
 from poolhouse.board.client import Client, NodeError
 from poolhouse.fleet.onboard.lan import primary_ip
 from poolhouse.fleet.onboard.signing import KeyStoreError
+from poolhouse.log import warn
 
 __all__ = [
     "Capacity",
@@ -195,7 +199,7 @@ def status() -> Pool:
                 tuple(_member(m) for m in raw.get("members", [])), "governed" if gov.get("mode") == "governed" else "unfounded",
                 str(gov.get("name") or ""), _missing(gov), _words(str(raw["fingerprint"])),
                 tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""), str(raw.get("tailnet") or ""), str(raw.get("tailnet_error") or ""),
-                pool_tailscale.configured(node_health.default_state()))
+                pool_tailscale.configured())
 
 
 def _words(fingerprint: str) -> str:
@@ -242,13 +246,6 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
     except founding.Refusal as refused:
         if refused.needs != "none":
             raise  # without a ticket the node decides on the call itself
-    tailnet_error = ""
-    state = node_health.default_state()
-    if pool_tailscale.configured(state):
-        try:  # the key the new device signs in to Tailscale with travels inside its join
-            params["tail_key"], params["tail_control"] = pool_tailscale.mint(state)
-        except errors.Error as err:
-            tailnet_error = str(err)
     try:
         made = dict(_node.call("add_device", params, token=session.token))
     except errors.NotRunning:
@@ -256,7 +253,7 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
     except errors.Error as err:
         raise founding.Refusal(str(err).removeprefix("denied: "), needs="none", then="ask-owner") from None
     here = status()
-    return {**made, "addresses": _shown_addresses(here.listening), "policy": here.policy, "tailnet_error": tailnet_error}
+    return {**made, "addresses": _shown_addresses(here.listening), "policy": here.policy}
 
 
 def _shown_addresses(listening: str) -> list[str]:
@@ -346,14 +343,63 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
 
 
 def set_up_tailscale(client_id: str, secret: str) -> dict[str, object]:
-    """The founder's one-time Tailscale setup: keep the OAuth client and put this device on the tailnet. Returns its tailnet ``address``."""
+    """The founder's one-time Tailscale setup, the person's alone: keep the OAuth client and put this device on the tailnet. Returns
+    its tailnet ``address``."""
+    person = None if caller.marked() else _node.person_session()
+    if person is None:
+        raise founding.Refusal("Tailscale is set up by the person, in Poolhouse's own window.", needs="device", then="stop")
     if status().governance != "governed":
         raise errors.Error("Make a pool on this device first.")
-    state = node_health.default_state()
-    pool_tailscale.ensure_library(state)
-    pool_tailscale.save(state, client_id, secret)
-    key, control = pool_tailscale.mint(state)
-    return dict(_node.call("tail_join", {"key": key, "control": control}, token=_node.session().token))
+    pool_tailscale.ensure_library(node_health.default_state())
+    port = _pool_port(_node.call("pool_status"))
+    pool_tailscale.save(client_id, secret, port=port)
+    return dict(_node.call("tail_join", {"key": pool_tailscale.mint(port)}, token=person.token))
+
+
+def keep_tailscale() -> None:
+    """The daemon's keeper of `tend_tailscale`: run it every two seconds while the daemon runs."""
+    threading.Thread(target=_tend_for_ever, name="tailnet", daemon=True).start()
+
+
+def _tend_for_ever() -> None:
+    removed: set[str] = set()
+    said = ""
+    while True:
+        time.sleep(2)
+        try:
+            tend_tailscale(removed)
+            said = ""
+        except (errors.Error, OSError, ValueError) as exc:  # one failed turn must not end the work
+            if str(exc) != said:
+                said = str(exc)
+                warn(f"tailnet: {said}")
+
+
+def _pool_port(raw: dict) -> int:
+    port = str(raw.get("listen") or "").rpartition(":")[2]
+    return int(port) if port.isdigit() else DEFAULT_PORT
+
+
+def tend_tailscale(removed: set[str] | None = None) -> None:
+    """The founder's standing Tailscale work, run by its app: give each device it admitted its key, delete the devices of members no
+    longer in the pool from the tailnet (``removed`` collects the addresses done), and forget the client on a device out of its pool."""
+    if not pool_tailscale.configured() or (person := _node.person_session()) is None:
+        return
+    raw = _node.call("pool_status")
+    me = str(raw.get("fingerprint"))
+    if not any(m.get("fingerprint") == me and m.get("status") == "active" and m.get("by") == "found" for m in raw.get("members", [])):
+        pool_tailscale.forget()
+        return
+    for device in raw.get("tailnet_wanted", []):
+        try:
+            give = {"key": pool_tailscale.mint(_pool_port(raw))}
+        except errors.Error as err:
+            give = {"error": str(err)}
+        _node.call("tail_give", {"fingerprint": device, **give}, token=person.token)
+    gone = set(raw.get("tailnet_gone", [])) - (removed or set())
+    pool_tailscale.remove_devices(gone)
+    if removed is not None:
+        removed |= gone
 
 
 def found(name: str | None = None, policy: str = "secure", *, admin: founding.Admin | None = None) -> Founding:
@@ -441,7 +487,13 @@ def renew() -> Member:
 
 
 def leave() -> dict[str, object]:
-    """Leave the pool this device is in: the node forgets it and this device becomes a pool of one."""
+    """Leave the pool this device is in: the node forgets it and this device becomes a pool of one. The founder's Tailscale devices of
+    the pool are deleted from the tailnet first and its client forgotten; a tailnet that does not answer does not stop the leaving."""
+    if pool_tailscale.configured():
+        raw = _node.call("pool_status")
+        with contextlib.suppress(errors.Error):
+            pool_tailscale.remove_devices({str(a) for a in [*raw.get("tailnet_gone", []), *raw.get("tailnet_held", []), raw.get("tailnet")] if a})
+        pool_tailscale.forget()
     return dict(_node.call("pool_leave", token=_node.session().token))
 
 

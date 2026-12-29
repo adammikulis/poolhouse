@@ -10,9 +10,9 @@ a local network.
 |---|---|
 | The library `app/poolhouse-tail` (`tsnet` with a C interface): macOS, Windows, Android, Linux | built by `tail_build.py`, and by the node's setup the first time it is wanted |
 | The founder's one-time setup, a screen on the Pool tab ("Reach devices away from home") | built (`poolhouse.pool_tailscale`); not tried with a real account |
-| The join handing over a one-off auth key | built: minted when the founder opens a join window, sealed in the join-code grant |
+| The join handing over a one-off auth key | built: minted after the founder accepts the join, collected once |
 | Members reached over the tailnet when a direct dial fails, both ways, with the node's pinned TLS inside | built (`app/poolhouse-node/src/net/overlay.rs`); tested with two nodes and a control server on loopback |
-| A removed member loses the path; a device that leaves its pool deletes its node and, on the founder, the client secret | built and tested |
+| A removed member loses the path; a device that leaves its pool deletes its node; the founder deletes the tailnet device | built and tested |
 | The Android app carrying the library and handing it the network interfaces | built into the APK build; see Not covered |
 | Go licence notices | `tail_build.py` writes `NOTICES.txt` beside each library; it ships with the library and in the APK's assets |
 | A real account, two real networks, a real phone | not tried |
@@ -44,13 +44,19 @@ person involved. Somebody has to be able to make auth keys, and that takes the f
 Once, on the founder (Pool, Reach devices away from home):
 
 1. Sign in to Tailscale (a free account; any of its identity providers).
-2. In the admin console's Access controls, add `"tagOwners": {"tag:poolhouse": ["autogroup:admin"]}` to the policy.
-3. Under Trust credentials (OAuth clients), create an OAuth client with write access to auth keys for that tag, and paste its
-   client ID and secret into Poolhouse. Creating one needs the Owner, Admin, Network admin or IT admin role, which a person's own tailnet gives them.
+2. In the admin console's Access controls, add the tag and replace the default rule (source `*`, every device reaches every
+   device) with these two, so the owner's own devices keep full access and a pool device reaches only other pool devices on the
+   pool's port:
+   `"tagOwners": {"tag:poolhouse": ["autogroup:admin"]}`, `{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]}`,
+   `{"src": ["tag:poolhouse"], "dst": ["tag:poolhouse"], "ip": ["tcp:7447"]}`.
+3. Under Trust credentials (OAuth clients), create an OAuth client that writes auth keys and devices and reads the policy
+   file, with that tag, and paste its client ID and secret into Poolhouse. Creating one needs the Owner, Admin, Network admin or IT admin role, which a person's own tailnet gives them.
 
-Then, for every device that joins, nothing: the founder mints a one-off, pre-approved key tagged `tag:poolhouse` (valid 15
-minutes) and hands it over inside the join, on the connection the join code already protects. The device starts its node with it.
-Tagged devices have key expiry off by default, so a phone is not asked to sign in again after 180 days.
+Before any key, the founder reads the policy through the API and makes none while a rule lets a tagged device reach more than
+that; the screen says which rule. Then, for every device that joins with a code, nothing: once the founder has accepted the join
+it mints a one-off, pre-approved key tagged `tag:poolhouse` (usable for 5 minutes), which the new device collects once over its
+authenticated connection. When a member is removed or leaves, the founder deletes its device from the tailnet; when the founder
+leaves, it deletes the pool's devices and forgets the client. The founder's app does this while it runs.
 
 Without the setup the pool works as before: members reach each other on the networks they share.
 
@@ -67,7 +73,7 @@ A new tailnet lets all its devices reach each other; a tailnet with its own acce
 | What | Where |
 |---|---|
 | Each device's Tailscale node key and state | a folder of its own under Poolhouse's state, made with mode 0700; on Android, the app's private files |
-| The OAuth client ID and secret | the founder only, `tailnet/oauth.json` of the node's state (mode 0600); sent only to Tailscale's API, never logged |
+| The OAuth client ID and secret | the founder only, wrapped under the OS keystore like other stored credentials; sent only to Tailscale's API, never logged |
 | An auth key | not stored: passed in memory through the join into the node |
 
 The library blanks `TS_` and `TSNET_` environment variables, so an installed Tailscale or an inherited key cannot redirect it,
@@ -78,8 +84,8 @@ drops Tailscale's log messages (they can carry the sign-in link), turns log uplo
 
 The node exists only to reach the pool. It listens on the tailnet on the port members connect to and nothing else; `tsnet` refuses
 ports nothing listens on. Every connection runs the node's own TLS with pinned certificates inside it, and membership decides,
-whatever Tailscale account or tag the caller has. Removing a member from the pool ends its access at once. Its machine stays
-listed in the tailnet until removed in the admin console (an OAuth client with device access could do it; not built). Nothing
+whatever Tailscale account or tag the caller has. Removing a member from the pool ends its access at once. The founder's app then deletes
+its machine from the tailnet. Nothing
 may admit a caller for its tailnet address.
 
 ## Not covered

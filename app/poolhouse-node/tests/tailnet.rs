@@ -22,12 +22,20 @@ fn a_member_that_cannot_be_dialed_is_reached_over_the_tailnet_until_it_is_remove
     }
     a.found_if_unfounded();
     a.ok("tail_join", "", &a.token, json!({"key": key, "control": control}));
-    // the join is the joiner's only sign-in: its key arrives in the grant
-    let code = a.ok("add_device", "", &a.token, json!({"tail_key": key, "tail_control": control}))["code"].clone();
+    // no key leaves the founder for anything but a join it accepted, and none of another session's asking
+    let other = a.session("demo", "helper").1;
+    assert_eq!(a.call("tail_join", "", &other, json!({"key": key, "control": control}))["ok"], false);
+    assert_eq!(a.call("tail_give", "", &a.token, json!({"fingerprint": b.fp(), "key": key, "control": control}))["ok"], false);
+    assert_eq!(a.call("tail_join", "", &a.token, json!({"key": key, "control": "https://control.example"}))["ok"], false);
+    let code = a.ok("add_device", "", &a.token, json!({}))["code"].clone();
     b.ok("join_pool", "", &b.token, json!({"host": "127.0.0.1", "port": a.net.port, "passphrase": code}));
     kit::govnode::grant(&b, "demo", &b.token, &[]);
     a.share_demo(&b);
     b.share_demo(&a);
+    // the joiner's only sign-in is the join: the founder gives its admitted fingerprint one key
+    assert_eq!(a.status()["tailnet_wanted"], json!([b.fp()]));
+    a.ok("tail_give", "", &a.token, json!({"fingerprint": b.fp(), "key": key, "control": control}));
+    assert_eq!(a.call("tail_give", "", &a.token, json!({"fingerprint": b.fp(), "key": key, "control": control}))["ok"], false);
     // everything b holds, from the start of each log
     let held = |text: &str| {
         let all = b.ok("read", "demo", &b.token, json!({"since": {}, "limit": 1000}));
@@ -51,6 +59,7 @@ fn a_member_that_cannot_be_dialed_is_reached_over_the_tailnet_until_it_is_remove
     }
 
     a.ok("member_remove", "", &a.token, json!({"fingerprint": b.fp()}));
+    assert_eq!(a.status()["tailnet_gone"], json!([b.status()["tailnet"]]), "the founder is told which device to delete");
     a.say("demo", &writer, "after the removal");
     assert_eq!(b.net.sync_once(true).unwrap(), 0, "{}", b.status());
     assert!(!held("after the removal"));
