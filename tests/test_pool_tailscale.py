@@ -5,9 +5,13 @@ The API here is a stand-in on loopback that answers as Tailscale's endpoints do;
 from __future__ import annotations
 
 import json
+import re
+import runpy
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -169,3 +173,61 @@ def test_only_the_founder_s_device_sets_tailscale_up(monkeypatch):
     with pytest.raises(errors.Error, match="founded this pool"):
         pool.set_up_tailscale("id-1", SECRET)
     assert not pool_tailscale.configured()
+
+
+LIBRARY = {"win32": "poolhousetail.dll", "darwin": "libpoolhousetail.dylib"}.get(sys.platform, "libpoolhousetail.so")
+
+
+NOTICES = "the licence texts of this release"
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    """This process as a packaged app runs: frozen, unpacked into a folder that holds what the app carries, and no building."""
+    unpacked = tmp_path / "unpacked"
+    (unpacked / "tailnet").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
+    monkeypatch.setattr(pool_tailscale.subprocess, "run", lambda *args, **kwargs: pytest.fail(f"a packaged app built something: {args}"))
+    return unpacked / "tailnet"
+
+
+def carries(bundle, library: bytes) -> None:
+    (bundle / LIBRARY).write_bytes(library)
+    (bundle / "NOTICES.txt").write_text(NOTICES, encoding="utf-8")
+
+
+def test_a_packaged_app_uses_the_library_it_carries_and_an_upgrades_replaces_it(bundle, tmp_path):
+    state = tmp_path / "state"
+    carries(bundle, b"the library of this release")
+    pool_tailscale.ensure_library(state)
+    assert (state / "tailnet" / LIBRARY).read_bytes() == b"the library of this release"
+    assert (state / "tailnet" / "NOTICES.txt").read_text(encoding="utf-8") == NOTICES
+    carries(bundle, b"the library of the next release")
+    pool_tailscale.ensure_library(state)
+    assert (state / "tailnet" / LIBRARY).read_bytes() == b"the library of the next release"
+
+
+def test_a_packaged_app_without_the_library_says_so_and_builds_nothing(bundle, tmp_path):
+    with pytest.raises(errors.Error, match="carries no Tailscale library: install it again"):
+        pool_tailscale.ensure_library(tmp_path / "state")
+
+
+@pytest.mark.parametrize("carried", [None, b"not a library"])
+def test_the_check_of_a_packaged_app_fails_when_the_library_is_absent_or_does_not_load(carried, bundle):
+    if carried:
+        carries(bundle, carried)
+    done = runpy_the_module()
+    assert done.startswith("tailnet: ") and ("install it again" in done if carried is None else LIBRARY in done), done
+
+
+def runpy_the_module() -> str:
+    """`poolhouse-headless -m poolhouse.pool_tailscale` as the frozen entry point runs it; what it exits with."""
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_module("poolhouse.pool_tailscale", run_name="__main__")
+    return str(ended.value.code)
+
+
+def test_the_check_asks_the_library_for_every_function_the_node_loads():
+    loader = (Path(__file__).resolve().parents[1] / "app" / "poolhouse-node" / "src" / "tail.rs").read_text(encoding="utf-8")
+    assert set(pool_tailscale.LOADED) == set(re.findall(r'symbol!\(b"ph_tail_(\w+)\\0"\)', loader))

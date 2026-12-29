@@ -8,13 +8,14 @@ a local network.
 
 | Part | State |
 |---|---|
-| The library `app/poolhouse-tail` (`tsnet` with a C interface): macOS, Windows, Android, Linux | built by `tail_build.py`, and by the node's setup the first time it is wanted |
+| The library `app/poolhouse-tail` (`tsnet` with a C interface): macOS, Windows, Android, Linux | built by `tail_build.py`; the packaged app carries it; an installed wheel builds it the first time it is wanted |
+| The release build failing when a bundle's library is absent or does not load | built (`packaging/bundle_check.py`, `packaging/windows_proof.py`) |
 | The founder's one-time setup, a screen on the Pool tab ("Reach devices away from home") | built (`poolhouse.pool_tailscale`); not tried with a real account |
 | The join handing over a one-off auth key | built: minted after the founder accepts the join, collected once |
 | Members reached over the tailnet when a direct dial fails, both ways, with the node's pinned TLS inside | built (`app/poolhouse-node/src/net/overlay.rs`); tested with two nodes and a control server on loopback |
 | A removed member loses the path; a device that leaves its pool deletes its node; the founder deletes the tailnet device | built and tested |
 | The Android app carrying the library and handing it the network interfaces | built into the APK build; see Not covered |
-| Go licence notices | `tail_build.py` writes `NOTICES.txt` beside each library; it ships with the library and in the APK's assets |
+| Go licence notices | `tail_build.py` writes `NOTICES.txt` beside each library; it ships with the library, in the APK's assets, and as `tailscale-notices.txt` beside and inside the desktop app |
 | A real account, two real networks, a real phone | not tried |
 
 A device reached over the tailnet was added on the same network or by an address it could already reach: joining from away is not
@@ -101,7 +102,10 @@ may admit a caller for its tailnet address.
   accepted; TLS runs end to end inside it.
 * Guests and phones that are not pool members are not addressed here.
 * A stolen OAuth secret mints keys for `tag:poolhouse` until revoked in the admin console.
-* The Windows library has not been loaded on Windows, and the Android library has not run in the app on an emulator or phone.
+* No packaged desktop app has joined a tailnet: the release build loads the library and lists the interfaces, no more. The
+  Android library has not run in the app on an emulator or phone.
+* An installed wheel fetches Go (and Zig on Windows) to build the library, so it needs a download source. No Go is pinned for
+  an Intel Mac or for Linux on arm64.
 * Which Tailscale plans include OAuth clients was not confirmed from their documentation.
 
 ## What the library does on Android

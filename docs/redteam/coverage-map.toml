@@ -24,7 +24,7 @@ note = "The destination is Tailscale's fixed API with redirects off; a refusal w
 match = ["spawn:pool_tailscale.py:ensure_library"]
 status = "covered"
 tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
-note = "The argument list is this interpreter, the source tree's own build script and a target chosen from a fixed table by the operating system; no text from outside reaches it."
+note = "The argument list is this interpreter, the build script of the installed wheel or the source tree, the word host and a temporary folder this process made; no text from outside reaches it. A packaged app builds nothing."
 
 [[group]]
 match = ["handler:fleet/tls.py:_ExactSocket"]

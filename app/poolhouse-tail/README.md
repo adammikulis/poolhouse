@@ -6,12 +6,19 @@ The design is [docs/tailscale.md](../../docs/tailscale.md). Tailscale carries th
 
 ```
 python app/poolhouse-tail/tail_build.py macos-arm64 android-arm64 windows-amd64 linux-amd64
+python app/poolhouse-tail/tail_build.py host --out <folder>                          # this computer's, into a folder
 python app/poolhouse-tail/tail_build.py test                                      # offline, against a test control server
 python app/poolhouse-tail/harness/load.py app/poolhouse-tail/out/macos-arm64/libpoolhousetail.dylib
 python app/poolhouse-tail/harness/android.py --adb <adb> --serial <serial>
 ```
 
 The two harnesses ask Tailscale's control server for a sign-in link and sign in to nothing.
+
+## How it reaches a device
+
+`packaging/build.py --bundle` builds this computer's library and the daemon carries it with its notices; the release build asks
+every bundled daemon to load it (`packaging/bundle_check.py`, `packaging/windows_proof.py`). The wheel carries this source and
+`android_tools.py` in `poolhouse/_tail`, and `poolhouse.pool_tailscale` builds the library from it the first time it is wanted.
 
 ## The C interface
 

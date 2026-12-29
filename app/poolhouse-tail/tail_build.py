@@ -1,6 +1,7 @@
 """The build of the Tailscale library (`tsnet` as a C shared library) for the systems the pool node runs on.
 
     python app/poolhouse-tail/tail_build.py macos-arm64 android-arm64 windows-amd64
+    python app/poolhouse-tail/tail_build.py host --out DIR        this computer's library and notices, into DIR
     python app/poolhouse-tail/tail_build.py test                 the Go tests, offline against a control server in the test
     python app/poolhouse-tail/tail_build.py go -- ARGS...        the pinned Go, in this module, with this build's environment
 
@@ -8,6 +9,8 @@ Beside each library it writes `NOTICES.txt`, the licence texts of everything lin
 Go and Zig (the C compiler for Windows) are pinned releases checked against their SHA-256, fetched the first time into the
 build's own folder; Go's modules are held to `go.sum`. Nothing is written to the person's Go, shell or configuration files. The
 Android NDK is the newest one already on the computer, used as it is.
+
+An installed wheel carries this script, the Go source and `android_tools.py` in `poolhouse/_tail` (pyproject.toml).
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path[:0] = [str(ROOT / "app" / "android"), str(ROOT / "src")]
+sys.path[:0] = [str(HERE), str(ROOT / "app" / "android"), str(ROOT / "src")]  # HERE: a wheel carries android_tools.py beside this
 
 import android_tools as tools  # noqa: E402
 
@@ -42,6 +45,8 @@ LIBRARIES = {"macos-arm64": ("darwin", "arm64", "libpoolhousetail.dylib"),
              "linux-amd64": ("linux", "amd64", "libpoolhousetail.so"),
              "android-arm64": ("android", "arm64", "libpoolhousetail.so"),
              "windows-amd64": ("windows", "amd64", "poolhousetail.dll")}
+HOST = {"darwin": "macos-arm64", "linux": "linux-amd64", "win32": "windows-amd64"}
+"""The target `host` names on each system."""
 JOBS = 3
 
 
@@ -63,13 +68,14 @@ def pinned(releases: dict[tuple[str, str], tools.Archive], name: str, home: Path
 
 
 def environment(env: dict[str, str], home: Path, go: Path, refused: str) -> dict[str, str]:
-    """What Go runs with: every file it writes under `home`, none of the person's Go settings, and no download when `refused`."""
+    """What Go runs with: every file it writes under `home`, none of the person's Go settings, and no download when `refused`.
+    It asks git nothing: with this HOME git refuses a checkout another account owns, and the build would end there."""
     out = {name: value for name, value in env.items() if not name.startswith(("GO", "CGO_", "TS_", "TSNET_"))}
     own = home / "home"
     own.mkdir(parents=True, exist_ok=True)
     out.update(HOME=str(own), USERPROFILE=str(own), APPDATA=str(own), XDG_CONFIG_HOME=str(own), XDG_CACHE_HOME=str(own),
                GOROOT=str(go), GOPATH=str(home / "gopath"), GOMODCACHE=str(home / "modules"), GOCACHE=str(home / "cache"),
-               GOENV="off", GOTOOLCHAIN="local", GOFLAGS="-modcacherw", GOMAXPROCS=str(JOBS),
+               GOENV="off", GOTOOLCHAIN="local", GOFLAGS="-modcacherw -buildvcs=false", GOMAXPROCS=str(JOBS),
                PATH=os.pathsep.join([str(go / "bin"), env.get("PATH", "")]))
     if refused:
         out.update(GOPROXY="off", GOSUMDB="off")
@@ -133,7 +139,8 @@ def notices_text(modules: list[tuple[str, str, Path]]) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python app/poolhouse-tail/tail_build.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="+", help=f"'test', 'go', or any of: {', '.join(LIBRARIES)}")
+    parser.add_argument("what", nargs="+", help=f"'test', 'go', 'host', or any of: {', '.join(LIBRARIES)}")
+    parser.add_argument("--out", type=Path, help="with one target, the folder for its library and notices instead of out/<target>")
     parser.add_argument("--home", type=Path, help="the build's folder instead of ~/.cache/poolhouse-tail")
     args, rest = parser.parse_known_args(argv)
 
@@ -148,10 +155,13 @@ def main(argv: list[str]) -> int:
             return subprocess.run([program, *args.what[1:], *rest], cwd=HERE, env=env, check=False).returncode
         if args.what == ["test"]:
             return subprocess.run([program, "test", "-p", str(JOBS), "-count=1", "./..."], cwd=HERE, env=env, check=False).returncode
-        if rest or (unknown := [one for one in args.what if one not in LIBRARIES]):
+        targets = [HOST.get(sys.platform, "host") if one == "host" else one for one in args.what]
+        if rest or (unknown := [one for one in targets if one not in LIBRARIES]):
             parser.error(f"not a target: {' '.join(rest or unknown)}")
-        for target in args.what:
-            library = HERE / "out" / target / LIBRARIES[target][2]
+        if args.out and len(targets) > 1:
+            parser.error("--out takes one target")
+        for target in targets:
+            library = (args.out.resolve() if args.out else HERE / "out" / target) / LIBRARIES[target][2]
             to = target_environment(env, target, home, provision.download_refusal)
             code = subprocess.run([program, "build", "-p", str(JOBS), "-trimpath", "-buildmode=c-shared", "-ldflags=-s -w",
                                    "-o", str(library), "./cshared"], cwd=HERE, env=to, check=False).returncode
