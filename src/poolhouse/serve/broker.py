@@ -743,6 +743,14 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
                 self.forget(held.port, held.pid)
 
     # ------------------------------------------------------------------ upkeep
+    def _forget_gone(self) -> None:
+        """Take off the lease record every server whose process has ended, whoever leased it: a record nobody else drops (its leasing
+        process runs on, or nothing has written the file since) reads as a server that is up."""
+        for port, entry in recorded_servers(self.manager.state_file).items():
+            pid = entry.get("pid")
+            if isinstance(pid, int) and not self.alive(pid):
+                self.forget(port, pid)
+
     @admitted
     def reap(self) -> list[Held]:
         """Drop every lease, wait and claim whose pid has ended, forget servers that have
@@ -751,6 +759,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
             self._decision_hosts.upkeep()
         for gone in self.manager.settle_exited():
             self.say(f"port {gone.port}: the server (pid {gone.pid}) died on its own: {gone.said}")
+        self._forget_gone()
         now = time.monotonic()
         with self._cond:
             for held in list(self.servers.values()):
