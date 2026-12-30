@@ -6,7 +6,10 @@ import plistlib
 from pathlib import Path
 
 import pytest
-from autostart_support import Recorder, environment, seams, staged
+
+pytest_plugins = ["tests.kit.user_helpers"]
+
+from autostart_support import Recorder, seams, staged
 
 from poolhouse import home
 from poolhouse.caller import AgentRefused
@@ -15,11 +18,6 @@ from poolhouse.fleet.autostart_manifest import ROLES, ManifestError, parse
 from poolhouse.fleet.autostart_verify import Context, problems
 
 DAY = 24 * 3600
-
-
-@pytest.fixture
-def user(tmp_path, monkeypatch):
-    return environment(tmp_path, monkeypatch)
 
 
 def staged_text(done, name: str) -> bytes:

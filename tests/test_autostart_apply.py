@@ -8,17 +8,15 @@ import sys
 from pathlib import Path
 
 import pytest
-from autostart_support import Recorder, environment, seams, staged
+
+pytest_plugins = ["tests.kit.user_helpers"]
+
+from autostart_support import Recorder, seams, staged
 
 from poolhouse import authority, caller, home
 from poolhouse.caller import AgentRefused
 from poolhouse.fleet import autostart_ledger
 from poolhouse.fleet.autostart_apply import install, rollback
-
-
-@pytest.fixture
-def user(tmp_path, monkeypatch):
-    return environment(tmp_path, monkeypatch)
 
 
 def unit_dir(user: Path) -> Path:
