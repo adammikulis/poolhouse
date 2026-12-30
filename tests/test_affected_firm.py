@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import affected
 
+from tests.kit.toy_helpers import build_toy_repo
+
 
 def toy(tmp_path: Path) -> Path:
     files = {"scripts/runner.py": "VALUE = 1\n",
@@ -13,10 +15,7 @@ def toy(tmp_path: Path) -> Path:
              "tests/test_imports.py": "import runner\n\n\ndef test_it():\n    assert runner.VALUE\n",
              "tests/test_word.py": "WHERE = 'scripts'\nNAME = 'runner'\n\n\ndef test_it():\n    assert NAME\n",
              "tests/test_path.py": "PATH = 'scripts/runner.py'\n\n\ndef test_it():\n    assert PATH\n"}
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    return tmp_path
+    return build_toy_repo(tmp_path, files)
 
 
 def test_a_bare_word_reaches_a_test_but_only_loosely(tmp_path):
