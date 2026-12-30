@@ -6,8 +6,9 @@ from test_studio_producer_flow import (
     flow as _flow,
     runtime_app as _runtime_app,
     start,
-    wait,
 )
+
+from tests.kit.waiting import wait_until
 
 runtime_app = _runtime_app
 flow = _flow
@@ -30,7 +31,7 @@ def test_actual_capacity_rejection_requires_explicit_attempt_bound_retry(flow, m
         rejected = driver.call('publish', offer['id'], 'capacity-second', {'value': 2})
         assert rejected['state'] == 'rejected', rejected
         assert len(events(flow, sub)) == 1
-    wait(lambda: all(row['state'] == 'done' for row in events(flow, sub)))
+    wait_until(lambda: all(row['state'] == 'done' for row in events(flow, sub)), 5, 0.01, what="the isolated software publication settled")
     before = len(calls)
     assert driver.call('publish', offer['id'], 'capacity-second', {'value': 2})['state'] == 'rejected'
     assert len(calls) == before
@@ -47,7 +48,7 @@ def test_owner_revoke_stops_existing_data_channel_before_another_inbox_send(flow
     sub = start(flow)
     accepted = driver.call('publish', offer['id'], 'before-revoke', {'value': 1})
     assert accepted['state'] == 'done'
-    wait(lambda: all(row['state'] == 'done' for row in events(flow, sub)))
+    wait_until(lambda: all(row['state'] == 'done' for row in events(flow, sub)), 5, 0.01, what="the isolated software publication settled")
     calls, original = [], runtime.local._send
 
     def counted(*args):

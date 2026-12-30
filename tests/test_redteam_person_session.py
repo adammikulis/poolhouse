@@ -15,7 +15,7 @@ import time
 
 import pytest
 from launch_support import browser, hand_typed, redeem, sign_in, ticket
-from test_redteam_automatic_floor import audit, run_command
+from test_redteam_automatic_floor import run_command
 
 from poolhouse import home, node_health
 from poolhouse.board import person, session as sessions
@@ -23,6 +23,7 @@ from poolhouse.fleet import session as session_module
 from poolhouse.fleet.launch_secret import HEADER, LaunchSecret
 from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.net import git
+from tests.kit.audit_helpers import audit_from_file
 
 pytestmark = pytest.mark.redteam
 
@@ -267,7 +268,7 @@ def test_the_open_command_hands_an_unmarked_pipe_a_one_use_address_and_records_w
     assert found, done.stdout
     assert redeem(machine, found.group(1))[0] == 200
     assert redeem(machine, found.group(1))[0] == 401
-    [ran] = [row for row in audit(tmp_path) if row["event"] == "ran"]
+    [ran] = [row for row in audit_from_file(tmp_path / "home" / "authority-audit.jsonl") if row["event"] == "ran"]
     assert ran["action"] == "open the poolhouse page" and ran["who"].startswith("user ")
 
 
