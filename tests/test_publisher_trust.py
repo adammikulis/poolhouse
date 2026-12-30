@@ -22,6 +22,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.testing.fakes import fake_binary
 from tests.kit.hub_cache_helpers import hub_cache_full
+from tests.kit.pins_helpers import pins
 
 FILE = "thing-Q4_K_M.gguf"
 UNKNOWN = "This model is from maker, who Poolhouse does not know."
@@ -54,10 +55,6 @@ def stand(monkeypatch, hub_cache):
             return server
 
         yield make
-
-
-def pins():
-    return sentinel.default().manifest.pins()
 
 
 def allow(*lines: str) -> None:
