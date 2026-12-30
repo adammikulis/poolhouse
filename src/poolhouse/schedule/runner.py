@@ -123,10 +123,10 @@ class Runner:
                 self.awake.release()
 
     def _gone(self) -> bool:
-        """Whether the job's record is no longer there, which leaves this process nothing to wait for or to run."""
-        if found := record.recordless(record.folder(self.job)):
-            self.say("its record is gone, so there is nothing left to run: this process ends")
-        return found
+        """Whether this process has nothing to wait for or to run: the job's record is gone, or `spawn.orphaned`."""
+        if why := "its record is gone" if record.recordless(record.folder(self.job)) else spawn.orphaned():
+            self.say(f"{why}, so there is nothing left to run: this process ends")
+        return bool(why)
 
     def _once(self) -> str:
         """One run of the job, or what is left of one: what `run` returns, or ``waiting`` when the job goes on to another."""
@@ -230,7 +230,7 @@ class Runner:
         hours = job.side.get("max_hours")
         if hours is not None and self.world.clock() - job.started > hours * 3600:
             return f"the job ran past its {hours:g} hours"
-        return ""
+        return spawn.orphaned()
 
     def _begin_step(self, step: dict[str, Any]) -> None:
         run, now, name = self._run, self.world.clock(), step["words"]

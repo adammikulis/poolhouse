@@ -14,9 +14,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from poolhouse import daily_checks, features, jobs as store, schedule_record as record
+from poolhouse import daily_checks, features, home, jobs as store, schedule_record as record
 from poolhouse.log import say, warn
 from poolhouse.schedule import checks, cli, spawn, steps, who
+from poolhouse.strays import is_temporary
 
 __all__ = ["BACKOFF_MAX_S", "BACKOFF_S", "install", "keep"]
 
@@ -111,13 +112,15 @@ def install(*, begin: Callable[[str], None] | None = None, folder: Path | None =
 def keep(every: float = spawn.KEEP_S, rounds: int = 0) -> threading.Thread:
     """Start, from the device's own long-lived host, a thread that installs the daily checks, prunes the record of ended jobs and runs
     `spawn.ensure` now and every ``every`` seconds (``rounds`` times, or for as long as the host runs when 0): a job whose process is
-    gone, as after a restart, is started again with no session open."""
+    gone, as after a restart, is started again with no session open. A host of temporary state, a test's or an experiment's,
+    installs no daily checks: they are the device's, and their processes would outlive the host."""
     def loop() -> None:
         seen = 0
         while not rounds or seen < rounds:
             seen += 1
             try:
-                install()
+                if not is_temporary(home.home()):
+                    install()
                 record.prune(unsent_days=spawn.NOTICE_DAYS)
                 spawn.ensure()
             except (OSError, ValueError, RuntimeError) as why:

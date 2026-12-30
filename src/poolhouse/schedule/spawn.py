@@ -13,12 +13,14 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from poolhouse import caller, home, jobs, runtime, schedule_record as record
+from poolhouse import caller, home, jobs, procscan, runtime, schedule_record as record
 from poolhouse.log import warn
+from poolhouse.node_supervise import PARENT_ENV
 from poolhouse.schedule import who
+from poolhouse.strays import is_temporary
 
 __all__ = ["AGAIN_S", "HELD_WAIT_S", "KEEP_S", "KEPT", "NOTICE_AGAIN_S", "NOTICE_DAYS", "adopted", "begin", "ensure",
-           "environment", "handover", "runs_jobs", "start", "stored", "taken"]
+           "environment", "handover", "orphaned", "runs_jobs", "start", "stored", "taken"]
 
 KEEP_S = 30.0
 AGAIN_S = 30.0
@@ -36,9 +38,9 @@ KEPT = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", *TEMPORARY, "LANG", "LC_ALL"
         "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
 """The variables a job's process keeps (`environment`; the process drops every other one as it starts): where the account and
 its model cache are. Nothing that says who scheduled it, no session's token, and nothing that changes what code a program loads."""
-OWN = ("HOME", "USERPROFILE", home.ROOT_ENV, "PYTHONPATH", "PYTHONUNBUFFERED", *TEMPORARY)
+OWN = ("HOME", "USERPROFILE", home.ROOT_ENV, PARENT_ENV, "PYTHONPATH", "PYTHONUNBUFFERED", *TEMPORARY)
 """The variables a job's process takes from whoever started it, not from when the job was scheduled: the account, where this
-process found the job, its code and a temporary folder that is there now."""
+process found the job, its code, a temporary folder that is there now and who owns temporary state (`orphaned`)."""
 
 
 def _paths(value: str) -> str:
@@ -61,12 +63,22 @@ def _paths(value: str) -> str:
 def environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
     """The environment of a job's process and of its steps, made from nothing but `KEPT` and where Poolhouse keeps its state."""
     found = os.environ if source is None else source
-    names = (*KEPT, home.ROOT_ENV, home.CACHE_ENV, *home.OVERRIDES.values())
+    names = (*KEPT, home.ROOT_ENV, home.CACHE_ENV, PARENT_ENV, *home.OVERRIDES.values())
     out = {name: found[name] for name in names if found.get(name)}
     if "PATH" in out:
         out["PATH"] = _paths(out["PATH"])
     out["PYTHONUNBUFFERED"] = "1"
     return out
+
+
+def orphaned() -> str:
+    """Why this job's process has nobody left to run for, else "". Temporary state is a test's or an experiment's: the process
+    that owns it (`PARENT_ENV`, which the test suite sets) takes its jobs' processes with it, however it ended. A job on the
+    device's own state has no owner."""
+    owner = os.environ.get(PARENT_ENV, "")
+    if owner.isdigit() and is_temporary(home.home()) and not procscan.alive(int(owner)):
+        return f"its state is temporary and process {owner}, which owns it, has exited"
+    return ""
 
 
 def stored(source: Mapping[str, str] | None = None) -> dict[str, str]:
