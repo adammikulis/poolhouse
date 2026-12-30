@@ -21,7 +21,8 @@ POOL_ID = re.compile(r"[0-9a-f]{32}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 GENERATION = re.compile(r"[0-9a-f]{32}\Z")
 DOMAIN = b"poolhouse/service-request/v1"
-FIELDS = {"device", "name", "endpoint", "cert", "fingerprint", "generation", "service"}
+FIELDS = {"device", "name", "endpoint", "cert", "fingerprint", "generation", "service", "role"}
+ROLES = ("owner", "guest")
 ASKS_ONLY = "https://127.0.0.1:9"
 """The address of a service that only asks: a phone's daemon answers its own app alone, and is bound so that others answer it."""
 
@@ -38,6 +39,8 @@ class Binding:
     fingerprint: str
     generation: str
     service: str
+    role: str
+    """What the device is in this pool: ``owner`` (one of the owner's) or ``guest`` (`fleet.member_scope`)."""
 
     @property
     def answers(self) -> bool:
@@ -54,7 +57,7 @@ def binding(pool: str, row: dict) -> Binding:
     if (not isinstance(pool, str) or not POOL_ID.fullmatch(pool) or not isinstance(row, dict)
             or set(row) != FIELDS or any(not isinstance(value, str) for value in row.values())
             or not HEX64.fullmatch(row["device"]) or not HEX64.fullmatch(row["fingerprint"])
-            or not GENERATION.fullmatch(row["generation"]) or row["service"] != "compute"):
+            or not GENERATION.fullmatch(row["generation"]) or row["service"] != "compute" or row["role"] not in ROLES):
         raise PermissionError("The node returned an invalid compute service binding.")
     try:
         der = bytes.fromhex(row["cert"])

@@ -99,12 +99,18 @@ pub(crate) fn sync_board_admitted(node: &Mutex<Node>, c: &mut PeerClient, id: &s
     let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
     let mut report = Report::default();
     for _ in 0..MAX_ROUNDS {
+        // a guest posts nothing: nothing is taken from one, and a guest offers nothing
+        let (take, give) = {
+            let n = locked_for(node, &c.fingerprint)?;
+            (!n.members.is_guest(&c.fingerprint), !n.members.is_guest(&n.cert.fingerprint()))
+        };
         let (origin, vector) = with_board(node, &c.fingerprint, id, |h| {
             h.board.seal()?;
             Ok((h.board.origin().to_string(), h.board.vector()))
         })?;
+        let pulled = if !take { 0 } else {
         let reply = c.call(&json!({"op": "pull", "board": id, "origin": origin, "vector": vector}))?;
-        let pulled = with_board(node, &c.fingerprint, id, |h| {
+        with_board(node, &c.fingerprint, id, |h| {
             let remote = reply["origin"].as_str().unwrap_or("");
             if !crate::row::valid_origin(remote) || !h.board.peer_agrees(&c.board_fingerprint, remote) {
                 return Err(Error::Denied(DIFFERENT_LOG.into()));
@@ -112,9 +118,10 @@ pub(crate) fn sync_board_admitted(node: &Mutex<Node>, c: &mut PeerClient, id: &s
             h.board.acknowledge(&c.board_fingerprint, &tips(&reply, "trusted_vector")?)?;
             let logs: BTreeMap<String, Vec<Row>> = serde_json::from_value(reply["logs"].clone()).map_err(|_| Error::Invalid("logs map origins to rows".into()))?;
             take_from(&mut h.board, &logs, &c.board_fingerprint, remote, &mut report)
-        })?;
+        })?
+        };
         report.pulled += pulled;
-        let pushed = push_once(node, c, id, &origin, &mut report)?;
+        let pushed = if give { push_once(node, c, id, &origin, &mut report)? } else { 0 };
         if pulled == 0 && pushed == 0 {
             break;
         }

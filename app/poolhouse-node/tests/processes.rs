@@ -91,7 +91,10 @@ fn converge(a: &Proc, b: &Proc) {
     assert_eq!(a.status()["pool"], b.status()["pool"], "one pool");
     let by = [a.member(&fb).unwrap()["by"].clone(), b.member(&fa).unwrap()["by"].clone()];
     assert!(by.contains(&json!("open")), "the enrolment is recorded as one without a code: {by:?}");
-    eventually("the boards to converge", 30, || a.texts() == vec!["from a", "from b"] && b.texts() == vec!["from a", "from b"]);
+    // the one without a code is a guest: it reads the board it is given, and what it writes is not taken
+    let (host, guest) = if a.member(&fb).unwrap()["role"] == "guest" { (a, b) } else { (b, a) };
+    eventually("the guest to read the board", 30, || guest.texts() == vec!["from a", "from b"]);
+    assert_eq!(host.texts().len(), 1, "a guest posts nothing: {:?}", host.texts());
 }
 
 /// Found a pool of the test person's key on ``p``, which has no signer: the key signs outside the node.

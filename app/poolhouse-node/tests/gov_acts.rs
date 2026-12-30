@@ -73,7 +73,7 @@ fn a_member_with_no_admin_key_cannot_remove_admit_or_change_admins() {
     assert!(refused(take(&mut g, by_device)).contains("signed by a device"), "a member's device signs its own leave, never a removal");
     assert!(is_member(&g, &laptop));
     let stranger = ident(11);
-    let mut self_admit = g.new_act("admit", kit::gov::admit_body(&stranger, "mine", "join-code", ""), wall_ms()).unwrap();
+    let mut self_admit = g.new_act("admit", kit::gov::admit_body(&stranger, "mine", "join-code", "", &g.id), wall_ms()).unwrap();
     sign(&mut self_admit, 98);
     assert!(refused(take(&mut g, self_admit)).contains("not an admin"));
     assert!(!is_member(&g, &stranger));
@@ -187,7 +187,7 @@ fn persisted_malformed_admission_certificate_is_rejected() {
 fn a_valid_signature_by_an_unadmitted_device_cannot_self_admit_on_reload() {
     let (dir, mut pool) = pool(&[phone_admin(A, "ann")], Policy::Secure);
     let stranger = ident(10);
-    let mut act = pool.new_act("admit", admit_body(&stranger, "stranger", "join-code", ""), wall_ms()).unwrap();
+    let mut act = pool.new_act("admit", admit_body(&stranger, "stranger", "join-code", "", &pool.id), wall_ms()).unwrap();
     device_sign(&mut act, 10);
     pool.save().unwrap();
     let pool_dir = dir.path().join("pools").join(&pool.id);
@@ -330,7 +330,7 @@ fn the_recovery_key_alone_signs_no_admin_add_remove_admin_remove_or_admit() {
         add(&g, phone_admin(C, "cy"), &[D]),
         make(&g, "remove", json!({"fingerprint": laptop.fingerprint()}), &[D]),
         make(&g, "admin_remove", json!({"key": public(A), "cut": []}), &[D]),
-        make(&g, "admit", admit_body(&ident(11), "x", "join-code", ""), &[D]),
+        make(&g, "admit", admit_body(&ident(11), "x", "join-code", "", &g.id), &[D]),
     ] {
         assert!(refused(take(&mut g, act)).contains("recovery key"));
     }
@@ -524,7 +524,7 @@ fn a_device_name_with_control_characters_is_cleaned_and_cut_to_forty_characters(
     let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Secure);
     let guest = ident(20);
     let name = format!("evil\u{7}\n{}", "x".repeat(70));
-    let act = make(&g, "admit", admit_body(&guest, &name, "join-code", ""), &[A]);
+    let act = make(&g, "admit", admit_body(&guest, &name, "join-code", "", &g.id), &[A]);
     take(&mut g, act);
     let shown = &g.devices()[&guest.fingerprint()].name;
     assert!(shown.chars().count() <= 40 && !shown.chars().any(char::is_control), "{shown:?}");

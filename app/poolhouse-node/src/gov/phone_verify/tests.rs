@@ -196,7 +196,7 @@ fn semantic_cards_show_every_changed_field_without_transport_prose_or_json() {
     let mut engine = Engine::open(root.path(), &binding).unwrap();
     bootstrap(&mut engine, &charter);
     let changes = [
-        ("admit", json!({"cert": charter.first.cert, "name": "new device", "how": "tap", "via": ""}), vec!["new device", "Joining method: tap", &binding.node]),
+        ("admit", json!({"cert": charter.first.cert, "name": "new device", "how": "tap", "via": "", "person": "c".repeat(32)}), vec!["new device", "Role: guest", "Joining method: tap", &binding.node]),
         ("remove", json!({"fingerprint": "d".repeat(64), "cut": [{"board":"project", "origin":"a".repeat(32), "seq":3,"hash":"b".repeat(64)}]}), vec!["through entry 3", "\"project\"", "bbbbbbbb"]),
         ("set_threshold", json!({"routine":1,"sensitive":0,"unit":"key"}), vec!["Routine approvals: 1", "Sensitive approvals: automatic", "by: key"]),
         ("set_holds", json!({"admin_add_h":25,"admin_remove_h":26,"handoff_min":15,"dispute_d":7}), vec!["Add admin: 25 hours","Remove admin: 26 hours","Handoff: 15 minutes","Dispute: 7 days"]),

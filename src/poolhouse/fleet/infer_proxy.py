@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import urllib.error
 import urllib.parse
@@ -13,7 +14,7 @@ from poolhouse import gate, serverkeys
 from poolhouse.http import _open
 from poolhouse.media import inline
 
-from . import member_view
+from . import member_scope, member_view
 
 __all__ = ["INFER_CHUNK", "INFER_TIMEOUT", "PROXY_CALLS", "PROXY_READS", "InferProxy"]
 
@@ -27,6 +28,10 @@ PROXY_CALLS = re.compile(r"/(v1/(chat/completions|completions|embeddings|rerank|
                          r"embeddings?|rerank(ing)?|infill|apply-template)(\?[^\s#]*)?")
 """Model-server paths a request may be sent to. Anything in neither list is not passed on: a model server's other routes can
 hold what somebody else asked it, and its controls (Strata's ``/v1/load``, ``/v1/unload``, ``/v1/vram``) change the server itself."""
+
+
+def _no_fetch(url: str) -> tuple[str, bytes]:
+    raise ValueError("a guest sends pictures, sound and files inside the call, not as a link")
 
 
 class InferProxy:
@@ -66,18 +71,10 @@ class InferProxy:
             if self._requester() and len(self.headers.get_all("Content-Type") or ()) > 1:
                 self._send(400, {"error": "name one Content-Type"})
                 return True
-            try:
-                if self._requester():   # another device's call: each public link is fetched into it first
-                    body = member_view.call_body(parsed.path, kind, body or b"")
-                if body:   # every body, the owner's too, is one JSON document whose media is its own bytes (`media.inline`)
-                    body = inline.relayed(body, parsed.path, kind)
-                    kind = inline.forwarded_type(parsed.path, kind)
-            except inline.Busy as exc:
-                self._send(429, {"error": str(exc)}, headers={"Retry-After": "2"})
+            opened = self._call_opened(parsed.path, kind, body)
+            if opened is None:
                 return True
-            except ValueError as exc:   # `inline.Refused` is one
-                self._send(400, {"error": str(exc)})
-                return True
+            body, kind = opened
 
         upstream = urllib.request.Request(
             f"http://127.0.0.1:{port}{rest}", data=body or None, method=self.command)
@@ -100,6 +97,28 @@ class InferProxy:
         except gate.QueueTimeout as exc:
             self._send(429, {"error": str(exc)})
             return True
+
+    def _call_opened(self, path: str, kind: str, body: bytes | None) -> tuple[bytes | None, str] | None:
+        """The body and type a model call is passed on with, or None once a refusal has been sent."""
+        try:
+            if self._guest:   # its pictures are inside the call: nothing is fetched from the internet for a guest
+                body = member_view.call_body(path, kind, body or b"", _no_fetch)
+                if field := member_scope.refused_field(json.loads(body)):
+                    member_scope.record(self._member, self.command, self.path)
+                    self._send(403, {"error": f"a guest's model call does not set {field}: {member_scope.GUEST_REFUSAL}"})
+                    return None
+            elif self._requester():   # another device's call: each public link is fetched into it first
+                body = member_view.call_body(path, kind, body or b"")
+            if body:   # every body, the owner's too, is one JSON document whose media is its own bytes (`media.inline`)
+                body = inline.relayed(body, path, kind)
+                kind = inline.forwarded_type(path, kind)
+        except inline.Busy as exc:
+            self._send(429, {"error": str(exc)}, headers={"Retry-After": "2"})
+            return None
+        except ValueError as exc:   # `inline.Refused` is one
+            self._send(400, {"error": str(exc)})
+            return None
+        return body, kind
 
     def _forward(self, upstream: urllib.request.Request) -> bool:
         """Relay ``upstream`` to the caller as it is generated."""

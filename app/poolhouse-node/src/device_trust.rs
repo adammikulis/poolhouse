@@ -66,10 +66,17 @@ pub struct Writers {
     pub devices: BTreeMap<String, String>,
 }
 
+impl Node {
+    /// The devices counted as the person's own in this pool. A guest is never one, whatever was said of it while it was an owner's.
+    pub(crate) fn trusted_devices(&self) -> BTreeSet<String> {
+        self.device_trust.devices(&self.members.id).into_iter().filter(|f| !self.members.is_guest(f)).collect()
+    }
+}
+
 /// Which foreign origins of ``board`` hold trusted devices, decided now from the pool record and the
 /// key that verified each log, never from anything a log says about itself.
 pub fn writers(node: &mut Node, board: &str) -> Result<Writers> {
-    let allowed = node.device_trust.devices(&node.members.id);
+    let allowed = node.trusted_devices();
     let by_key: BTreeMap<String, (String, String, bool)> = node.members.devices().into_iter()
         .filter_map(|d| {
             let key = board_fingerprint(&d.der()?).ok()?;

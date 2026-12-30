@@ -96,6 +96,8 @@ class Member:
     """How it came into the pool: ``found``, ``join-code``, ``open`` (without a code) and so on."""
     words: str = ""
     """The device's fingerprint words, to compare with what its screen shows: its name is whatever it chose."""
+    role: str = ""
+    """What it is in this pool: ``owner`` (one of the owner's devices) or ``guest`` (model calls only unless the owner gives more)."""
     trusted: bool = False
     """Whether the person marked it as their own (`trust`): its jobs and grants count here, and a phone so marked may approve."""
 
@@ -143,6 +145,8 @@ class Pool:
     """Why it is not, when joining the tailnet failed."""
     tailnet_setup: bool = False
     """True where the founder's Tailscale client is stored (`set_up_tailscale`)."""
+    set_aside: str = ""
+    """What to tell the person while this device is in no pool because this version could not read the one it had; empty otherwise."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +183,7 @@ def _member(raw: dict) -> Member:
                   bool(raw.get("connected")), str(raw.get("addr") or ""), int(raw.get("last_seen_ms") or 0),
                   int(raw.get("last_sync_ms") or 0), str(raw.get("last_error") or ""), str(raw.get("reach") or "unknown"),
                   str(raw.get("reach_hint") or ""), bool(raw.get("shared", True)), str(raw.get("by") or ""), _words(str(raw["fingerprint"])),
-                  bool(raw.get("trusted")))
+                  str(raw.get("role") or ""), bool(raw.get("trusted")))
 
 
 def _missing(gov: dict) -> str:
@@ -202,7 +206,7 @@ def status() -> Pool:
                 tuple(_member(m) for m in raw.get("members", [])), "governed" if gov.get("mode") == "governed" else "unfounded",
                 str(gov.get("name") or ""), _missing(gov), _words(str(raw["fingerprint"])),
                 tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""), str(raw.get("tailnet") or ""), str(raw.get("tailnet_error") or ""),
-                pool_tailscale.configured())
+                pool_tailscale.configured(), str(raw.get("set_aside") or ""))
 
 
 def _words(fingerprint: str) -> str:
@@ -233,19 +237,20 @@ def listen(*, agreed: bool = False) -> Pool:
     return status()
 
 
-def add_device(ttl_s: int = 300) -> dict[str, object]:
+def add_device(ttl_s: int = 300, role: str = "guest") -> dict[str, object]:
     """Make a short-lived code for another device to join this pool with (policy ``secure``).
 
     Returns what the node answers (the ``code``, how long it is valid, its ``port`` and ``fingerprint``) with ``addresses``, what the other
     device types as this one's address (the one on the LAN first; empty while this device's network is off), and the pool's ``policy``. Show
     the code and an address to the person at the other device; they are typed there (or passed to `join`) within ``ttl_s`` seconds. Any
-    session of this device opens the window. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
+    session of this device opens the window for a guest; ``role`` ``owner`` (the device is one of the person's own, with everything of the
+    pool) is the person's own session's. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
     """
-    params: dict[str, object] = {"ttl_s": ttl_s}
+    params: dict[str, object] = {"ttl_s": ttl_s, "role": role}
     person = _node.person_session()
     session = person or _node.session()
     try:
-        params |= founding.ticket_for(session, "add_device", {"ttl_s": ttl_s})
+        params |= founding.ticket_for(session, "add_device", {"ttl_s": ttl_s, "role": role})
     except founding.Refusal as refused:
         if refused.needs != "none":
             raise  # without a ticket the node decides on the call itself

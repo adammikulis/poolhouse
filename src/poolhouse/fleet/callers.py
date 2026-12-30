@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from poolhouse.macauth import Authenticator, Verdict
 
-from . import tls
+from . import member_scope, tls
 from .service_pool import Pool
 
 __all__ = ["ANONYMOUS", "LOCAL", "MEMBER", "STRANGER", "Screen", "Screened", "identify"]
@@ -58,6 +58,8 @@ class Screened:
     group: str = ""
     generation: str = ""
     owner_service: bool = False
+    guest: bool = False
+    """Whether the caller is a guest of the pool, whose model calls are held to `member_scope`."""
 
 
 class Screen:
@@ -94,6 +96,7 @@ class Screen:
                     verdict = self.pool_secret.check(handler.command, handler.path, handler.headers, body, handler.client_address[0])
                     return Screened(kind, member, verdict, group=own.pool, generation=own.generation, owner_service=True)
                 secret = self.pool.secret(member, self.identity())
+                host_is_guest = self.pool.own(self.identity()).role == "guest"
             except PermissionError:
                 return Screened(STRANGER, member, refusal=(403, "current pool compute authorization is unavailable"))
             selected = self._request_secret.set(secret)
@@ -101,7 +104,11 @@ class Screen:
                 verdict = self.service.check(handler.command, handler.path, handler.headers, body, handler.client_address[0])
             finally:
                 self._request_secret.reset(selected)
-            return Screened(kind, member, verdict, group=current.pool, generation=current.generation)
+            guest = current.role == "guest"
+            if verdict.ok and (guest or host_is_guest) and not member_scope.allows(handler.command, handler.path, host_is_guest=host_is_guest):
+                member_scope.record(member, handler.command, handler.path)
+                return Screened(kind, member, refusal=(403, member_scope.GUEST_HOST_REFUSAL if host_is_guest else member_scope.GUEST_REFUSAL))
+            return Screened(kind, member, verdict, group=current.pool, generation=current.generation, guest=guest or host_is_guest)
         checking = self.enrolled if kind == ANONYMOUS else self.workspace if workspace else self.pool_secret
         verdict = checking.check(handler.command, handler.path, handler.headers, body, handler.client_address[0])
         return Screened(kind, member, verdict)

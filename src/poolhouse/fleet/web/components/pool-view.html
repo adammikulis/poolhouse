@@ -231,7 +231,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
           ? el("div", { class: "empty" },
               el("div", { class: "big" }, "Your pool starts here"),
               el("div", {}, "Install Poolhouse on another device to add its spare compute."),
-              el("div", {}, "Add a device or join another device's pool with the buttons above."))
+              el("div", {}, "Add your device, invite a guest or join another pool with the buttons above."))
           : null));
 
       const nav = document.querySelector("fleet-nav");
@@ -306,7 +306,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
     }
 
     drawPool(pool, error) {
-      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing, pool.owner_claim,
+      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing, pool.owner_claim, pool.set_aside,
         pool.members.map(m => [m.fingerprint, m.name, m.active, m.connected, m.shared])]]);
       if (signature === this.poolSignature) return;
       this.poolSignature = signature;
@@ -324,6 +324,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
         el("div", { class: "hint" }, pool?.governance === "governed" ? "The pool this device is in, and the devices in it."
           : "This device is in no founded pool yet. Found a new pool here, or join one another device shows you."),
         ...M.kids(error ? el("div", { class: "err", role: "alert" }, error) : null),
+        ...M.kids(pool?.set_aside ? el("div", { id: "pool-set-aside", class: "err", role: "alert" }, pool.set_aside) : null),
         ...(pool ? [el("div", { class: "pool-entry" },
           el("div", { class: "row" },
             el("span", {}, el("b", {}, pool.name || "A pool of one"),
@@ -353,8 +354,8 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
               if (done.error || done.ok === false) { fail(done.error || "Could not change what this device is shared."); return; }
               await refresh();
             } }, m.shared ? "Stop sharing boards" : "Share boards")),
-            // a device that `open` admitted is never counted as the person's own
-            ...M.kids(m.this_device || m.joined_by === "open" ? null : el("button", { class: "ghost small",
+            // a guest, and a device that `open` admitted, is never counted as the person's own
+            ...M.kids(m.this_device || m.joined_by === "open" || m.role === "guest" ? null : el("button", { class: "ghost small",
               title: "Its jobs and grants count on this computer, and a phone marked so may approve the actions you choose to wait for it.",
               onclick: async () => {
               const done = await api("/ui/pool/trust", { method: "POST", body: JSON.stringify({ device: m.fingerprint, trusted: !m.trusted }) });

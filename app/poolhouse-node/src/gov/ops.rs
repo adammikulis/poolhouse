@@ -50,7 +50,7 @@ fn declined(why: &str) -> Error {
 
 /// What a member that did not make the pool says when asked to let a device in: where that is done, by the maker's name.
 fn made_elsewhere(maker: &str) -> Error {
-    Error::say("denied", &format!("This computer cannot add devices to the pool. Open Poolhouse on {}, the computer that made it, and choose Add a device.", quoted(maker)), "device", "ask-owner")
+    Error::say("denied", &format!("This computer cannot add devices to the pool. Open Poolhouse on {}, the computer that made it, and choose Add my device.", quoted(maker)), "device", "ask-owner")
 }
 
 /// How many signers an act of ``kind`` needs: a class, or one key at the sensitive floor (`None`).
@@ -327,6 +327,9 @@ impl Node {
     pub fn can_admit(&self, window: bool) -> Result<()> {
         let g = self.members.gov().ok_or_else(no_pool)?;
         let me = self.cert.fingerprint();
+        if self.members.is_guest(&me) {
+            return Err(declined("This computer is a guest of this pool and adds no device to it."));
+        }
         let device_founder = g.state().chain.epochs.first().is_some_and(|e| e.charter.device_founder.is_some() && e.charter.first.cert == hex(&self.cert.der));
         if self.window_signs(g, window) || ((self.keystore_keyed() || device_founder) && g.state().roster.admission_signers.contains_key(&me)) {
             return Ok(());
@@ -394,7 +397,7 @@ impl Node {
 
     /// Admit the device with certificate ``der``: by an admin's signature, or by this device's own where it may (an open pool's
     /// member that checked the device is on its segment, `how` = `open`; a live admission signer).
-    pub fn gov_admit(&mut self, der: &[u8], name: &str, how: &str, window: bool) -> Result<Device> {
+    pub fn gov_admit(&mut self, der: &[u8], name: &str, how: &str, window: bool, owner: bool) -> Result<Device> {
         let fp = cert_fingerprint(der);
         match self.members.get(&fp) {
             Some(d) if d.status == Status::Active => return Ok(d.clone()),
@@ -407,7 +410,8 @@ impl Node {
             None => false,
         };
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-        let body = json!({"cert": hex(der), "name": name, "how": how, "via": if how == "open" { "segment" } else { "" }});
+        let person = if owner { self.members.id.clone() } else { crate::fsutil::random_hex(16)? };
+        let body = json!({"cert": hex(der), "name": name, "how": how, "via": if how == "open" { "segment" } else { "" }, "person": person});
         let admit = move |n: &mut Node| n.with_gov(|g, wall| {
             let mut act = g.new_act("admit", body, wall)?;
             let (charter, roster) = (g.state().chain.latest().charter.clone(), &g.state().roster);

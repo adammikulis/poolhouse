@@ -43,6 +43,9 @@ const UNATTENDED: &str = "an unattended agent (an agent job or a board's local a
 /// What this device chose for one member: for every board, and for single boards over that.
 #[derive(Serialize, Deserialize, Default)]
 struct Choice {
+    /// Whether the device was a guest when this was chosen: a choice made for a device of the owner's gives a guest nothing.
+    #[serde(default)]
+    guest: bool,
     #[serde(default)]
     every: Option<bool>,
     #[serde(default)]
@@ -77,22 +80,25 @@ impl Sharing {
     }
 
     /// What was chosen for ``board`` and the device ``fingerprint`` in ``pool``; None when nothing was.
-    fn chosen(&self, pool: &str, fingerprint: &str, board: &str) -> Option<bool> {
-        let choice = self.file.devices.get(fingerprint).filter(|_| self.file.pool == pool)?;
+    fn chosen(&self, pool: &str, fingerprint: &str, board: &str, guest: bool) -> Option<bool> {
+        let choice = self.file.devices.get(fingerprint).filter(|c| self.file.pool == pool && c.guest == guest)?;
         choice.boards.get(board).copied().or(choice.every)
     }
 
     /// Share ``board`` with the device, or withhold it; without a board, every board, which replaces the choices for single ones.
-    fn set(&mut self, pool: &str, fingerprint: &str, board: Option<&str>, shared: bool) -> Result<()> {
+    fn set(&mut self, pool: &str, fingerprint: &str, board: Option<&str>, shared: bool, guest: bool) -> Result<()> {
         if self.file.pool != pool {
             self.file = File { pool: pool.into(), devices: BTreeMap::new() };
         }
         let choice = self.file.devices.entry(fingerprint.into()).or_default();
+        if choice.guest != guest {
+            *choice = Choice { guest, ..Choice::default() };
+        }
         match board {
             Some(board) => {
                 choice.boards.insert(board.into(), shared);
             }
-            None => *choice = Choice { every: Some(shared), boards: BTreeMap::new() },
+            None => *choice = Choice { guest, every: Some(shared), boards: BTreeMap::new() },
         }
         write_atomic(&self.path, &serde_json::to_vec(&self.file)?)
     }
@@ -103,7 +109,11 @@ impl Node {
     /// alone, and that only to a member someone vouched for.
     pub fn shares(&self, board: &str, fingerprint: &str) -> bool {
         let Some(device) = self.members.get(fingerprint).filter(|d| d.status == Status::Active) else { return false };
-        self.sharing.chosen(&self.members.id, fingerprint, board).unwrap_or(board == POOL_BOARD && device.by != UNVOUCHED)
+        // the pool board names projects, sessions, approval requests and keys: no choice of anyone's gives a guest it
+        if board == POOL_BOARD && self.members.is_guest(fingerprint) {
+            return false;
+        }
+        self.sharing.chosen(&self.members.id, fingerprint, board, self.members.is_guest(fingerprint)).unwrap_or(board == POOL_BOARD && device.by != UNVOUCHED)
     }
 
     /// The boards of this device that it shares with the device ``fingerprint``.
@@ -158,6 +168,8 @@ fn may(node: &mut Node, holder: &Holder, device: &str, board: &str, shared: bool
         Some("a subagent or job session shares no board: ask the session that started it")
     } else if shared && node.members.get(device).is_some_and(|d| d.by == UNVOUCHED) {
         Some("that device joined without a code: only the person's own session shares a board with it")
+    } else if shared && node.members.is_guest(device) {
+        Some("that device is a guest: only the person's own session gives a guest a board")
     } else {
         None
     }
@@ -186,7 +198,11 @@ pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Valu
         node.spend_op(&by, ticket, SHARE, &args)?;
     }
     let pool = node.members.id.clone();
-    node.sharing.set(&pool, device, (!board.is_empty()).then_some(board), shared)?;
+    let guest = node.members.is_guest(device);
+    if shared && guest && board == POOL_BOARD {
+        return Err(Error::Denied("That device is a guest, and a guest is never given the pool board.".into()));
+    }
+    node.sharing.set(&pool, device, (!board.is_empty()).then_some(board), shared, guest)?;
     node.record_event(SHARE, device, &format!("{what} {} by {by}", if shared { "shared" } else { "withheld" }))?;
     if !shared {
         node.record_event(WITHDRAWN, device, &json!({"board": board}).to_string())?;

@@ -113,7 +113,7 @@ fn removing_a_device_removes_the_devices_it_admitted_and_an_admin_can_admit_one_
     let (_d, mut g) = pool(&[phone_admin(1, "ann")], poolhouse_node::membership::Policy::Open);
     let (admitter, guest) = (ident(20), ident(30));
     put_admit(&mut g, &admitter, &[1]);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment"), poolhouse_node::poolops::wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16)), poolhouse_node::poolops::wall_ms()).unwrap();
     device_sign(&mut act, 20);
     take(&mut g, act);
     assert!(is_member(&g, &guest));
@@ -313,7 +313,7 @@ fn the_members_of_an_open_pool_together_may_admit_only_so_many_devices_an_hour_a
     for (n, m) in members.iter().enumerate() {
         for k in 0..5u8 {
             let guest = ident(100 + (n as u8) * 10 + k);
-            let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment"), poolhouse_node::poolops::wall_ms()).unwrap();
+            let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16)), poolhouse_node::poolops::wall_ms()).unwrap();
             device_sign(&mut act, *m);
             take(&mut g, act);
             taken.push(guest);

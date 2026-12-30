@@ -61,7 +61,7 @@ class PoolComputer:
         """Opens a join window, draws its code for the camera and returns the address the code carries."""
         import poolhouse as ph
 
-        made = ph.pool.add_device(CODE_S)
+        made = ph.pool.add_device(CODE_S, "owner")
         address = f"{EMULATOR_SEES}:{self.computer.port}"
         draw(address, str(made["code"]), self.picture)
         return address

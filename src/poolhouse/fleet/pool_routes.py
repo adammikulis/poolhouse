@@ -109,7 +109,11 @@ class PoolRoutes:
         return self.ui.pool_actions.claim_owner()
 
     def _add_device(self) -> dict[str, Any]:
-        return dict(self.ui.pool_actions.add_device(_whole(self.body(), "ttl_s", 300, 30, 3600)))
+        req = self.body()
+        role = req.get("role", "guest")
+        if role not in ("guest", "owner"):
+            raise _Refused("role must be guest or owner")
+        return dict(self.ui.pool_actions.add_device(_whole(req, "ttl_s", 300, 30, 3600), role))
 
     def _tailscale(self) -> dict[str, Any]:
         req = self.body()

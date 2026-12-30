@@ -314,6 +314,9 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 # The proof is this daemon's signature under its owner's secret, so another device is given none.
                 proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root and not self._requester() else ""
                 said = {"ok": True, "name": self._name(), **({"proof": proof} if proof else {})}
+                if self._guest:  # the models it may call, and nothing of this computer or its work
+                    self._send(200, {**said, **({"serving": serving.public()} if serving is not None else {})})
+                    return
                 if ui is not None and ui.signed_only:  # what the app's identity check reads (`identity::valid_health`), and no more
                     self._send(200, {**said, **{key: status[key] for key in ("slots", "free", "busy")}})
                     return

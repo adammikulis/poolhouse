@@ -275,6 +275,9 @@ impl Net {
     /// What a member's hello says about tailnet addresses: its own (`tail`), and those of others it knows (`tails`), which are
     /// only taken for a member this device has none for. A wrong one reaches a device whose certificate does not match.
     pub(crate) fn overlay_learn(&self, node: &crate::node::Node, from: &str, hello: &Value) {
+        if node.members.is_guest(from) {
+            return;
+        }
         let dir = node.dir.join("tailnet");
         let read = |v: &Value| v.as_str().and_then(|a| a.parse::<IpAddr>().ok()).filter(|a| on_tailnet(*a));
         let own = read(&hello["tail"]).map(|a| (from.to_string(), a));
@@ -338,7 +341,7 @@ impl Net {
     /// A device has just proved the join code: a founder that is on the tailnet says so in its grant and will give it a key.
     pub(crate) fn overlay_admitted(&self, node: &crate::node::Node, fp: &str, grant: &mut Value) {
         let founder = node.members.get(&self.me.fingerprint()).is_some_and(|d| d.by == "found");
-        if founder && node.dir.join("tailnet").join("config.json").is_file() {
+        if !node.members.is_guest(fp) && founder && node.dir.join("tailnet").join("config.json").is_file() {
             if let Ok(mut keys) = self.overlay.keys.lock() {
                 keys.admit(fp);
                 grant["tailnet"] = json!(true);
@@ -348,7 +351,7 @@ impl Net {
 
     /// The answer to a member that asks for its key: the key once, else whether one is still coming.
     pub(crate) fn overlay_key(&self, node: &crate::node::Node, fp: &str) -> Value {
-        let asked = self.overlay.keys.lock().ok().and_then(|mut k| k.ask(fp, node.members.is_active(fp), Instant::now()));
+        let asked = self.overlay.keys.lock().ok().and_then(|mut k| k.ask(fp, node.members.is_active(fp) && !node.members.is_guest(fp), Instant::now()));
         match asked {
             Some(Some((key, control))) => json!({"key": key, "control": control, "tails": self.overlay_known(node), "tail": self.overlay_own()}),
             coming => json!({"wait": coming.is_some()}),

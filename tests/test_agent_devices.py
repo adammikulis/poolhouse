@@ -184,7 +184,7 @@ def test_a_phone_that_only_asks_is_never_called(monkeypatch):
     """PLUMBING: the node's service rows are canned. A call to the phone's address would fail for every other member found with it."""
     from poolhouse.fleet import service_pool as pools
 
-    phone = pools.Binding("0" * 32, "a" * 64, "phone", pools.ASKS_ONLY, "00", "b" * 64, "0" * 32, "compute")
+    phone = pools.Binding("0" * 32, "a" * 64, "phone", pools.ASKS_ONLY, "00", "b" * 64, "0" * 32, "compute", "owner")
     rows = SimpleNamespace(services=lambda: [phone], own=lambda _identity: SimpleNamespace(device="c" * 64))
     assert Member.discover(pool=rows, identity=SimpleNamespace(fingerprint="d" * 64)) == []
     assert agent_devices.Asking(rows).devices() == []

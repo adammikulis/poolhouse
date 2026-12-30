@@ -46,7 +46,7 @@ fn device_founder_can_admit_after_thirty_days_until_owner_ends_it() {
     let end = make(&pool, "delegate_end", json!({"fingerprint": device.fingerprint()}), &[1]);
     assert!(!matches!(take(&mut pool, end), Ingest::Refused(_)));
     assert!(!pool.state().roster.admission_signers.contains_key(&device.fingerprint()));
-    let mut admit = pool.new_act("admit", kit::gov::admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut admit = pool.new_act("admit", kit::gov::admit_body(&guest, "guest", "join-code", "", &pool.id), wall_ms()).unwrap();
     device_sign(&mut admit, FIRST);
     take(&mut pool, admit);
     assert!(!is_member(&pool, &guest));

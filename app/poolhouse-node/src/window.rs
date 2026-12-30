@@ -56,13 +56,14 @@ fn only(args: &Map<String, Value>, allowed: &[&str]) -> Result<()> {
 pub fn describe(op: &str, pool: &str, name: &str, args: &Map<String, Value>) -> Result<Op> {
     let (body, sentence) = match op {
         "add_device" => {
-            only(args, &["passphrase", "ttl_s", "presigned"])?;
+            only(args, &["passphrase", "ttl_s", "presigned", "role"])?;
             let secs = lasts_s(args);
             if pool.is_empty() {
                 return Err(Error::Invalid("This device is in no pool, so there is nothing for another device to join: make a pool first.".into()));
             }
-            let body = json!({"op": op, "pool": pool, "passphrase": digest(text(args, "passphrase")), "ttl_s": secs, "presigned": args.get("presigned") == Some(&Value::Bool(true))});
-            (body, format!("Poolhouse - let a new device join the pool {name} with a code, for {}. Say yes only if you are adding a device now.", crate::gov::body::window_words(secs)))
+            let role = if text(args, "role") == "owner" { "owner" } else { "guest" };
+            let body = json!({"op": op, "pool": pool, "passphrase": digest(text(args, "passphrase")), "ttl_s": secs, "presigned": args.get("presigned") == Some(&Value::Bool(true)), "role": role});
+            (body, format!("Poolhouse - let {} join the pool {name} with a code, for {}. Say yes only if you are adding a device now.", if role == "owner" { "your new device" } else { "a guest" }, crate::gov::body::window_words(secs)))
         }
         "join_pool" => {
             only(args, &["host", "port", "passphrase", "fingerprint"])?;

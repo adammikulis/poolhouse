@@ -398,7 +398,7 @@ class CannedNode(CannedPhone):
     """Canned `adb` for the check's own emulator with a node on it: it runs or not, a restart starts it or not, and a swipe up
     removes the app from recents. The app shows its places while the node runs, and the button that turns it on while it does not."""
 
-    RUNNING, STOPPED = "Pool|Add a device|Turn off|Jobs", "Turn on|This phone as a node"
+    RUNNING, STOPPED = "Pool|Add my device|Turn off|Jobs", "Turn on|This phone as a node"
 
     def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True,
                  starts_when_opened: bool = False, starts_when_reopened: bool = True):

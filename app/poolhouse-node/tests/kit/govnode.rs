@@ -58,7 +58,7 @@ pub fn found_remote(call: &mut dyn FnMut(&str, serde_json::Value) -> serde_json:
     let charter = charter_of(&[phone_admin(PERSON, "ann")], policy, poolhouse_node::gov::charter::Unit::Person, poolhouse_node::poolops::wall_ms(), first_of(own));
     let founded = call("pool_found", json!({"act": found_act(&charter)}));
     for der in others {
-        let body = json!({"cert": poolhouse_node::fsutil::hex(der), "name": "dev", "how": "join-code", "via": ""});
+        let body = json!({"cert": poolhouse_node::fsutil::hex(der), "name": "dev", "how": "join-code", "via": "", "person": charter.pool_id()});
         let draft = call("pool_draft", json!({"kind": "admit", "body": body}));
         let mut act: poolhouse_node::gov::act::Act = serde_json::from_value(draft["act"].clone()).unwrap();
         sign(&mut act, PERSON);

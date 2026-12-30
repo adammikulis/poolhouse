@@ -137,10 +137,11 @@ fn a_device_in_no_pool_only_lists_an_open_pool_it_hears_and_joins_it_when_it_is_
     b.share_demo(&a);
     a.ok("sync_now", "", &a.token, json!({}));
     b.ok("sync_now", "", &b.token, json!({}));
-    for (d, t) in [(&a, &at), (&b, &bt)] {
+    // the joiner is a guest: it reads the board the person gave it, and what it writes is not taken
+    for (d, t, seen) in [(&a, &at, vec!["from a"]), (&b, &bt, vec!["from a", "from b"])] {
         let mut texts = d.texts("demo", t);
         texts.sort();
-        assert_eq!(texts, vec!["from a", "from b"]);
+        assert_eq!(texts, seen);
     }
 }
 

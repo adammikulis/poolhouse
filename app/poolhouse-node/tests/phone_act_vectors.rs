@@ -12,7 +12,7 @@ fn vectors() -> Value {
     let founding: Value = serde_json::from_str(&std::fs::read_to_string("../../tests/fixtures/phone-founding-vectors.json").unwrap()).unwrap();
     let charter = Charter::read(&founding["charter"]).unwrap();
     let bodies = [
-        ("admit", json!({"cert": founding["other_certificate"], "name": "second device", "how": "join-code", "via": ""})),
+        ("admit", json!({"cert": founding["other_certificate"], "name": "second device", "how": "join-code", "via": "", "person": charter.pool_id()})),
         ("remove", json!({"fingerprint": sha256_hex(&poolhouse_node::fsutil::unhex(founding["other_certificate"].as_str().unwrap()).unwrap()), "cut": [
             {"board":"demo","origin":"1234567890abcdef1234567890abcdef","seq":3,"hash":"ab".repeat(32)},
             {"board":"other","origin":"abcdef1234567890abcdef1234567890","seq":0,"hash":""}

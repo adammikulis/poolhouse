@@ -16,7 +16,8 @@ const MINUTE: i64 = 60_000;
 
 /// A device-signed admit of ``guest`` signed by the device made from ``signer``, with ``via``.
 fn device_admit(g: &mut GovPool, signer: u8, guest: &Identity, via: &str) -> Ingest {
-    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via), wall_ms()).unwrap();
+    let person = if via == "segment" { "ee".repeat(16) } else { g.id.clone() };
+    let mut act = g.new_act("admit", admit_body(guest, "guest", "join-code", via, &person), wall_ms()).unwrap();
     device_sign(&mut act, signer);
     take(g, act)
 }
@@ -278,7 +279,7 @@ fn a_member_that_relays_a_admission_signers_admit_cannot_undo_it_by_adding_its_o
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     assert_eq!(take(&mut g, act.clone()), Ingest::Accepted);
     let mut relayed = act.clone();
@@ -294,7 +295,7 @@ fn an_admit_carrying_the_signature_of_a_device_that_may_not_admit_is_refused() {
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     device_sign(&mut act, plain_seed);
     assert!(matches!(take(&mut g, act), Ingest::Refused(_)));
@@ -339,7 +340,7 @@ fn an_admit_held_with_a_second_device_signature_still_counts_for_the_admission_s
     let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", "", &g.id), wall_ms()).unwrap();
     device_sign(&mut act, 20);
     assert_eq!(take(&mut g, act.clone()), Ingest::Accepted);
     let reopened = reopened_with_signature(&mut g, &act.id(), plain_seed);
@@ -384,7 +385,7 @@ fn a_device_that_left_admits_nobody_whatever_time_it_puts_on_the_admit() {
     assert_eq!(device_leave(&mut g, &member, &[20]), Ingest::Accepted);
     advance(&mut g, 10);
     let guest = ident(30);
-    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment"), wall_ms() - MINUTE as u64).unwrap();
+    let mut act = g.new_act("admit", admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16)), wall_ms() - MINUTE as u64).unwrap();
     device_sign(&mut act, 20);
     take(&mut g, act);
     assert!(!is_member(&g, &guest), "it was seen after the leave, so it was signed by a device that was not a member");
@@ -400,4 +401,32 @@ fn a_leave_is_signed_by_the_device_it_names_alone() {
     assert!(matches!(device_leave(&mut g, &goes, &[21, 22]), Ingest::Refused(_)), "nor does one add its signature");
     assert!(is_member(&g, &goes));
     assert_eq!(device_leave(&mut g, &goes, &[21]), Ingest::Accepted);
+}
+
+#[test]
+fn a_member_of_an_open_pool_admits_no_device_as_the_owners() {
+    let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Open);
+    put_admit(&mut g, &ident(20), &[A]);
+    let taken = ident(30);
+    let mut act = g.new_act("admit", admit_body(&taken, "mine", "open", "segment", &g.id), wall_ms()).unwrap();
+    device_sign(&mut act, 20);
+    take(&mut g, act);
+    assert!(!is_member(&g, &taken), "an admit by segment that names the owner lets nobody in");
+}
+
+#[test]
+fn an_admit_whose_certificate_is_not_spelled_as_it_is_saved_is_refused_and_the_pool_still_loads() {
+    let (d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Open);
+    put_admit(&mut g, &ident(20), &[A]);
+    let guest = ident(30);
+    let mut body = admit_body(&guest, "guest", "open", "segment", &"ee".repeat(16));
+    body["cert"] = body["cert"].as_str().unwrap().to_uppercase().into();
+    let mut act = g.new_act("admit", body, wall_ms()).unwrap();
+    device_sign(&mut act, 20);
+    let taken = take(&mut g, act);
+    g.save().unwrap();
+    let dir = g.dir().to_path_buf();
+    drop(g);
+    GovPool::load(&dir).expect("the pool a member wrote to is still readable");
+    assert!(matches!(taken, Ingest::Refused(_)), "{taken:?}");
 }

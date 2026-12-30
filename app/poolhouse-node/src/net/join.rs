@@ -92,7 +92,7 @@ impl Net {
         }
         peer::record_json(node, "")?;
         peer::hold(place)?;
-        node.enrol_device(der, &name, "join-code", w.by_yes)?;
+        node.enrol_device(der, &name, "join-code", w.by_yes, w.owner)?;
         let mut grant = peer::record_json(node, &fp)?;
         grant["v"] = json!(1);
         self.overlay_admitted(node, &fp, &mut grant);
@@ -106,7 +106,7 @@ impl Net {
     /// device that will use the window was signed (and submitted here) before, so this device needs no signer to open it; the window
     /// still admits nothing a person's key did not sign for. ``by_yes``: the call carried the person's ticket and the window act their
     /// key signed under it, so this device may sign the admit of the one device that proves the code.
-    pub(super) fn open_window(&self, passphrase: &str, ttl_s: u64, presigned: bool, by_yes: bool, effect: &AdmittedEffect) -> Result<Value> {
+    pub(super) fn open_window(&self, passphrase: &str, ttl_s: u64, presigned: bool, by_yes: bool, owner: bool, effect: &AdmittedEffect) -> Result<Value> {
         let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::AddDevice).map_err(activity_error)?;
         let code = if passphrase.is_empty() { new_code()? } else { passphrase.to_string() };
         if code.len() < 6 || code.len() > 200 {
@@ -117,9 +117,10 @@ impl Net {
         if !presigned {
             node.can_admit(by_yes)?;
         }
-        *locked(&self.window)? = Some(if by_yes { Window::new(&code, until).by_yes() } else { Window::new(&code, until) });
+        let window = Window::new(&code, until).for_owner(owner);
+        *locked(&self.window)? = Some(if by_yes { window.by_yes() } else { window });
         node.facts.join_code_until_ms = until;
-        Ok(json!({"code": code, "expires_in_s": ttl_s.clamp(1, 600), "port": self.port, "fingerprint": self.me.fingerprint()}))
+        Ok(json!({"code": code, "expires_in_s": ttl_s.clamp(1, 600), "port": self.port, "fingerprint": self.me.fingerprint(), "role": if owner { "owner" } else { "guest" }}))
     }
 
     /// Join the device at ``addr`` using its code (without one, join its pool under policy

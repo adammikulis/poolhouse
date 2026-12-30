@@ -154,7 +154,7 @@ impl Dev {
         }
         self.found_if_unfounded();
         let name = other.node.lock().unwrap().members.get(&other.fp()).map(|d| d.name.clone()).unwrap_or_default();
-        self.node.lock().unwrap().enrol_device(&other.net.me.der, &name, "join-code", false).unwrap();
+        self.node.lock().unwrap().enrol_device(&other.net.me.der, &name, "join-code", false, true).unwrap();
         self.share_demo(other);
     }
 
@@ -181,10 +181,20 @@ impl Dev {
         }
     }
 
-    /// Join `joiner` into this device's pool with a code (this device founds a secure pool of the test person first when it is in none).
-    pub fn join_with_code(&self, joiner: &Dev) -> Value {
+    /// Let `guest` into this device's pool with a code made as a code is made when nobody says whose device it is: it comes in as a guest.
+    /// Nothing is shared with it and it is granted nothing.
+    pub fn join_as_guest(&self, guest: &Dev) {
         self.found_if_unfounded();
         let code = self.ok("add_device", "", &self.token, json!({}))["code"].as_str().unwrap().to_string();
+        guest.ok("join_pool", "", &guest.token, json!({"host": "127.0.0.1", "port": self.net.port, "passphrase": code}));
+        super::govnode::grant(guest, "demo", &guest.token, &[]);
+    }
+
+    /// Join `joiner` into this device's pool as another device of its owner, with a code (this device founds a secure pool of the test person
+    /// first when it is in none).
+    pub fn join_with_code(&self, joiner: &Dev) -> Value {
+        self.found_if_unfounded();
+        let code = self.ok("add_device", "", &self.token, json!({"role": "owner"}))["code"].as_str().unwrap().to_string();
         let joined = joiner.ok("join_pool", "", &joiner.token, json!({"host": "127.0.0.1", "port": self.net.port, "passphrase": code}));
         super::govnode::grant(joiner, "demo", &joiner.token, &[]);
         self.share_demo(joiner);

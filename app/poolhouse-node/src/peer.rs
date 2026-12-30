@@ -127,7 +127,7 @@ fn join_open(net: &Net, node: &mut Node, der: &[u8], req: &Value, ip: IpAddr, st
     let name = req.get("name").and_then(Value::as_str).unwrap_or("");
     open_join_allowed(node, ip, place)?;
     record_json(node, "")?;
-    node.enrol_device(der, name, "open", false)?;
+    node.enrol_device(der, name, "open", false, false)?;
     record_json(node, &cert_fingerprint(der))
 }
 
@@ -178,6 +178,13 @@ fn vector(node: &mut Node, fp: &str, bfp: &str, req: &Value) -> Result<Value> {
 fn push(node: &mut Node, fp: &str, bfp: &str, req: &Value) -> Result<Value> {
     let logs: BTreeMap<String, Vec<Row>> = serde_json::from_value(req.get("logs").cloned().unwrap_or(json!({}))).map_err(|_| Error::Invalid("logs map origins to rows".into()))?;
     let trusted = vector_of(req, "trusted_vector")?;
+    if node.members.is_guest(fp) {
+        if node.rates.permits(&format!("guest-push {fp}"), 1, Duration::from_secs(60)) {
+            node.rates.record(&format!("guest-push {fp}"), Duration::from_secs(60));
+            node.record_event("guest_refused", fp, &format!("push to the board {}", text(req, "board")?.chars().take(64).collect::<String>()))?;
+        }
+        return Err(Error::Denied("a guest reads the boards it is given and posts nothing".into()));
+    }
     let h = hosted(node, req, fp, bfp)?;
     let mut report = Report::default();
     let stored = take_from(&mut h.board, &logs, bfp, text(req, "origin")?, &mut report)?;
@@ -217,8 +224,10 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
             let mut out = hello(node, &fp, standing);
             if standing == Standing::Active {
                 net.overlay_learn(node, &fp, req);
-                out["tails"] = net.overlay_known(node);
-                out["tail"] = json!(net.overlay_own());
+                if !node.members.is_guest(&fp) {
+                    out["tails"] = net.overlay_known(node);
+                    out["tail"] = json!(net.overlay_own());
+                }
             }
             Ok(out)
         }

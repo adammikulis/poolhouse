@@ -137,16 +137,24 @@ pub struct Window {
     /// Whether the person's yes opened this window (its ticket and its window act): only then may this device sign the admit of the one device that
     /// proves the code. A window another session opened (one that holds the grant) is admitted as the pool's rules say, by an admin's signature.
     pub by_yes: bool,
+    /// Whether the device the code admits is one of the owner's; a code is for a guest unless it was made so.
+    pub owner: bool,
 }
 
 impl Window {
     pub fn new(code: &str, until_ms: u64) -> Window {
-        Window { code: code.into(), until_ms, tries: MOST_TRIES, session: None, by_yes: false }
+        Window { code: code.into(), until_ms, tries: MOST_TRIES, session: None, by_yes: false, owner: false }
     }
 
     /// The same window, opened by the person's yes.
     pub fn by_yes(mut self) -> Window {
         self.by_yes = true;
+        self
+    }
+
+    /// The same window, for a device of the owner's.
+    pub fn for_owner(mut self, owner: bool) -> Window {
+        self.owner = owner;
         self
     }
 

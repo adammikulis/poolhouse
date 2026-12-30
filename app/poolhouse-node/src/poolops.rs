@@ -69,8 +69,9 @@ impl crate::node::Node {
 
     /// Let the device with this certificate in by an admit the pool's admins sign (or this device signs where the pool lets it); the
     /// pool board notes it.
-    pub fn enrol_device(&mut self, der: &[u8], name: &str, by: &str, window: bool) -> Result<Device> {
-        self.gov_admit(der, name, by, window)
+    /// ``owner``: the device is one of the pool owner's; otherwise it comes in as a guest.
+    pub fn enrol_device(&mut self, der: &[u8], name: &str, by: &str, window: bool, owner: bool) -> Result<Device> {
+        self.gov_admit(der, name, by, window, owner)
     }
 
     /// Put a device out for good by a removal the pool's admins sign; the pool board notes it.
@@ -111,10 +112,10 @@ impl crate::node::Node {
             let name = if d.fingerprint == me && self.members.is_unfounded() { self.own_name() } else { d.name.clone() };
             let mut row = json!({
                 "reach": reach, "reach_hint": hint, "network": if d.fingerprint == me { self.network.as_str() } else { f.map_or("", |f| f.network.as_str()) },
-                "fingerprint": d.fingerprint, "name": name, "status": d.status, "since": d.at, "by": d.by, "self": d.fingerprint == me,
+                "role": self.members.role(&d.fingerprint), "fingerprint": d.fingerprint, "name": name, "status": d.status, "since": d.at, "by": d.by, "self": d.fingerprint == me,
                 "shared": self.shares_any(&d.fingerprint),
                 // the boards this device's own choices give that member, held by it or not, and whether it is trusted here
-                "given": self.boards_shared_with(&d.fingerprint), "trusted": self.device_trust.devices(&self.members.id).contains(&d.fingerprint),
+                "given": self.boards_shared_with(&d.fingerprint), "trusted": self.trusted_devices().contains(&d.fingerprint),
                 "connected": f.is_some_and(|f| f.sessions > 0), "addr": f.and_then(|f| f.addr.clone()),
                 "last_seen_ms": f.map_or(0, |f| f.last_seen_ms), "last_sync_ms": f.map_or(0, |f| f.last_sync_ms),
                 "last_error": f.map(|f| f.last_error.clone()).unwrap_or_default(),
@@ -126,7 +127,7 @@ impl crate::node::Node {
         }).collect();
         json!({
             "pool": self.members.id, "project": self.members.project, "policy": self.members.policy.name(), "fingerprint": me, "device_key": self.custody.status(), "listen": self.facts.listen, "listen_error": self.facts.listen_error, "tailnet": self.facts.tailnet, "tailnet_error": self.facts.tailnet_error,
-            "governance": self.gov_view(),
+            "governance": self.gov_view(), "set_aside": self.set_aside_say(),
             "waiting": self.waiting(now),
             "beacon": self.facts.beacon, "join_code_open": self.facts.join_code_until_ms > now,
             "join_code_expires_in_s": self.facts.join_code_until_ms.saturating_sub(now) / 1000, "members": members, "build": self.build_status(),

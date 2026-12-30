@@ -42,7 +42,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "pool_found" => &["act", "charter"],
         "pool_draft_found" => &["title", "policy", "project", "keys"],
         "op_draft" => &["op", "args"],
-        "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
+        "add_device" => &["passphrase", "ttl_s", "presigned", "role", "ticket", "window"],
         "tail_join" => &["key", "control"],
         "tail_give" => &["fingerprint", "key", "control", "error"],
         "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],

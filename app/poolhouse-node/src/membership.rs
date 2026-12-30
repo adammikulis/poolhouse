@@ -23,7 +23,7 @@ use crate::gov::pool::GovPool;
 
 /// The directories under `pools/` that hold a pool. A directory that holds some of a pool's files but not its charter is damage, never
 /// the absence of a pool.
-fn held_pools(root: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn held_pools(root: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(root.join("pools")) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -158,6 +158,9 @@ pub struct Device {
     /// The fingerprint of the device that recorded this, or why (`join-code`, `open`, `self`).
     #[serde(default)]
     pub by: String,
+    /// The person the device belongs to (the admit's): the pool's id for one of the owner's devices.
+    #[serde(default)]
+    pub person: String,
 }
 
 impl Device {
@@ -183,7 +186,7 @@ impl Pool {
     pub(crate) fn record_for_test(&mut self, device: Device) { self.devices.insert(device.fingerprint.clone(), device); }
 
     /// Open the pool of the state directory ``root``: the governed pool kept under `pools/`, or the unfounded pool of one when there
-    /// is none. A pool this build cannot read stops the node.
+    /// is none. A pool this build cannot read is an error here; a starting node sets aside one that fails for its content (`set_aside`).
     pub fn load(root: &Path) -> Result<Pool> {
         let mut held = held_pools(root)?;
         match held.len() {
@@ -232,7 +235,7 @@ impl Pool {
         }
         let fingerprint = cert_fingerprint(der);
         let name = shown_name(name, 80);
-        self.devices.insert(fingerprint.clone(), Device { fingerprint, cert: hex(der), name, status: Status::Active, at: now_ms, by: "self".into() });
+        self.devices.insert(fingerprint.clone(), Device { fingerprint, cert: hex(der), name, status: Status::Active, at: now_ms, by: "self".into(), person: String::new() });
     }
 
     /// Name the project of an unfounded device, for the pools it may join.
@@ -276,6 +279,17 @@ impl Pool {
             && self.devices.get(fingerprint).is_some_and(|d| {
                 d.status == Status::Active && matches!(d.by.as_str(), "found" | "join-code" | "tap" | "delegate" | "handoff")
             })
+    }
+
+    /// Whether ``fingerprint`` is listed here as a guest: a device of a governed pool that does not belong to the pool's owner. A guest calls
+    /// a model the pool offers and nothing else unless the owner gives it (`sharing`, `shard::consent`).
+    pub fn is_guest(&self, fingerprint: &str) -> bool {
+        self.gov.is_some() && self.devices.get(fingerprint).is_some_and(|d| d.person != self.id)
+    }
+
+    /// `owner` or `guest`: what the device ``fingerprint`` is in this pool.
+    pub fn role(&self, fingerprint: &str) -> &'static str {
+        if self.is_guest(fingerprint) { "guest" } else { "owner" }
     }
 
     /// Whether no device but one is active: the pool is one device (or none yet).

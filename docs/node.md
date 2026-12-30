@@ -495,9 +495,8 @@ leaves through an admin removal") before a nonce is spent. `approval_request` is
 the pool once before it is served, so a removal whose hold has run counts at once. A `distrust` row (`grant_distrust`) is signed by an admin-role key
 of the charter in force, names a key the charter lists and the epoch it was listed at, and the pool's id; it stops that key counting as an authority
 key (grants, decisions, pushes, reads) on every board at once and ends only when the key leaves the charter or is listed again. It can only narrow:
-a distrusted key's revocations and distrusts still count, and no row undoes one. A pool whose `acts.json` or `seen.json` is missing or malformed
-stops the node. A pool set aside for another charter version leaves `grants_floor.json` at the state root: no grant row written at or before it
-counts on any board.
+a distrusted key's revocations and distrusts still count, and no row undoes one. A pool whose `acts.json` or `seen.json` is missing or cannot
+be read stops the node; one whose saved files do not parse or verify is set aside (below).
 
 **Who may sign on a device in no pool.** `person_enroll` takes `public`, `about`, `at_ms` and `proof` (the key's own
 signature over the enrolment). The first key of this computer also takes `secret` (it is the first until a key made on this computer is enrolled: a phone's key enrolled earlier does not count, so this computer's own key is still enrolled by its own prompt and no phone has to tap): `poolhouse-workspace approval request ...`, `grants-setup` or any command a refusal sends to the grant
@@ -643,7 +642,7 @@ A person may require their approval on their phone for actions they choose (`app
 `file_delete`, `link_read`, `link_write`, `link_remove`, `board_share` and `pool_leave`.
 
 - **Which phone.** On the computer's Pool page the person marks the phone **This is my device** (`device_trust`, refused to agents). Only a
-  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project.
+  device so marked signs choices; a guest's or another person's device cannot, though it may hold a project, and a device admitted again as a guest loses the mark.
 - **Choosing.** The phone signs the actions with its own key (`approval_waits_set`: P-256, usable only with the phone unlocked). The bytes
   name the computer they are for. The computer's person session carries them; its daemon takes them only from that phone over the pool
   (`/agent-runs`, `agent_devices`), for a phone the computer gave a project. The first of the person's phones to choose something answers
@@ -1031,10 +1030,13 @@ pool, through admin keys; a device never does, and the one thing a member device
   unfounded` with an empty `pool`, nothing is written, it needs no signer to exist and it admits nobody (`add_device` answers "This
   device is not in a pool yet; make one, or join one."). It joins a pool with a code or an open pool it hears, or founds one
   (`pool_create` from an agent's session, which makes this device the pool's admission signer and makes no key for a person; or `pool_draft_found` and `pool_found` with a key outside the node). A device founds a pool only when a session asks it to.
-- **A pool of another charter version is refused, never converted.** A `pools/<id>/` whose founding act or charter is not of the version
-  this build reads stops the node with "this pool was made by another version of Poolhouse and cannot be used: make a new pool"; nothing
-  is moved, converted or written, and the person removes the folder to start the node (`tests/gov_old_version.rs`). A charter of another
-  version that is offered to found a pool is refused with the same sentence.
+- **A pool this build cannot read is set aside, never converted** (`set_aside.rs`). When a saved file of `pools/<id>/` does not parse or
+  verify, or its charter is of another version, the node moves the directory whole and unchanged to `pools-set-aside/<id>-<ms>`, starts as
+  the unfounded pool of one (no member listener, nothing admitted), writes `pool.set_aside` on the device board once, and `pool_status`
+  carries `set_aside`, the sentence the app shows until a pool is made or joined again. A file that is missing or that the system will not
+  let be read, and several pool directories, still stop the node with nothing moved. A charter of another version that is offered to
+  found a pool is refused. The node writes `grants_floor.json` as it sets a pool aside, and no grant entry written at or before that
+  time counts again, since what took one back may have gone with the pool.
 - **An old-format pool is set aside, not refused.** A state directory with a `pool.json` makes the node rename it (never delete it) to
   `pool.json.old-format` (`.1`, `.2` ... when that name exists), print one line, "this device was in an old-format pool: it now starts
   unfounded; create a new pool", and start as the unfounded pool of one, whatever the file held (it is never read). Every board it
