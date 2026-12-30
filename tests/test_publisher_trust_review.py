@@ -12,7 +12,7 @@ import pytest
 from model_pins import pinned
 from net_site import gguf_bytes
 
-from poolhouse import caller, http, hub, sentinel
+from poolhouse import caller, hub, sentinel
 from poolhouse.fleet.catalogue import SUGGESTED, UNFILTERED, is_unfiltered
 from poolhouse.fleet.models import ModelError, Models
 from poolhouse.hub import admission, publishers
@@ -23,6 +23,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.python_engines import SGLangBackend, VllmBackend
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.testing.fakes import fake_binary
+from tests.kit.hub_cache_helpers import hub_cache_full
 
 FILE = "thing-Q4_K_M.gguf"
 REPO = "unsloth/thing-GGUF"
@@ -34,10 +35,7 @@ def repos(name: str = REPO, seed: int = 1, file: str = FILE):
 
 @pytest.fixture
 def hub_cache(monkeypatch, tmp_path):
-    monkeypatch.delenv("HF_TOKEN", raising=False)
-    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    monkeypatch.setattr(http, "check", lambda url: url)
+    hub_cache_full(monkeypatch, tmp_path)
 
 
 @pytest.fixture
