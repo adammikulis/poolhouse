@@ -7,7 +7,6 @@ import socket
 import ssl
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from poolhouse.fleet import (
     studio_transfer,
     tls,
 )
+from tests.kit.wait_helpers import wait
 
 NONCE = "1" * 64
 
@@ -117,15 +117,6 @@ def request(server, identity, action="receivers", body=None):
             raw_frame(json.dumps({"version": 1, "action": action, "request": body or {}}).encode())
         )
         return read(channel)
-
-
-def wait(check):
-    deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
-        if check():
-            return
-        time.sleep(0.005)
-    pytest.fail("Private listener did not settle")
 
 
 def test_real_bootstrap_then_exact_tls_control(factory):
