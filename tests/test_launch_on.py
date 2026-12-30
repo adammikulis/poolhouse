@@ -29,17 +29,16 @@ from poolhouse.serve.grant import broker_grant
 from poolhouse.serve.policy import LocalPolicy
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.registry import record_server
+from tests.kit.processes_helpers import new_process_list
 
 CANNED = "canned-model"
 
 
 @pytest.fixture
 def processes():
-    made: list[subprocess.Popen] = []
+    made, cleanup = new_process_list()
     yield made
-    for one in made:
-        one.kill()
-        one.wait()
+    cleanup()
 
 
 class _Listener(BaseHTTPRequestHandler):
