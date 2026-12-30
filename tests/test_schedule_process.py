@@ -18,6 +18,7 @@ import pytest
 from schedule_kit import sequence
 
 from poolhouse import caller, procscan, runtime, schedule_record as record
+from poolhouse.node_supervise import PARENT_ENV
 from poolhouse.schedule import cli, spawn, who
 
 REPO = Path(__file__).resolve().parents[1]
@@ -132,3 +133,21 @@ def test_a_killed_waiting_process_is_started_again_and_a_passed_time_is_reported
     kept = record.load(job)
     assert kept.why.startswith(record.MISSED) and not kept.notice["sent"] and "no board" in kept.notice["error"]
     assert [row["state"] for row in caller.audit_rows() if row["event"] == "schedule.end"] == ["failed"]
+
+
+def test_a_jobs_process_on_temporary_state_ends_when_its_owner_is_killed(started, monkeypatch):
+    """A test run that is killed runs no teardown: the job's process, which belongs to no terminal, ends by itself."""
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        monkeypatch.setenv(PARENT_ENV, str(owner.pid))
+        job = stored(time.time() + 3600, time.time() + 7200)
+        started.append(job)
+        assert spawn.ensure() == [job]
+        until(lambda: record.alive(job) and record.load(job).side.get("checked", 0) > 0)
+        owner.kill()
+        owner.wait()
+        until(lambda: not record.alive(job) and not processes(job))
+        assert record.load(job).state == "waiting"
+    finally:
+        owner.kill()
+        owner.wait()
