@@ -29,6 +29,7 @@ from poolhouse.serve.grant import broker_grant
 from poolhouse.serve.policy import LocalPolicy
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.registry import record_server
+from tests.kit.procs import stop_all
 
 CANNED = "canned-model"
 
@@ -37,9 +38,7 @@ CANNED = "canned-model"
 def processes():
     made: list[subprocess.Popen] = []
     yield made
-    for one in made:
-        one.kill()
-        one.wait()
+    stop_all(made)
 
 
 class _Listener(BaseHTTPRequestHandler):

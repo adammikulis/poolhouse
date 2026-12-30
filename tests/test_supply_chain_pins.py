@@ -24,6 +24,7 @@ from poolhouse.serve import guarded
 from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.testing.fakehub import fake_hub
 from tests.kit.pipe_helpers import make_pipe
+from tests.kit.pulls import pins
 from tests.net_site import Site, gguf_bytes
 
 SHA = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
@@ -55,10 +56,6 @@ def where(name: str) -> Path:
     folder = home.home() / "models"
     folder.mkdir(parents=True, exist_ok=True)
     return folder / name
-
-
-def pins():
-    return sentinel.default().manifest.pins()
 
 
 def load(path: Path) -> str:

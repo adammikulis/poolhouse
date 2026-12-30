@@ -8,11 +8,11 @@ import dataclasses
 import pytest
 from workspace_screen_corpus import INJECTIONS, NORMAL, SECRETS
 
-from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.workspace import board_cli, inbound, notes_cli, screen, standing
 from tests import memory_keys
-from tests.test_reputation import Clock
+from tests.kit.clock_helpers import Clock
+from tests.kit.ledger_helpers import make_ledger
 
 pytest_plugins = ["node_kit"]
 ring = memory_keys.ring
@@ -27,11 +27,8 @@ def clock():
 
 @pytest.fixture
 def ledger(tmp_path, clock):
-    held = Ledger(tmp_path / "rep" / "graph.enc", clock=clock, flush_s=0)
-    observers.install(held)
-    yield held
-    observers.uninstall()
-    held.close()
+    with make_ledger(tmp_path, clock) as held:
+        yield held
 
 
 @pytest.fixture

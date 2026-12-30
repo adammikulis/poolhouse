@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests.kit.testslots_env import CLASS, slot_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -42,16 +43,10 @@ sys.exit(status)
 '''
 
 
-def _env(tmp_path, **extra):
-    dropped = {"DEV_TEST_REMOTE_LEASE", "DEV_TEST_LEASE", "DEV_TEST_CLASS", "DEV_TEST_ESTIMATE_S", "DEV_TEST_HISTORY", "DEV_TEST_ID",
-               "DEV_TEST_AGENT", "CARGO_BUILD_JOBS"}
-    inherited = {k: v for k, v in os.environ.items() if k not in dropped}
-    return {**inherited, "DEV_TEST_SLOTS_DIR": str(tmp_path / "slots"), "DEV_TEST_BUDGET": "4", "DEV_TEST_WAIT_S": "60", **extra}
-
-
 def _started(tmp_path, entry, **extra):
     out = tmp_path / "seen.json"
-    done = subprocess.run([sys.executable, "-c", STARTS, str(SCRIPTS), entry, PROBE, str(out)], env=_env(tmp_path, **extra),
+    done = subprocess.run([sys.executable, "-c", STARTS, str(SCRIPTS), entry, PROBE, str(out)],
+                          env=slot_env(tmp_path, drop=(*CLASS, "DEV_TEST_ID", "DEV_TEST_AGENT", "CARGO_BUILD_JOBS"), **extra),
                           capture_output=True, text=True, timeout=90, cwd=ROOT)
     assert done.returncode == 0, done.stdout + done.stderr
     return json.loads(done.stdout.splitlines()[-1]), json.loads(out.read_text())

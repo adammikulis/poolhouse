@@ -7,8 +7,10 @@ import contextlib
 import json
 import os
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
+import keyring
 from keyring.backend import KeyringBackend
 from keyring.compat import properties
 from keyring.errors import PasswordDeleteError
@@ -16,17 +18,6 @@ from keyring.errors import PasswordDeleteError
 from poolhouse.fleet import tls
 from poolhouse.fleet.onboard.events import Bus, Event
 from poolhouse.lock import only_one
-
-
-class Clock:
-    def __init__(self, start: float = 1_000_000.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
 
 
 class Recorder:
@@ -46,6 +37,19 @@ class Recorder:
 
 def identity(root: Path, name: str) -> tls.Identity:
     return tls.identity(root / name, name)
+
+
+@contextlib.contextmanager
+def file_keyring(tmp_path: Path, monkeypatch) -> Iterator[Path]:
+    """``FileKeyring`` over a file under ``tmp_path`` as the keyring backend for the block; yields the file."""
+    path = tmp_path / "keystore.json"
+    monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", str(path))
+    before = keyring.get_keyring()
+    keyring.set_keyring(FileKeyring())
+    try:
+        yield path
+    finally:
+        keyring.set_keyring(before)
 
 
 class FileKeyring(KeyringBackend):

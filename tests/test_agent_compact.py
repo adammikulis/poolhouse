@@ -259,10 +259,6 @@ def served():
         fake.close()
 
 
-def collect(agent: Agent, messages: list[dict]) -> list:
-    return collect_events(agent, messages)
-
-
 def an_agent(fake, tmp_path, **config) -> Agent:
     keep = Compaction(keep_last=4, summarizer=summarizer,
                       spill=Spill(Transcript(tmp_path / "t.jsonl"), above=10_000), **config)
@@ -272,7 +268,7 @@ def an_agent(fake, tmp_path, **config) -> Agent:
 def test_an_agent_compacts_before_the_request_that_would_overflow(served, tmp_path) -> None:
     fake = served(Turn(text=("the prices are in",)), context=1000)
     messages = conversation(turns=6, size=200)
-    events = collect(an_agent(fake, tmp_path), messages)
+    events = collect_events(an_agent(fake, tmp_path), messages)
     seen = [e for e in events if isinstance(e, Context)]
     made = [e for e in events if isinstance(e, Compacted)]
     assert seen[0].limit == 1000 and seen[0].fraction > 0.8
@@ -288,7 +284,7 @@ def test_an_agent_compacts_before_the_request_that_would_overflow(served, tmp_pa
 
 def test_nothing_is_compacted_while_the_context_has_room(served, tmp_path) -> None:
     fake = served(Turn(text=("ok",)), context=100_000)
-    events = collect(an_agent(fake, tmp_path), conversation(turns=2, size=20))
+    events = collect_events(an_agent(fake, tmp_path), conversation(turns=2, size=20))
     assert not any(isinstance(e, Compacted) for e in events)
     assert any(isinstance(e, Context) for e in events)
 
@@ -297,7 +293,7 @@ def test_a_refusal_for_length_compacts_and_asks_once_more(served, tmp_path) -> N
     fake = served(Turn(text=("ok",)), context=100_000)
     fake.overflow = 1
     messages = conversation(turns=6, size=200)
-    events = collect(an_agent(fake, tmp_path, threshold=0.99, target=0.01), messages)
+    events = collect_events(an_agent(fake, tmp_path, threshold=0.99, target=0.01), messages)
     made = [e for e in events if isinstance(e, Compacted)]
     assert len(made) == 1 and events[-1].reason == "answer"
     assert len(fake.bodies) == 2
@@ -308,7 +304,7 @@ def test_a_refusal_that_is_not_about_length_is_raised(served, tmp_path) -> None:
     fake = served(Turn(text=("ok",)))
     fake.refuse["/v1/chat/completions"] = 400
     with pytest.raises(Exception, match="400"):
-        collect(an_agent(fake, tmp_path), conversation(turns=1))
+        collect_events(an_agent(fake, tmp_path), conversation(turns=1))
 
 
 def test_compact_now_runs_whatever_the_context_holds(served, tmp_path) -> None:
@@ -359,7 +355,7 @@ def test_tool_results_inside_a_run_are_not_orphaned_by_a_compaction(served, tmp_
     keep = Compaction(keep_last=3, summarizer=summarizer,
                       spill=Spill(Transcript(tmp_path / "t.jsonl"), above=10_000))
     agent = Agent(Client(fake.base_url), tools, auto_compact=keep, budget=Budget(max_steps=9))
-    events = collect(agent, [{"role": "user", "content": "start"}])
+    events = collect_events(agent, [{"role": "user", "content": "start"}])
     assert events[-1].reason == "answer"
     assert any(isinstance(e, Compacted) for e in events)
     assert sum(isinstance(e, ToolResult) for e in events) == 5

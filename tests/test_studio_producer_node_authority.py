@@ -3,7 +3,9 @@ import threading
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_studio_producer_flow import api, events, flow as _flow, runtime_app as _runtime_app, wait
+from test_studio_producer_flow import api, events, flow as _flow, runtime_app as _runtime_app
+
+from tests.kit.waiting import wait_until
 
 runtime_app = _runtime_app
 flow = _flow
@@ -61,8 +63,8 @@ def test_source_authority_between_selected_nodes_distinguishes_revoke_from_sdk_e
         release.set()
     actual = store.get('subscription', sub['id'], runtime.context['scope'])
     row = store.page(actual)['events'][0]
-    run = wait(lambda: (value if value['state'] not in {'queued', 'running'} else None)
-               if (value := app.ui.studio.store.get('run', row['run_id'], runtime.context['scope'])) else None)
+    run = wait_until(lambda: (value if value['state'] not in {'queued', 'running'} else None)
+               if (value := app.ui.studio.store.get('run', row['run_id'], runtime.context['scope'])) else None, 5, 0.01, what="the isolated software publication settled")
     assert run['nodes']['first']['state'] == 'done'
     if action == 'revoke':
         assert run['nodes']['second']['state'] == 'blocked' and 'second' not in completed
@@ -70,7 +72,7 @@ def test_source_authority_between_selected_nodes_distinguishes_revoke_from_sdk_e
         assert status == 403 and 'revoked' in reply['error']
     else:
         assert run['nodes']['second']['state'] == 'done' and 'second' in completed
-        page = wait(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None)
+        page = wait_until(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None, 5, 0.01, what="the isolated software publication settled")
         assert {item['node'] for item in page[0]['result']['outputs']} == {'record', 'first', 'second'}
         current = api(app, cookie, '/sources')['sources']
         assert not next(item for item in current if item['id'] == source['id'])['available']

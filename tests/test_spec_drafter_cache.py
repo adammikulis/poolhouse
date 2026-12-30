@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse.hub import derived
+from tests.kit import pulls
 
 pytestmark = pytest.mark.slow
 
@@ -36,8 +37,7 @@ def ml():
 
 @pytest.fixture(autouse=True)
 def hub_cache(monkeypatch, tmp_path):
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    return tmp_path / "hub"
+    return pulls.hub_cache(monkeypatch, tmp_path)
 
 
 @pytest.fixture

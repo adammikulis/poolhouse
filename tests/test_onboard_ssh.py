@@ -14,9 +14,8 @@ import time
 import zipfile
 from pathlib import Path
 
-import keyring
 import pytest
-from onboard_support import FileKeyring, Recorder
+from onboard_support import Recorder, file_keyring
 
 from poolhouse.fleet.onboard import manifest as mf, ssh
 from poolhouse.fleet.onboard.signing import SigningKeys
@@ -33,11 +32,8 @@ def needs_cryptography():
 
 @pytest.fixture
 def keystore(tmp_path, monkeypatch):
-    monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", str(tmp_path / "keystore.json"))
-    before = keyring.get_keyring()
-    keyring.set_keyring(FileKeyring())
-    yield
-    keyring.set_keyring(before)
+    with file_keyring(tmp_path, monkeypatch):
+        yield
 
 
 @pytest.fixture

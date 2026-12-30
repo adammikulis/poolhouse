@@ -7,7 +7,6 @@ import socket
 import ssl
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from poolhouse.fleet import (
     studio_transfer,
     tls,
 )
+from tests.kit.waiting import wait_until
 
 NONCE = "1" * 64
 
@@ -119,15 +119,6 @@ def request(server, identity, action="receivers", body=None):
         return read(channel)
 
 
-def wait(check):
-    deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
-        if check():
-            return
-        time.sleep(0.005)
-    pytest.fail("Private listener did not settle")
-
-
 def test_real_bootstrap_then_exact_tls_control(factory):
     create, root, identity = factory
     calls = []
@@ -223,7 +214,7 @@ def test_one_connection_never_dispatches_a_second_frame(factory):
     with connect(server, identity) as channel:
         channel.sendall(frame + frame)
         assert read(channel)["ok"] is True
-    wait(lambda: not server._workers)
+    wait_until(lambda: not server._workers, 3, 0.005, what="the private listener settled")
     assert len(calls) == 1
 
 
@@ -269,7 +260,7 @@ def test_partial_tls_and_frames_expire_and_close_unblocks_owned_threads(factory,
         partial_tls.sendall(b"\x16")
         assert partial_tls.recv(1) == b""
     with connect(server) as blocked:
-        wait(lambda: bool(server._workers))
+        wait_until(lambda: bool(server._workers), 3, 0.005, what="the private listener settled")
         server.close()
         assert blocked.recv(1) == b""
     assert not server._workers
@@ -279,7 +270,7 @@ def test_closing_the_listener_under_a_worker_sends_nothing_in_the_clear(factory,
     create, _root, identity = factory
     server = create()
     with connect(server, identity) as channel:
-        wait(lambda: any(isinstance(one, ssl.SSLSocket) and one.version() for one in tuple(server._connections)))
+        wait_until(lambda: any(isinstance(one, ssl.SSLSocket) and one.version() for one in tuple(server._connections)), 3, 0.005, what="the private listener settled")
         real, sent = socket.socket.shutdown, []
 
         def shutdown(sock, how):   # a worker's send, where another thread's hang-up leaves the socket
@@ -301,11 +292,11 @@ def test_connection_admission_is_bounded_before_threads(factory, monkeypatch):
     monkeypatch.setattr(control, "MOST_CONNECTIONS", 2)
     server = create()
     with connect(server) as _one, connect(server) as _two:
-        wait(lambda: len(server._workers) == 2)
+        wait_until(lambda: len(server._workers) == 2, 3, 0.005, what="the private listener settled")
         with connect(server) as excess:
             assert excess.recv(1) == b""
         assert len(server._workers) == 2
-    wait(lambda: not server._workers)
+    wait_until(lambda: not server._workers, 3, 0.005, what="the private listener settled")
 
 
 def test_replaced_listener_is_refused_and_never_unlinked_on_close(factory):
@@ -389,8 +380,8 @@ def test_partial_body_and_unread_large_reply_obey_deadline(factory, monkeypatch)
         assert partial.recv(1) == b""
     with connect(server, identity) as unread:
         unread.sendall(raw_frame(b'{"version":1,"action":"bridge-receipt","request":{}}'))
-        wait(lambda: bool(server._workers))
-        wait(lambda: not server._workers)
+        wait_until(lambda: bool(server._workers), 3, 0.005, what="the private listener settled")
+        wait_until(lambda: not server._workers, 3, 0.005, what="the private listener settled")
     assert not server._connections
 
 

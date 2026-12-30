@@ -215,13 +215,10 @@ def test_nothing_in_the_library_asks_prompts_or_waits_for_a_person():
 
 @pytest.fixture
 def keystore(tmp_path, monkeypatch):
-    import keyring
-    from onboard_support import FileKeyring
-    monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", str(tmp_path / "keystore.json"))
-    before = keyring.get_keyring()
-    keyring.set_keyring(FileKeyring())
-    yield
-    keyring.set_keyring(before)
+    from onboard_support import file_keyring
+
+    with file_keyring(tmp_path, monkeypatch):
+        yield
 
 
 @pytest.mark.parametrize("action,value", [("export", "out.key"), ("rotate", ""),

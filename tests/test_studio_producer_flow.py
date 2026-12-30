@@ -17,6 +17,7 @@ from test_studio_producer_factory import runtime_app as _runtime_app
 from poolhouse.fleet import producer_bootstrap, producer_control, producer_process
 from poolhouse.fleet.job_records import process_started
 from poolhouse.platform import start_process
+from tests.kit.waiting import wait_until
 
 SOURCE = str(Path(__file__).resolve().parents[1] / 'src')
 runtime_app = _runtime_app
@@ -96,16 +97,6 @@ def api(app, cookie, path, body=None):
     return reply
 
 
-def wait(predicate):
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        value = predicate()
-        if value:
-            return value
-        time.sleep(.01)
-    pytest.fail('The isolated software publication did not settle')
-
-
 @pytest.fixture
 def flow(runtime_app, monkeypatch):
     app, cookie, runtime = runtime_app
@@ -176,7 +167,7 @@ def test_real_sdk_source_start_publish_and_duplicate_share_one_inbox(flow, monke
     assert first['state'] == 'done' and first['receipt']['id']
     assert driver.call('publish', offer['id'], 'record-1', record)['receipt']['id'] == first['receipt']['id']
     assert driver.call('receipt', offer['id'], 'record-1')['receipt']['id'] == first['receipt']['id']
-    page = wait(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None)
+    page = wait_until(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None, 5, 0.01, what="the isolated software publication settled")
     assert len(page) == 1 and page[0]['result']['outputs'] == [{'node': 'record', 'port': 'record', 'value': record}]
     assert calls == ['record-1']
 

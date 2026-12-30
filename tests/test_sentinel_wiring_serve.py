@@ -26,12 +26,12 @@ from poolhouse.sentinel import State, permit, watch
 from poolhouse.sentinel.cli import status as security_status
 from poolhouse.sentinel.store import Holding
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec
-from poolhouse.serve.broker import Ask, Broker, BrokerError
+from poolhouse.serve.broker import Broker, BrokerError
 from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
-from tests.kit.broker_helpers import release_permit
+from tests.kit.broker_helpers import ask_path, release_permit
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -66,14 +66,12 @@ def model(tmp_path):
     return path
 
 
-def ask(path: Path) -> Ask:
-    return Ask(purpose="chat", models=(str(path),), pid=os.getpid(), label="test",
-               spec={"context": 512})
+
 
 
 def test_a_hand_placed_model_is_pinned_as_it_is_and_served_without_anyone_asked(broker, model):
     assert str(model) not in sentinel.default().manifest.pins()
-    grant = broker.lease(ask(model), timeout=30)
+    grant = broker.lease(ask_path(model), timeout=30)
     pin = sentinel.default().manifest.pins()[str(model)]
     assert pin.source == "first-use" and pin.kind == "model"
     assert [e.kind for e in sentinel.default().bus.recent(kind="model.pinned")]
@@ -88,12 +86,12 @@ def test_a_tampered_pinned_model_is_refused_and_no_server_starts(broker, manager
         fh.seek(2000)
         fh.write(b"\xff")
     with pytest.raises(BrokerError, match="pin"):
-        broker.lease(ask(model), timeout=30)
+        broker.lease(ask_path(model), timeout=30)
     assert broker.servers == {} and recorded_servers(manager.state_file) == {}
     assert node.store.state_of("model", str(model)) == State.QUARANTINED
     assert not model.exists(), "the tampered file was left where it can be loaded"
     with pytest.raises(BrokerError, match="quarantined"):
-        broker.lease(ask(model), timeout=30)
+        broker.lease(ask_path(model), timeout=30)
 
 
 def test_a_tampered_model_is_refused_through_the_manager_too(manager, model):
@@ -109,31 +107,31 @@ def test_a_quarantined_model_cannot_be_leased_until_a_permitted_release_and_an_a
     node = sentinel.default()
     held = node.store.quarantine(("model", str(model)), "seen misbehaving", {}, Holding())
     with pytest.raises(BrokerError, match="quarantined"):
-        broker.lease(ask(model), timeout=30)
+        broker.lease(ask_path(model), timeout=30)
     with pytest.raises(caller.AgentRefused, match="refused to an agent"):
         permit.mint("release", held.id, env={"POOLHOUSE_AGENT": "1"})
     assert [r["action"] for r in caller.audit_rows() if r["event"] == "refused"] == [f"release {held.id}"]
     with pytest.raises(BrokerError, match="quarantined"):
-        broker.lease(ask(model), timeout=30)
+        broker.lease(ask_path(model), timeout=30)
     node.store.release(held.id, release_permit(held))
-    grant = broker.lease(ask(model), timeout=30)
+    grant = broker.lease(ask_path(model), timeout=30)
     assert grant.port in broker.servers
     broker.release(grant.lease)
 
 
 def test_a_quarantined_model_is_not_shared_from_a_server_that_is_still_up(broker, model):
-    first = broker.lease(ask(model), timeout=30)
+    first = broker.lease(ask_path(model), timeout=30)
     node = sentinel.default()
     node.store.on_quarantine["model"] = []
     node.store.quarantine(("model", str(model)), "seen misbehaving", {}, Holding())
     assert procscan.alive(broker.servers[first.port].pid)
     with pytest.raises(BrokerError, match="quarantined"):
-        broker.lease(ask(model), timeout=30)
+        broker.lease(ask_path(model), timeout=30)
     assert len(broker.servers[first.port].holders) == 1
 
 
 def test_quarantining_a_model_stops_the_servers_started_for_it(broker, manager, model):
-    grant = broker.lease(ask(model), timeout=30)
+    grant = broker.lease(ask_path(model), timeout=30)
     pid = broker.servers[grant.port].pid
     assert procscan.alive(pid)
     sentinel.default().store.quarantine(("model", str(model)), "pin mismatch", {}, Holding())

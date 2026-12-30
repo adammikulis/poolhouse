@@ -16,6 +16,8 @@ import queue_notice
 import testkind
 import testreuse_store as storage
 
+from tests.kit.procs import sleeper
+
 
 def test_a_doctor_pass_does_not_reap_host_processes(tmp_path, monkeypatch):
     monkeypatch.setattr(queue_doctor, 'jobs_of', lambda root: testkind.Jobs('project', tmp_path / 'store'))
@@ -36,13 +38,9 @@ def job(jobs: testkind.Jobs, name: str, *, created: float, log_age: float, proce
     return name
 
 
-def sleeper() -> subprocess.Popen:
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
-
-
 def test_a_job_with_a_quiet_log_keeps_running_and_its_owner_is_told_once(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     told = []
 
     def tell(table, name, kind, text, say):
@@ -61,7 +59,7 @@ def test_a_job_with_a_quiet_log_keeps_running_and_its_owner_is_told_once(tmp_pat
 
 def test_a_job_whose_runner_is_gone_is_recorded_as_failed(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     name = job(jobs, "j1", created=time.time() - 30, log_age=1, process=process)
     process.kill()
     process.wait(timeout=10)
@@ -72,7 +70,7 @@ def test_a_job_whose_runner_is_gone_is_recorded_as_failed(tmp_path):
 
 def test_a_local_process_job_survives_a_doctor_sweep(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = job(jobs, "local", created=time.time(), log_age=1, process=process)
         jobs.update(name, owner={"id": "", "source": "local-process", "pid": os.getpid(), "started": storage.process_start(os.getpid())})
@@ -84,7 +82,7 @@ def test_a_local_process_job_survives_a_doctor_sweep(tmp_path):
 
 def test_a_job_with_no_owner_is_not_signalled(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = job(jobs, "j0", created=time.time(), log_age=1, process=process)
         jobs.update(name, owner={})
@@ -98,7 +96,7 @@ def test_a_job_with_no_owner_is_not_signalled(tmp_path):
 
 def test_a_job_that_is_producing_output_is_left_alone(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = job(jobs, "j2", created=time.time() - 3000, log_age=5, process=process)
         assert queue_doctor.sweep(jobs) == []
@@ -109,7 +107,7 @@ def test_a_job_that_is_producing_output_is_left_alone(tmp_path):
 
 def test_a_job_older_than_the_mark_keeps_running_and_its_owner_is_told_how_long_it_ran(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     told = []
     try:
         job(jobs, "j3", created=time.time() - queue_doctor.AGE_ALERT_S - 60, log_age=5, process=process)
@@ -121,7 +119,7 @@ def test_a_job_older_than_the_mark_keeps_running_and_its_owner_is_told_how_long_
 
 def test_a_reused_pid_is_never_signalled(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = job(jobs, "j4", created=time.time() - 3000, log_age=queue_doctor.QUIET_ALERT_S + 60, process=process)
         run = jobs.path(name) / "runs" / "1.json"
@@ -145,7 +143,7 @@ def test_a_stray_entry_in_the_job_store_does_not_stop_the_pass(tmp_path):
     (tmp_path / "stray.dir").mkdir(parents=True)
     (tmp_path / "torn").mkdir()
     (tmp_path / "torn" / "job.json").write_text("{not json")
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = job(jobs, "j6", created=time.time() - 3000, log_age=5, process=process)
         jobs.update(name, owner={})
@@ -159,7 +157,7 @@ def test_a_stray_entry_in_the_job_store_does_not_stop_the_pass(tmp_path):
 
 def test_an_old_job_that_is_still_printing_is_left_alone(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         job(jobs, "j7", created=time.time() - queue_doctor.AGE_ALERT_S - 600, log_age=5, process=process)
         assert queue_doctor.sweep(jobs, tell=lambda *a, **k: True) == []
@@ -210,7 +208,7 @@ def test_runner_reappearing_during_sweep_is_not_signalled(tmp_path, monkeypatch)
 
 def test_a_dead_runner_ends_its_job_even_when_the_job_has_no_owner_and_a_stopping_job_ends_stopped(tmp_path):
     jobs = testkind.Jobs("project", tmp_path)
-    ownerless, stopping = sleeper(), sleeper()
+    ownerless, stopping = sleeper(600, start_new_session=True), sleeper(600, start_new_session=True)
     first = job(jobs, "j1", created=time.time() - 30, log_age=1, process=ownerless)
     second = job(jobs, "j2", created=time.time() - 30, log_age=1, process=stopping)
     jobs.update(first, owner={})

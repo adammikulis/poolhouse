@@ -13,20 +13,17 @@ import pytest
 from model_pins import pinned
 from net_site import gguf_bytes
 
-from poolhouse import caller, http, hub, sentinel
+from poolhouse import caller, hub, sentinel
 from poolhouse.hub import admission, listing, publishers, remote
 from poolhouse.serve import guarded
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerSpec
 from poolhouse.serve.manager import ServerManager
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.testing.fakes import fake_binary
+from tests.kit.pulls import open_hub_cache, pins, repos
 
 FILE = "thing-Q4_K_M.gguf"
 UNKNOWN = "This model is from maker, who Poolhouse does not know."
-
-
-def repos(name: str = "unsloth/thing-GGUF", seed: int = 1, file: str = FILE):
-    return {name: {file: gguf_bytes(extra=4096 + seed)}}
 
 
 @pytest.fixture(autouse=True)
@@ -43,10 +40,7 @@ def an_agent(monkeypatch):
 
 @pytest.fixture
 def hub_cache(monkeypatch, tmp_path):
-    monkeypatch.delenv("HF_TOKEN", raising=False)
-    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    monkeypatch.setattr(http, "check", lambda url: url)
+    open_hub_cache(monkeypatch, tmp_path)
 
 
 @pytest.fixture
@@ -59,10 +53,6 @@ def stand(monkeypatch, hub_cache):
             return server
 
         yield make
-
-
-def pins():
-    return sentinel.default().manifest.pins()
 
 
 def allow(*lines: str) -> None:

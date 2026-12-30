@@ -19,6 +19,7 @@ import testqueue  # noqa: E402
 
 from poolhouse import testentry  # noqa: E402
 from poolhouse.workspace import testboard  # noqa: E402
+from tests.kit.procs import sleeper  # noqa: E402
 
 pytest_plugins = ["node_kit"]
 AGENT = {"source": "workspace-session"}
@@ -39,10 +40,6 @@ def make_job(jobs: testkind.Jobs, name: str, owner: dict, process: subprocess.Po
     return name
 
 
-def sleeper() -> subprocess.Popen:
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
-
-
 @pytest.fixture
 def board(workspace_node, monkeypatch):
     """A real node with an owner of the job and the session of the process that runs the doctor."""
@@ -57,7 +54,7 @@ def words(entries) -> str:
 
 def test_an_agent_job_estimated_at_two_hours_keeps_running_and_its_owner_is_told_once(tmp_path, board):
     node, owner, doctor = board
-    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper(600, start_new_session=True)
     try:
         name = make_job(jobs, "j1", {"id": owner.name, **AGENT}, estimate=7200.0 * 1.4, process=process)
         assert queue_doctor.sweep(jobs) == []
@@ -73,7 +70,7 @@ def test_an_agent_job_estimated_at_two_hours_keeps_running_and_its_owner_is_told
 
 
 def test_a_persons_run_is_never_ended(tmp_path, board):
-    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper(600, start_new_session=True)
     try:
         make_job(jobs, "j1", PERSON, estimate=9000.0, quiet=queue_doctor.QUIET_ALERT_S + 600, ran=99999.0, process=process)
         assert queue_doctor.sweep(jobs) == []
@@ -85,7 +82,7 @@ def test_a_persons_run_is_never_ended(tmp_path, board):
 
 
 def test_an_agent_job_twenty_minutes_past_its_estimate_keeps_running_and_its_owner_is_told(tmp_path, board):
-    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper(600, start_new_session=True)
     try:
         name = make_job(jobs, "j1", {"id": board[1].name, **AGENT}, estimate=600.0, ran=600.0 + queue_doctor.OVERRUN_ALERT_S + 60,
                         argv=("all", "tests/test_x.py"), process=process)
@@ -99,7 +96,7 @@ def test_an_agent_job_twenty_minutes_past_its_estimate_keeps_running_and_its_own
 
 
 def test_a_job_inside_its_estimate_is_left_running(tmp_path, board):
-    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper(600, start_new_session=True)
     try:
         make_job(jobs, "j1", {"id": board[1].name, **AGENT}, estimate=900.0, ran=1000.0, process=process)
         assert queue_doctor.sweep(jobs) == []
@@ -177,7 +174,7 @@ def test_a_scripts_test_call_runs_the_doctor_and_leaves_an_agents_two_hour_job_r
     from poolhouse.workspace import testruns
     env = environment(tmp_path)
     jobs = testkind.Jobs(testruns.scope(ROOT), Path(env["POOLHOUSE_JOBS_HOME"]))
-    process = sleeper()
+    process = sleeper(600, start_new_session=True)
     try:
         name = make_job(jobs, "j1", {"id": "claude-aaaaaa", **AGENT}, estimate=10080.0, process=process)
         done = subprocess.run(testentry.command("status"), cwd=ROOT, env=testentry.environment(ROOT, env),

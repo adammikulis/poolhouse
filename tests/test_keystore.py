@@ -22,7 +22,7 @@ from poolhouse.keystore import Keystore, Wires
 from poolhouse.sentinel.events import Bus, Event, Severity
 from tests import keystore_support
 from tests.kit.audit_helpers import audit_from_caller
-from tests.onboard_support import Clock
+from tests.kit.clock_helpers import Clock
 
 counting = keystore_support.counting
 REAL_INTERACTIVE = keystore.interactive

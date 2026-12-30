@@ -9,11 +9,28 @@ import types
 from collections.abc import Iterator
 from pathlib import Path
 
+from poolhouse import strays
+
+
+def sleeper(seconds: int = 60, **popen) -> subprocess.Popen:
+    """A real process that only sleeps, started as ``popen`` says; the caller ends it."""
+    return subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({seconds})"], **popen)
+
+
+def stop_all(started: list[subprocess.Popen], *, trees: bool = False) -> None:
+    """Kill and reap each process a test started; with ``trees``, its descendants too."""
+    for child in started:
+        if trees:
+            for each in strays.descendants_alive(child.pid):
+                each.kill()
+        child.kill()
+        child.wait()
+
 
 @contextlib.contextmanager
 def sleeping(seconds: int = 60) -> Iterator[subprocess.Popen]:
     """A real process that only sleeps, killed and reaped when the block ends."""
-    proc = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({seconds})"])
+    proc = sleeper(seconds)
     try:
         yield proc
     finally:

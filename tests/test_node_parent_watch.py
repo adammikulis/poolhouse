@@ -10,6 +10,7 @@ import time
 import psutil
 
 from poolhouse import node_health, node_launch, node_supervise, procscan
+from tests.kit.procs import sleeper
 
 
 def exited_unreaped():
@@ -20,10 +21,6 @@ def exited_unreaped():
         assert time.monotonic() < deadline
         time.sleep(0.02)
     return child
-
-
-def sleeper():
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
 
 
 def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
@@ -37,7 +34,7 @@ def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
 
 
 def test_a_supervisor_stops_when_the_process_that_owns_its_node_has_exited():
-    owner = sleeper()
+    owner = sleeper(120)
     try:
         stopping = node_supervise._until_parent_gone(lambda: False, owner.pid)
         assert stopping() is False

@@ -14,6 +14,7 @@ from poolhouse.hub.probe import GIB, MachineMemory
 from poolhouse.serve import estimate as est, largest, mlxfit
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import fitted
+from tests.kit.mac_helpers import mac
 
 WINDOW = 131072
 
@@ -34,10 +35,6 @@ def folder(tmp_path, body: dict, weights_gib: float = 4, name: str = "model-4bit
     weights.write_bytes(b"")
     os.truncate(weights, int(weights_gib * GIB))
     return path
-
-
-def mac(total_gib: int) -> MachineMemory:
-    return MachineMemory(total_gib * GIB, total_gib * GIB // 2, True, total_gib * GIB * 3 // 4, (), "Darwin")
 
 
 @pytest.fixture(autouse=True)

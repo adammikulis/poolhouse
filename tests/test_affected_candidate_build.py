@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import affected
 
+from tests.kit.toy_helpers import build_toy_repo
+
 BUILDER_TEST = "tests/test_runtime_candidate_builder.py"
 
 
@@ -21,10 +23,7 @@ def toy(tmp_path: Path) -> Path:
              "src/poolhouse/data/list.json": "[]\n",
              "tests/__init__.py": "",
              "tests/test_runtime_candidate_builder.py": "def test_it():\n    assert True\n"}
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    return tmp_path
+    return build_toy_repo(tmp_path, files)
 
 
 def test_a_module_three_imports_below_the_builder_selects_the_builder_test(tmp_path):

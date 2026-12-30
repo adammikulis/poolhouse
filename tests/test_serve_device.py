@@ -17,6 +17,7 @@ from poolhouse.serve.broker import Ask, Broker, BrokerError, Held
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.process import kill_process_tree, offloaded_layers
 from poolhouse.testing.canned import Canned, CannedServer, canned_binary
+from tests.kit.broker_helpers import ask
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -57,9 +58,7 @@ def holders():
         proc.wait(timeout=10)
 
 
-def ask(model: str, pid: int, purpose: str = "chat", **spec) -> Ask:
-    return Ask(purpose=purpose, models=(model,), pid=pid, label=f"pid {pid}",
-               spec={"context": 512, **spec})
+
 
 
 def test_the_device_is_the_one_given_else_read_off_the_layers():

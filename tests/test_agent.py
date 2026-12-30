@@ -71,10 +71,6 @@ def served():
         fake.close()
 
 
-def collect(agent: Agent, task: str = "go") -> list:
-    return collect_events(agent, task)
-
-
 def spoken(events: list) -> list:
     """The events without the marker the canned server opens each reply with."""
     return [e for e in events if not (isinstance(e, Text) and e.delta.strip() == CANNED_MARKER)]
@@ -123,7 +119,7 @@ def test_mcp_tools_become_openai_schemas_and_lean_trims_them() -> None:
 
 def test_a_tool_call_is_run_and_its_answer_goes_back(served) -> None:
     fake = served(Turn(calls=(call("add", a=2, b=3),)), Turn(text=("the sum ", "is 5")))
-    events = collect(agent_for(fake))
+    events = collect_events(agent_for(fake), "go")
     assert [type(e) for e in spoken(events)] == [ToolCall, ToolResult, Text, Text, Done]
     assert spoken(events)[1] == ToolResult("call_0", "add", "5")
     done = events[-1]
@@ -145,7 +141,7 @@ def test_calls_in_one_turn_run_in_parallel(served) -> None:
         "type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}}
     fake = served(Turn(calls=(call("meet", n=1), call("meet", n=2))), Turn(text=("ok",)))
     agent = Agent(Client(fake.base_url), FunctionTools([spec], {"meet": meet}))
-    results = [e for e in collect(agent) if isinstance(e, ToolResult)]
+    results = [e for e in collect_events(agent, "go") if isinstance(e, ToolResult)]
     assert [r.text for r in results] == ["1", "2"]
 
 
@@ -154,7 +150,7 @@ def test_a_malformed_call_is_repaired_and_a_bad_one_is_sent_back(served) -> None
         Turn(calls=(("add", '{"a": 1, "b": 2,}'),)),
         Turn(calls=call("add", a="x", b=2) and (call("add", a="x", b=2),)),
         Turn(text=("fine",)))
-    events = spoken(collect(agent_for(fake)))
+    events = spoken(collect_events(agent_for(fake), "go"))
     assert events[0] == ToolCall("call_0", "add", {"a": 1, "b": 2})
     assert events[1].text == "3"
     repair = next(e for e in events if isinstance(e, Repair))
@@ -166,30 +162,30 @@ def test_a_malformed_call_is_repaired_and_a_bad_one_is_sent_back(served) -> None
 
 def test_an_unknown_tool_is_named_back(served) -> None:
     fake = served(Turn(calls=(call("nope"),)), Turn(text=("ok",)))
-    repair = next(e for e in collect(agent_for(fake)) if isinstance(e, Repair))
+    repair = next(e for e in collect_events(agent_for(fake), "go") if isinstance(e, Repair))
     assert "unknown tool 'nope'" in repair.errors[0] and "'add'" in repair.errors[0]
 
 
 def test_a_call_written_in_the_text_is_run(served) -> None:
     fake = served(Turn(text=('{"name": "add", "arguments": {"a": 4, "b": 4}}',)),
                   Turn(text=("8",)))
-    events = collect(agent_for(fake))
+    events = collect_events(agent_for(fake), "go")
     assert any(isinstance(e, ToolResult) and e.text == "8" for e in events)
 
 
 def test_repeated_rejections_stop_the_run(served) -> None:
     fake = served(*[Turn(calls=(call("nope"),))] * 5)
-    done = collect(agent_for(fake, budget=Budget(max_repairs=1)))[-1]
+    done = collect_events(agent_for(fake, budget=Budget(max_repairs=1)), "go")[-1]
     assert (done.reason, done.steps) == ("repairs_exhausted", 2)
 
 
 def test_the_budgets_stop_the_run(served) -> None:
     loop = [Turn(calls=(call("add", a=1, b=1),), completion_tokens=40)] * 10
-    steps = collect(agent_for(served(*loop), budget=Budget(max_steps=3)))[-1]
+    steps = collect_events(agent_for(served(*loop), budget=Budget(max_steps=3)), "go")[-1]
     assert (steps.reason, steps.steps, steps.tool_calls) == ("max_steps", 3, 3)
-    calls = collect(agent_for(served(*loop), budget=Budget(max_tool_calls=2)))[-1]
+    calls = collect_events(agent_for(served(*loop), budget=Budget(max_tool_calls=2)), "go")[-1]
     assert (calls.reason, calls.tool_calls) == ("max_tool_calls", 2)
-    tokens = collect(agent_for(served(*loop), budget=Budget(max_tokens=70)))[-1]
+    tokens = collect_events(agent_for(served(*loop), budget=Budget(max_tokens=70)), "go")[-1]
     assert (tokens.reason, tokens.steps, tokens.tokens) == ("max_tokens", 2, 80)
 
 
@@ -197,12 +193,12 @@ def test_results_are_truncated_and_a_hook_may_rewrite_them(served) -> None:
     wide = FunctionTools([ADD], {"add": lambda a, b: "z" * 50})
     fake = served(Turn(calls=(call("add", a=1, b=1),)), Turn(text=("ok",)))
     agent = Agent(Client(fake.base_url), wide, budget=Budget(max_result_chars=10))
-    result = next(e for e in collect(agent) if isinstance(e, ToolResult))
+    result = next(e for e in collect_events(agent, "go") if isinstance(e, ToolResult))
     assert result.text == "z" * 10 + "... [40 more characters cut]"
     fake = served(Turn(calls=(call("add", a=1, b=1),)), Turn(text=("ok",)))
     hooked = Agent(Client(fake.base_url), wide,
                    budget=Budget(summarise=lambda n, out: f"{n}: {len(out.text)}"))
-    assert next(e for e in collect(hooked) if isinstance(e, ToolResult)).text == "add: 50"
+    assert next(e for e in collect_events(hooked, "go") if isinstance(e, ToolResult)).text == "add: 50"
 
 
 def test_a_tool_that_raises_is_an_error_answer(served) -> None:
@@ -211,7 +207,7 @@ def test_a_tool_that_raises_is_an_error_answer(served) -> None:
 
     fake = served(Turn(calls=(call("add", a=1, b=1),)), Turn(text=("ok",)))
     agent = Agent(Client(fake.base_url), FunctionTools([ADD], {"add": broken}))
-    result = next(e for e in collect(agent) if isinstance(e, ToolResult))
+    result = next(e for e in collect_events(agent, "go") if isinstance(e, ToolResult))
     assert (result.text, result.is_error) == ("ValueError: no", True)
 
 
@@ -333,9 +329,9 @@ def test_a_question_from_the_server_is_declined_at_once_and_nothing_waits_for_an
 def test_an_agent_turn_asks_for_no_thinking_unless_the_person_set_it(served, monkeypatch) -> None:
     monkeypatch.delenv("POOLHOUSE_THINK", raising=False)
     fake = served(Turn(text=("done",)))
-    collect(agent_for(fake))
+    collect_events(agent_for(fake), "go")
     assert fake.bodies[0]["chat_template_kwargs"] == {"enable_thinking": False}
     monkeypatch.setenv("POOLHOUSE_THINK", "on")
     again = served(Turn(text=("done",)))
-    collect(agent_for(again))
+    collect_events(agent_for(again), "go")
     assert again.bodies[0]["chat_template_kwargs"] == {"enable_thinking": True}

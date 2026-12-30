@@ -23,6 +23,7 @@ import pytest
 
 from poolhouse import accountroots, daily_checks, home, leftovers, strays
 from poolhouse.schedule import stale_processes
+from tests.kit.procs import stop_all
 
 SLEEP = "import time; time.sleep(300)"
 ENDED = "11111111-2222-3333-4444-555555555555"
@@ -53,11 +54,7 @@ def environment(**more: str) -> dict[str, str]:
 def children():
     started: list[subprocess.Popen] = []
     yield started
-    for child in started:
-        for each in strays.descendants_alive(child.pid):
-            each.kill()
-        child.kill()
-        child.wait()
+    stop_all(started, trees=True)
 
 
 def start(children, argv: list[str], *, env: dict[str, str] | None = None, cwd: Path | None = None, **to: Path) -> subprocess.Popen:

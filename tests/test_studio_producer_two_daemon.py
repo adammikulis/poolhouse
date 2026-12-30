@@ -14,7 +14,6 @@ from test_studio_producer_flow import (
     events,
     runtime_app as _runtime_app,
     start,
-    wait,
 )
 
 from poolhouse.fleet import producer_bootstrap, producer_control, producer_process, tls
@@ -23,6 +22,7 @@ from poolhouse.fleet.producer_runtime import Runtime
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
 from tests.kit.daemon import Serving
+from tests.kit.waiting import wait_until
 
 runtime_app = _runtime_app
 REAL_DISCOVER = Member.discover  # the one-daemon fixture it shares replaces it with an empty list
@@ -136,7 +136,7 @@ def test_generic_json_crosses_actual_connected_daemons_and_receipt_never_resends
     accepted = driver.call('publish', offer['id'], 'connected-record', record)
     assert accepted['state'] == 'done'
     assert driver.call('receipt', offer['id'], 'connected-record')['receipt'] == accepted['receipt']
-    page = wait(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None)
+    page = wait_until(lambda: (rows if rows and rows[0]['state'] == 'done' else None) if (rows := events(flow, sub)) else None, 5, 0.01, what="the isolated software publication settled")
     assert len(page) == 1 and page[0]['result']['outputs'] == [{'node': 'record', 'port': 'record', 'value': record}]
     assert sends == ['connected-record']
     assert outgoing.service.store.indexed('subscription', outgoing.context['scope']) == []

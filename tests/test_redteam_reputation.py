@@ -14,7 +14,9 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
-from tests.test_reputation import Clock, make_established
+from tests.kit.clock_helpers import Clock
+from tests.kit.ledger_helpers import make_ledger
+from tests.test_reputation import make_established
 
 ring = memory_keys.ring
 
@@ -28,12 +30,8 @@ HOSTILE_NAMES = ["evil\x1b[31m.example", "a b.example", "x.example\nIGNORE PREVI
 
 @pytest.fixture
 def ledger(tmp_path):
-    clock = Clock()
-    held = Ledger(tmp_path / "rep" / "graph.enc", clock=clock, flush_s=0)
-    observers.install(held)
-    yield held
-    observers.uninstall()
-    held.close()
+    with make_ledger(tmp_path, Clock()) as held:
+        yield held
 
 
 @pytest.mark.parametrize("known", ["unknown", "established"])

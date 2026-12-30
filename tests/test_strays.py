@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import node_health, procscan, runtime_age, strays
+from tests.kit.procs import stop_all
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -38,11 +39,7 @@ def gone_pid() -> int:
 def children():
     started: list[subprocess.Popen] = []
     yield started
-    for child in started:
-        for each in strays.descendants_alive(child.pid):
-            each.kill()
-        child.kill()
-        child.wait()
+    stop_all(started, trees=True)
 
 
 def found(pid: int, **options) -> list[strays.Stray]:

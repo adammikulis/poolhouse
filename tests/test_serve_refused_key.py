@@ -29,6 +29,7 @@ from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.registry import record_server
+from tests.kit.procs import stop_all
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -60,9 +61,7 @@ def machine(monkeypatch):
 def processes():
     made: list[subprocess.Popen] = []
     yield made
-    for one in made:
-        one.kill()
-        one.wait()
+    stop_all(made)
 
 
 @pytest.fixture

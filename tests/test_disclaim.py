@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import disclaim, jobs
+from tests.kit.macos_helpers import require_macos
 
 SLEEP = ["-c", "import time; time.sleep(30)"]
 
@@ -24,8 +25,7 @@ SLEEP = ["-c", "import time; time.sleep(30)"]
 @pytest.fixture
 def macos():
     """The test needs macOS: responsibility is a macOS notion."""
-    if sys.platform != "darwin":
-        pytest.skip("responsibility is a macOS notion")
+    require_macos("responsibility is a macOS notion")
 
 
 def responsible(pid: int) -> int:

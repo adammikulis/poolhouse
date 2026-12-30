@@ -8,7 +8,7 @@ import json
 
 import keyring
 import pytest
-from onboard_support import FileKeyring, Recorder
+from onboard_support import Recorder, file_keyring
 
 from poolhouse import caller, keystore as keystore_module
 from poolhouse.fleet.onboard import manifest as mf, signing
@@ -24,11 +24,8 @@ def needs_cryptography():
 @pytest.fixture
 def keystore(tmp_path, monkeypatch):
     """The OS keystore, stood in for by a real keyring backend over a file."""
-    monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", str(tmp_path / "keystore.json"))
-    before = keyring.get_keyring()
-    keyring.set_keyring(FileKeyring())
-    yield tmp_path / "keystore.json"
-    keyring.set_keyring(before)
+    with file_keyring(tmp_path, monkeypatch) as path:
+        yield path
 
 
 @pytest.fixture

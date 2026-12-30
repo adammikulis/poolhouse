@@ -16,12 +16,13 @@ from poolhouse.interventions import Call, Context
 from poolhouse.net.policy import Distrusted
 from poolhouse.reputation import hooks, model
 from poolhouse.reputation.store import Ledger
-from poolhouse.sentinel import observers
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
+from tests.kit.clock_helpers import Clock
+from tests.kit.ledger_helpers import make_ledger
 from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Route, Site
-from tests.test_reputation import Clock, make_established
+from tests.test_reputation import make_established
 
 ring = memory_keys.ring
 TEXTS = sorted({*corpus.INJECTIONS, *corpus.FRESH[0], *corpus.REDTEAM[0], *corpus.HARD[0],
@@ -36,11 +37,8 @@ def clock():
 
 @pytest.fixture
 def ledger(tmp_path, clock):
-    held = Ledger(tmp_path / "rep" / "graph.enc", clock=clock, flush_s=0)
-    observers.install(held)
-    yield held
-    observers.uninstall()
-    held.close()
+    with make_ledger(tmp_path, clock) as held:
+        yield held
 
 
 @pytest.fixture
