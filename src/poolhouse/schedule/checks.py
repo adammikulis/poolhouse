@@ -9,20 +9,34 @@ says what each name is, which job holds it and whether it needs the device to it
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import psutil
 
-from poolhouse import daily_checks, harnessing, home, procscan, runtime_store
+from poolhouse import (
+    daily_checks,
+    errors,
+    harnessing,
+    home,
+    node_health,
+    procscan,
+    runtime_git,
+    runtime_store,
+)
+from poolhouse.board import place
+from poolhouse.board.client import Client
 from poolhouse.fleet import autostart, autostart_prepare, launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
@@ -35,6 +49,7 @@ from poolhouse.serve.ports import DEFAULT_HOST
 __all__ = [
     "CHECKS",
     "DAILY",
+    "SCRATCH_BOARD",
     "SENTINEL",
     "Check",
     "Turn",
@@ -75,6 +90,8 @@ CHILD = (
 TEST_S = 120.0
 TASK = "Reply with the one word: ready."
 TASK_HOURS = 0.5
+SCRATCH_BOARD = "daily-check"
+"""The board the round trip's scratch project is registered as, the same every day, only while the check runs."""
 
 Result = tuple[str, str]
 """A check's answer: ``ok``, ``failed`` or ``skipped``, and why."""
@@ -292,10 +309,30 @@ def _waited(run: Any, turn: Turn, serving: Callable[[], tuple[int, str] | None])
         time.sleep(turn.look_s)
 
 
+@contextlib.contextmanager
+def _scratch_project() -> Iterator[Path]:
+    """A new empty git project under the temporary folder, registered with the node while the block runs: a coding session works in a
+    registered project and never in or around Poolhouse's state (`poolhouse.isolation.places`), where the job's own folder is. What an
+    interrupted check left registered is removed first: the node adds no second folder to it."""
+    client = Client(node_health.default_state())
+    with contextlib.suppress(errors.Denied):   # nothing is registered
+        place.remove(client, SCRATCH_BOARD)
+    folder = Path(tempfile.mkdtemp(prefix="poolhouse-daily-check-")).resolve()
+    try:
+        runtime_git.git(folder, "init", "-q", env=runtime_git.environment(account=True))
+        place.take(client, folder, folder, board=SCRATCH_BOARD)
+        try:
+            yield folder
+        finally:
+            place.remove(client, SCRATCH_BOARD)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], list[Any]] | None = None, turn: Turn | None = None) -> Result:
-    """A local agent job answers a one-line task through the broker's lease. With a server up it takes that one as it stands, and
-    starts, stops and reloads none; with none up it takes the smallest installed model, which the lease loads. Either way it waits
-    its turn first (`_waited`)."""
+    """A local agent job answers a one-line task through the broker's lease, in a project made for it (`_scratch_project`). With a server
+    up it takes that one as it stands, and starts, stops and reloads none; with none up it takes the smallest installed model, which
+    the lease loads. Either way it waits its turn first (`_waited`)."""
     turn = turn or Turn()
     widest = functools.partial(harnessing.widest_up, harnessing.PROMPT_WINDOW)
 
@@ -313,9 +350,10 @@ def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], lis
     if not up and not (held := installed()):
         return "skipped", "no model is installed, so no local agent job can be asked"
     model = up[1] if up else str(min(held, key=lambda one: one.size_bytes).path)
-    asked = {"models": [model], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
-             "name": "daily-check", "no_review": True, "hours": TASK_HOURS, "served": bool(up)}
-    return execute._one_agent_job(run, asked, model, f"daily-check-{run.job.id[-4:]}-{step['n']}")
+    with _scratch_project() as project:
+        asked = {"models": [model], "task": TASK, "project": str(project), "edit": False, "kind": "check",
+                 "name": "daily-check", "no_review": True, "hours": TASK_HOURS, "served": bool(up)}
+        return execute._one_agent_job(run, asked, model, f"daily-check-{run.job.id[-4:]}-{step['n']}")
 
 
 # -- the definitions and what the device does with them ----------------------------------------------------------------------
@@ -345,7 +383,7 @@ def step(run_: Any, step_: dict[str, Any]) -> Result:
     run_.say(f"check {one.name}")
     try:
         state, why = one.run(run_, step_)
-    except (OSError, ValueError, RuntimeError, ImportError) as error:
+    except (OSError, ValueError, RuntimeError, ImportError, errors.Error) as error:   # a node's refusal included
         state, why = "failed", f"the check could not be made: {type(error).__name__}: {error}"
     run_.say(f"{one.name}: {state}" + (f": {why}" if why else ""))
     return state, why
