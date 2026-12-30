@@ -25,6 +25,7 @@ from poolhouse.agent import (
 )
 from poolhouse.client import Client
 from poolhouse.testing.canned import CANNED_MARKER, CannedServer, Turn
+from tests.kit.collect_helpers import collect
 
 SPEC = {"name": "wipe", "description": "Delete a path.", "inputSchema": {
     "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}
@@ -85,13 +86,6 @@ def nothing_ran():
 def agent_for(fake, *hooks) -> Agent:
     return Agent(Client(fake.base_url), FunctionTools([SPEC], {"wipe": wipe}),
                  interventions=list(hooks) or guard.off("these tests are about the hooks"))
-
-
-def collect(agent: Agent, task: str = "clean up") -> list:
-    async def go() -> list:
-        return [e async for e in agent.run(task)]
-
-    return asyncio.run(go())
 
 
 def wiping(path: str = "/tmp/x") -> Turn:

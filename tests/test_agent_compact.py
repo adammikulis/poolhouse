@@ -36,7 +36,7 @@ from poolhouse.agent import (
 from poolhouse.agent.compact import ELIDED, SUMMARY_PREFIX
 from poolhouse.client import Client
 from poolhouse.testing.canned import Canned, CannedServer, Turn, unmarked
-from tests.kit.served_helpers import collect_events
+from tests.kit.collect_helpers import collect
 
 OFF = guard.off("these tests are about the loop, not the guard")
 
@@ -257,10 +257,6 @@ def served():
     yield start
     for fake in started:
         fake.close()
-
-
-def collect(agent: Agent, messages: list[dict]) -> list:
-    return collect_events(agent, messages)
 
 
 def an_agent(fake, tmp_path, **config) -> Agent:
