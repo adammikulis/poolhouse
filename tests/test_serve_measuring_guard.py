@@ -13,6 +13,7 @@ import pytest
 from poolhouse.serve import Measuring, ServerInfo, ServerManager, ServerSpec, free_port
 from poolhouse.serve.backend import ServerBackend
 from poolhouse.testing.registry import record_server
+from tests.kit.sleeper_helpers import _sleeper
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -138,10 +139,6 @@ def _ask(model: str, pid: int):
 
     return Ask(purpose="bench", models=(model,), pid=pid, label=f"pid {pid}",
                spec={"context": 512})
-
-
-def _sleeper():
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 
 def test_a_broker_does_not_refuse_the_measurement_that_asked(tmp_path, stranger):

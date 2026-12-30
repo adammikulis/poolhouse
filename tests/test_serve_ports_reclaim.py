@@ -1,15 +1,10 @@
 """A port is reclaimed from a server this manager recorded, never from one another
 process started -- the rule that would have kept a twelve-hour ingest alive."""
 
-import subprocess
-import sys
 import time
 
 from poolhouse.serve import ports
-
-
-def _sleeper():
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+from tests.kit.sleeper_helpers import _sleeper
 
 
 def test_a_recorded_stale_server_is_reclaimed():
