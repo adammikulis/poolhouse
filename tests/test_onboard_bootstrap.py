@@ -10,13 +10,14 @@ import sys
 from dataclasses import replace
 
 import pytest
-from onboard_support import Clock, Recorder, identity
+from onboard_support import Recorder, identity
 
 from poolhouse.fleet.onboard import (
     bootstrap as bs,
     manifest as mf,
 )
 from poolhouse.fleet.onboard.transfer import Share
+from tests.kit.clock_helpers import Clock
 
 WHEEL = b"PK-this-is-a-wheel" * 5000
 

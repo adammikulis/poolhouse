@@ -25,7 +25,7 @@ from poolhouse.agent import (
 )
 from poolhouse.client import Client
 from poolhouse.testing.canned import CANNED_MARKER, CannedServer, Turn
-from tests.kit.collect_helpers import collect
+from tests.kit.served_helpers import collect_events
 
 SPEC = {"name": "wipe", "description": "Delete a path.", "inputSchema": {
     "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}
@@ -94,7 +94,7 @@ def wiping(path: str = "/tmp/x") -> Turn:
 
 def test_a_call_nothing_objects_to_runs(served) -> None:
     rule = Rule()
-    events = collect(agent_for(served(wiping(), Turn(text=("ok",))), rule))
+    events = collect_events(agent_for(served(wiping(), Turn(text=("ok",))), rule), "clean up")
     assert ran == ["/tmp/x"]
     spoken = [e for e in events if getattr(e, "delta", None) != f"{CANNED_MARKER} "]
     assert [type(e) for e in spoken] == [ToolCall, ToolResult, type(spoken[2]), Done]
@@ -104,7 +104,7 @@ def test_a_call_nothing_objects_to_runs(served) -> None:
 
 def test_a_denied_call_is_not_run_and_the_model_is_told_why(served) -> None:
     fake = served(wiping("/"), Turn(text=("I will not.",)))
-    events = collect(agent_for(fake, Rule(tool=Deny("never the root"))))
+    events = collect_events(agent_for(fake, Rule(tool=Deny("never the root"))), "clean up")
     assert ran == []
     assert any(e == Denied("call_0", "wipe", "never the root") for e in events)
     told = json.loads(fake.bodies[1]["messages"][-1]["content"])
@@ -114,7 +114,7 @@ def test_a_denied_call_is_not_run_and_the_model_is_told_why(served) -> None:
 
 def test_the_first_denial_stops_the_later_hooks(served) -> None:
     later = Rule()
-    collect(agent_for(served(wiping(), Turn(text=("ok",))), Rule(tool=Deny("no")), later))
+    collect_events(agent_for(served(wiping(), Turn(text=("ok",))), Rule(tool=Deny("no")), later), "clean up")
     assert ran == [] and not [s for s in later.seen if s[0] == "tool"]
 
 
@@ -123,14 +123,14 @@ def test_a_hook_that_raises_refuses(served) -> None:
         raise RuntimeError("detector down")
 
     fake = served(wiping(), Turn(text=("ok",)))
-    events = collect(agent_for(fake, Rule(tool=boom)))
+    events = collect_events(agent_for(fake, Rule(tool=boom)), "clean up")
     assert ran == []
     denied = next(e for e in events if isinstance(e, Denied))
     assert "raised RuntimeError: detector down" in denied.reason
 
 
 def test_a_hook_that_answers_nonsense_refuses(served) -> None:
-    events = collect(agent_for(served(wiping(), Turn(text=("ok",))), Rule(tool="yes")))
+    events = collect_events(agent_for(served(wiping(), Turn(text=("ok",))), Rule(tool="yes")), "clean up")
     assert ran == [] and any(isinstance(e, Denied) for e in events)
 
 
@@ -153,7 +153,7 @@ async def _events(agent: Agent) -> list:
 
 def test_guidance_rides_on_the_next_model_turn(served) -> None:
     fake = served(wiping(), Turn(text=("careful then",)))
-    collect(agent_for(fake, Rule(tool=Guide("That path is shared; ask first."))))
+    collect_events(agent_for(fake, Rule(tool=Guide("That path is shared; ask first."))), "clean up")
     assert ran == ["/tmp/x"]
     last = fake.bodies[1]["messages"][-1]
     assert last["role"] == "user" and last["content"] == (
@@ -162,7 +162,7 @@ def test_guidance_rides_on_the_next_model_turn(served) -> None:
 
 def test_guidance_before_a_user_turn_joins_it(served) -> None:
     fake = served(Turn(text=("ok",)))
-    collect(agent_for(fake, Rule(model=Guide("be brief"))), "clean up")
+    collect_events(agent_for(fake, Rule(model=Guide("be brief"))), "clean up")
     sent = fake.bodies[0]["messages"]
     assert [m["role"] for m in sent] == ["user"]
     assert sent[0]["content"] == "clean up\n\n[Guidance]\nbe brief"
@@ -170,14 +170,14 @@ def test_guidance_before_a_user_turn_joins_it(served) -> None:
 
 def test_a_refused_model_call_ends_the_run_before_the_request(served) -> None:
     fake = served(Turn(text=("never sent",)))
-    events = collect(agent_for(fake, Rule(model=Deny("over budget"))))
+    events = collect_events(agent_for(fake, Rule(model=Deny("over budget"))), "clean up")
     assert isinstance(events[-1], Done) and events[-1].reason == "denied"
     assert events[-1].text == "over budget" and fake.bodies == []
 
 
 def test_a_refused_invocation_ends_the_run_at_once(served) -> None:
     fake = served(Turn(text=("never sent",)))
-    events = collect(agent_for(fake, Rule(invocation=Deny("not today"))))
+    events = collect_events(agent_for(fake, Rule(invocation=Deny("not today"))), "clean up")
     assert [type(e) for e in events] == [Done] and fake.bodies == []
 
 
@@ -187,13 +187,13 @@ def test_an_async_hook_is_awaited(served) -> None:
             await asyncio.sleep(0.01)
             return Deny("slow no")
 
-    events = collect(agent_for(served(wiping(), Turn(text=("ok",))), Late()))
+    events = collect_events(agent_for(served(wiping(), Turn(text=("ok",))), Late()), "clean up")
     assert ran == [] and any(isinstance(e, Denied) and e.reason == "slow no" for e in events)
 
 
 def test_an_agent_given_no_interventions_runs_the_builtin_rails(served) -> None:
     fake = served(wiping(), Turn(text=("ok",)))
-    collect(Agent(Client(fake.base_url), FunctionTools([SPEC], {"wipe": wipe})))
+    collect_events(Agent(Client(fake.base_url), FunctionTools([SPEC], {"wipe": wipe})), "clean up")
     told = fake.bodies[1]["messages"][-1]["content"]
     assert told.startswith("<untrusted") and "wiped /tmp/x" in told
 
@@ -201,7 +201,7 @@ def test_an_agent_given_no_interventions_runs_the_builtin_rails(served) -> None:
 def test_a_credential_in_a_call_is_refused_by_the_default_rails(served) -> None:
     token = "hf_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z"
     fake = served(wiping(f"/tmp/{token}"), Turn(text=("ok",)))
-    events = collect(Agent(Client(fake.base_url), FunctionTools([SPEC], {"wipe": wipe})))
+    events = collect_events(Agent(Client(fake.base_url), FunctionTools([SPEC], {"wipe": wipe})), "clean up")
     assert ran == [] and any(isinstance(e, Denied) for e in events)
 
 
@@ -217,7 +217,7 @@ def test_an_agent_given_no_interventions_carries_the_taint_rail(served) -> None:
     fake = served(page, wiping("/tmp/x"), Turn(text=("done",)))
     tools = FunctionTools([FETCH, SPEC], {"web_fetch": lambda url: "an ordinary page",
                                           "wipe": wipe})
-    events = collect(Agent(Client(fake.base_url), tools))
+    events = collect_events(Agent(Client(fake.base_url), tools), "clean up")
     assert ran == [], "a mutating call ran after outside text was read"
     refused = [e for e in events if isinstance(e, Denied) and e.name == "wipe"]
     assert len(refused) == 1 and "after the run read untrusted text" in refused[0].reason
@@ -226,7 +226,7 @@ def test_an_agent_given_no_interventions_carries_the_taint_rail(served) -> None:
 def test_the_same_call_runs_before_anything_outside_was_read(served) -> None:
     fake = served(wiping("/tmp/x"), Turn(text=("done",)))
     tools = FunctionTools([FETCH, SPEC], {"web_fetch": lambda url: "x", "wipe": wipe})
-    collect(Agent(Client(fake.base_url), tools))
+    collect_events(Agent(Client(fake.base_url), tools), "clean up")
     assert ran == ["/tmp/x"]
 
 
@@ -236,5 +236,5 @@ def test_an_empty_interventions_list_is_refused_and_the_marker_is_accepted(serve
         with pytest.raises(ValueError, match=r"guard\.off"):
             Agent(Client("http://127.0.0.1:9"), tools, interventions=empty)
     fake = served(wiping(), Turn(text=("ok",)))
-    collect(Agent(Client(fake.base_url), tools, interventions=guard.off("a test of the marker")))
+    collect_events(Agent(Client(fake.base_url), tools, interventions=guard.off("a test of the marker")), "clean up")
     assert not fake.bodies[1]["messages"][-1]["content"].startswith("<untrusted")

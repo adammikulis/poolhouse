@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from onboard_support import Recorder
+from onboard_support import Recorder, file_keyring
 
 from poolhouse.fleet.onboard import manifest as mf, ssh
 from poolhouse.fleet.onboard.signing import SigningKeys
@@ -32,10 +32,8 @@ def needs_cryptography():
 
 @pytest.fixture
 def keystore(tmp_path, monkeypatch):
-    from tests.kit.keystore_helpers import setup_keystore
-    _, restore = setup_keystore(tmp_path, monkeypatch)
-    yield
-    restore()
+    with file_keyring(tmp_path, monkeypatch):
+        yield
 
 
 @pytest.fixture

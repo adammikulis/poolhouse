@@ -19,7 +19,7 @@ import testqueue  # noqa: E402
 
 from poolhouse import testentry  # noqa: E402
 from poolhouse.workspace import testboard  # noqa: E402
-from tests.kit.sleeper_helpers import sleeper  # noqa: E402
+from tests.kit.procs import sleeper  # noqa: E402
 
 pytest_plugins = ["node_kit"]
 AGENT = {"source": "workspace-session"}

@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from tests.kit.env_helpers import _env
+from tests.kit.testslots_env import CLASS, slot_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -36,10 +36,9 @@ def _spawn(tmp_path, budget, want, label, klass, **extra):
     release, hold = extra.pop("release", None), extra.pop("hold", 0.0)
     records = tmp_path / "records"
     records.mkdir(exist_ok=True)
-    extra_dropped = {"DEV_TEST_CLASS", "DEV_TEST_ESTIMATE_S", "DEV_TEST_HISTORY"}
     return subprocess.Popen([sys.executable, "-c", CHILD, str(SCRIPT), str(records / f"{label}.json"), str(want),
                              label, klass, str(release or ""), str(hold)],
-                            env=_env(tmp_path, budget=budget, extra_dropped=extra_dropped, **extra))
+                            env=slot_env(tmp_path, budget, CLASS, **extra))
 
 
 def _module():
@@ -110,7 +109,7 @@ def test_status_prints_each_leases_class(tmp_path):
     _wait_for(tmp_path, holder, "holder-fg", 2)
     waiter = _spawn(tmp_path, 2, 1, "waiter-bg", "background", hold=0.1)
     _wait_for(tmp_path, waiter, "waiter-bg", 0)
-    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=_env(tmp_path, budget=2, extra_dropped={"DEV_TEST_CLASS", "DEV_TEST_ESTIMATE_S", "DEV_TEST_HISTORY"}), capture_output=True,
+    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=slot_env(tmp_path, 2, CLASS), capture_output=True,
                          text=True, timeout=30).stdout
     gate.write_text("go")
     assert any("running" in line and "interactive" in line and "holder-fg" in line for line in out.splitlines()), out
@@ -153,7 +152,7 @@ def test_status_prints_position_and_estimated_start_per_queued_run(tmp_path):
     running = testqueue.RunRecord(directory, "running-run", "interactive", 100.0, 4)
     running.update(state="running", granted=2, started=time.time() - 10)
     queued = testqueue.RunRecord(directory, "queued-run", "background", 500.0, 0)
-    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=_env(tmp_path, budget=2, extra_dropped={"DEV_TEST_CLASS", "DEV_TEST_ESTIMATE_S", "DEV_TEST_HISTORY"}), capture_output=True,
+    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=slot_env(tmp_path, 2, CLASS), capture_output=True,
                          text=True, timeout=30).stdout
     queued.close()
     running.close()

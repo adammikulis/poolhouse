@@ -21,7 +21,7 @@ from poolhouse.files import read_json, write_json
 from poolhouse.serve.backend import ServerFailed
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from tests.kit.processes_helpers import new_process_list
+from tests.kit.procs import stop_all
 
 __all__ = ["machine"]
 
@@ -31,9 +31,9 @@ pytestmark = pytest.mark.usefixtures("serve_leases")
 
 @pytest.fixture
 def processes():
-    made, cleanup = new_process_list()
+    made: list[subprocess.Popen] = []
     yield made
-    cleanup()
+    stop_all(made)
 
 
 @pytest.fixture

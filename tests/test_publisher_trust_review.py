@@ -9,7 +9,6 @@ import struct
 from pathlib import Path
 
 import pytest
-from kit.repos_helpers import repos
 from model_pins import pinned
 from net_site import gguf_bytes
 
@@ -24,8 +23,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.python_engines import SGLangBackend, VllmBackend
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.testing.fakes import fake_binary
-from tests.kit.hub_cache_helpers import hub_cache_full
-from tests.kit.pins_helpers import pins
+from tests.kit.pulls import open_hub_cache, pins, repos
 
 FILE = "thing-Q4_K_M.gguf"
 REPO = "unsloth/thing-GGUF"
@@ -33,7 +31,7 @@ REPO = "unsloth/thing-GGUF"
 
 @pytest.fixture
 def hub_cache(monkeypatch, tmp_path):
-    hub_cache_full(monkeypatch, tmp_path)
+    open_hub_cache(monkeypatch, tmp_path)
 
 
 @pytest.fixture

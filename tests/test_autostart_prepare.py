@@ -9,9 +9,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
-pytest_plugins = ["tests.kit.user_helpers"]
-
 from autostart_support import launchers, staged, write_launcher
 
 from poolhouse import home, runtime_identity
@@ -19,6 +16,8 @@ from poolhouse.files import sha256_file
 from poolhouse.fleet import autostart, autostart_manifest as manifest_mod, autostart_units
 from poolhouse.fleet.autostart_manifest import ManifestError, launcher_problem, parse
 from poolhouse.fleet.autostart_prepare import PrepareError, Spec, prepare
+
+pytest_plugins = ["tests.kit.user_helpers"]
 
 
 @pytest.fixture

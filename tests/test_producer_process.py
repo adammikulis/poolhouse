@@ -16,7 +16,7 @@ from poolhouse import lock, maintenance, unix_socket
 from poolhouse.fleet import producer_bridge, producer_control, producer_process as process, tls
 from poolhouse.fleet.job_records import process_started
 from poolhouse.studio.store import digest
-from tests.kit.wait_helpers import wait
+from tests.kit.waiting import wait_until
 
 
 @pytest.fixture
@@ -135,7 +135,7 @@ def test_revocation_unblocks_partial_frame_and_ends_exact_child(bridge, partial)
     with connect(bridge) as channel:
         channel.sendall(partial)
         bridge.active['value'] = False
-        wait(lambda: bridge.owner.process.poll() is not None)
+        wait_until(lambda: bridge.owner.process.poll() is not None, 5, 0.01, what="the owned bridge settled")
         with contextlib.suppress(ConnectionResetError):
             assert channel.recv(4) == b''
     assert not bridge.calls
@@ -165,7 +165,7 @@ def test_parent_private_eof_stops_the_original_child(bridge):
     activate(bridge)
     bridge.owner.channel.shutdown(socket.SHUT_RDWR)
     bridge.owner.channel.close()
-    wait(lambda: bridge.owner.process.poll() is not None)
+    wait_until(lambda: bridge.owner.process.poll() is not None, 5, 0.01, what="the owned bridge settled")
     assert not bridge.owner.matches(bridge.ready['process'])
     assert not bridge.calls
 
@@ -208,7 +208,7 @@ def test_original_sdk_death_invalidates_inert_prepared_process(bridge):
         ready = owner.prepare()
         sdk.terminate()
         sdk.wait(timeout=3)
-        wait(lambda: owner.process.poll() is not None)
+        wait_until(lambda: owner.process.poll() is not None, 5, 0.01, what="the owned bridge settled")
         assert not owner.matches(ready['process'])
     finally:
         if sdk.poll() is None:
@@ -236,14 +236,14 @@ def test_managed_reader_is_retained_until_actual_child_exit(bridge):
         with pytest.raises(lock.Busy), writer.exclusive():
             pytest.fail('A live managed bridge must retain runtime admission')
         assert bridge.owner.close()
-        wait(lambda: maintenance._place()[1].retained == 0)
+        wait_until(lambda: maintenance._place()[1].retained == 0, 5, 0.01, what="the owned bridge settled")
         with writer.exclusive():
             assert bridge.owner.process.poll() is not None
 
 
 def test_writer_blocks_prepare_before_runtime_verification_and_spawn(bridge, monkeypatch):
     assert bridge.owner.close()
-    wait(lambda: maintenance._place()[1].retained == 0)
+    wait_until(lambda: maintenance._place()[1].retained == 0, 5, 0.01, what="the owned bridge settled")
     owner = process.OwnedProducer(bridge.root, sdk=bridge.owner.sdk,
                                  control=bridge.control._binding(), current=lambda: True)
     command, called, results = process._command, threading.Event(), []

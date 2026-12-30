@@ -23,8 +23,8 @@ from poolhouse.sentinel import State
 from poolhouse.serve import guarded
 from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.testing.fakehub import fake_hub
-from tests.kit.pins_helpers import pins
 from tests.kit.pipe_helpers import make_pipe
+from tests.kit.pulls import pins
 from tests.net_site import Site, gguf_bytes
 
 SHA = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731

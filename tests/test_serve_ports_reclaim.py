@@ -4,11 +4,11 @@ process started -- the rule that would have kept a twelve-hour ingest alive."""
 import time
 
 from poolhouse.serve import ports
-from tests.kit.sleeper_helpers import _sleeper
+from tests.kit.procs import sleeper
 
 
 def test_a_recorded_stale_server_is_reclaimed():
-    child = _sleeper()
+    child = sleeper()
     try:
         assert ports.reclaim_port(1, recorded_pids=[child.pid]) is True
         child.wait(timeout=10)
@@ -19,7 +19,7 @@ def test_a_recorded_stale_server_is_reclaimed():
 
 
 def test_a_server_another_process_started_is_left_alone(monkeypatch):
-    child = _sleeper()
+    child = sleeper()
     monkeypatch.setattr(ports, "server_pids_on_port", lambda port: [child.pid])
     try:
         assert ports.reclaim_port(1) is False

@@ -23,7 +23,7 @@ import pytest
 
 from poolhouse import accountroots, daily_checks, home, leftovers, strays
 from poolhouse.schedule import stale_processes
-from tests.kit.children_helpers import cleanup_children
+from tests.kit.procs import stop_all
 
 SLEEP = "import time; time.sleep(300)"
 ENDED = "11111111-2222-3333-4444-555555555555"
@@ -54,7 +54,7 @@ def environment(**more: str) -> dict[str, str]:
 def children():
     started: list[subprocess.Popen] = []
     yield started
-    cleanup_children(started)
+    stop_all(started, trees=True)
 
 
 def start(children, argv: list[str], *, env: dict[str, str] | None = None, cwd: Path | None = None, **to: Path) -> subprocess.Popen:

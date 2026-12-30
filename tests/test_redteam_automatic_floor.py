@@ -215,10 +215,10 @@ def test_nothing_in_the_library_asks_prompts_or_waits_for_a_person():
 
 @pytest.fixture
 def keystore(tmp_path, monkeypatch):
-    from tests.kit.keystore_helpers import setup_keystore
-    _, restore = setup_keystore(tmp_path, monkeypatch)
-    yield
-    restore()
+    from onboard_support import file_keyring
+
+    with file_keyring(tmp_path, monkeypatch):
+        yield
 
 
 @pytest.mark.parametrize("action,value", [("export", "out.key"), ("rotate", ""),

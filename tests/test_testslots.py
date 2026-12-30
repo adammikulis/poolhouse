@@ -8,8 +8,8 @@ import sys
 import time
 from pathlib import Path
 
-from tests.kit.env_helpers import _env
 from tests.kit.load_helpers import load_script
+from tests.kit.testslots_env import slot_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "testslots.py"
@@ -40,7 +40,7 @@ def _spawn(tmp_path, budget, want, hold, label):
     seconds = 0 if release else hold
     return subprocess.Popen([sys.executable, "-c", CHILD, str(SCRIPT), str(records / f"{label}.json"),
                              str(want), str(seconds), label, str(release) if release else ""],
-                            env=_env(tmp_path, budget))
+                            env=slot_env(tmp_path, budget))
 
 
 def _records(tmp_path):
@@ -117,7 +117,7 @@ def test_status_lists_running_and_waiting(tmp_path):
     _wait_for_slot(tmp_path, holder, "holder", 4)
     waiter = _spawn(tmp_path, 4, 4, 0.1, "waiter")
     _wait_for_slot(tmp_path, waiter, "waiter", 0)
-    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=_env(tmp_path, 4), capture_output=True, text=True, timeout=30).stdout
+    out = subprocess.run([sys.executable, str(SCRIPT), "status"], env=slot_env(tmp_path, 4), capture_output=True, text=True, timeout=30).stdout
     release.touch()
     assert "running" in out and "holder" in out and "waiting" in out and "waiter" in out
     for p in (holder, waiter):
@@ -137,7 +137,7 @@ def test_a_run_gets_fewer_workers_when_the_budget_is_partly_used_but_never_below
 
 
 def test_disabled_environment_cannot_bypass_the_budget(tmp_path):
-    environment = {**_env(tmp_path, 1), "DEV_TEST_SLOTS": "off"}
+    environment = {**slot_env(tmp_path, 1), "DEV_TEST_SLOTS": "off"}
     result = subprocess.run([sys.executable, str(SCRIPT), "run", "--want", "7", "--min", "1", "--",
                              sys.executable, "-c", "import os; print(os.environ['DEV_TEST_WORKERS'])"],
                             env=environment, capture_output=True, text=True, timeout=5)
@@ -148,10 +148,10 @@ def test_disabled_environment_cannot_bypass_the_budget(tmp_path):
 def test_the_run_command_queues_and_hands_the_granted_workers_to_the_command(tmp_path):
     out = subprocess.run([sys.executable, str(SCRIPT), "run", "--want", "3", "--min", "2", "--label", "t", "--",
                           sys.executable, "-c", "import os; print(os.environ['DEV_TEST_WORKERS'])"],
-                         env=_env(tmp_path, 8), capture_output=True, text=True, timeout=60)
+                         env=slot_env(tmp_path, 8), capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and out.stdout.strip() == "3"
     bad = subprocess.run([sys.executable, str(SCRIPT), "run", "--want", "1", "--", sys.executable, "-c", "raise SystemExit(7)"],
-                         env=_env(tmp_path, 8), capture_output=True, text=True, timeout=60)
+                         env=slot_env(tmp_path, 8), capture_output=True, text=True, timeout=60)
     assert bad.returncode == 7                                   # the command's exit status is passed through
 
 
@@ -186,7 +186,7 @@ with m.heavy_lane("t", say=lambda s: None):
 
 
 def test_heavy_lanes_limit_concurrent_heavy_work_across_processes(tmp_path):
-    env = {**_env(tmp_path, 8), "DEV_TEST_HEAVY_LANES": "2"}
+    env = {**slot_env(tmp_path, 8), "DEV_TEST_HEAVY_LANES": "2"}
     procs = [subprocess.Popen([sys.executable, "-c", HEAVY_CHILD, str(SCRIPT), str(tmp_path / f"lane-{index}.json"), "0.6"],
                               env=env) for index in range(6)]
     assert all(p.wait(timeout=60) == 0 for p in procs)
@@ -197,7 +197,7 @@ def test_heavy_lanes_limit_concurrent_heavy_work_across_processes(tmp_path):
 
 
 def test_a_killed_heavy_test_frees_its_lane(tmp_path):
-    env = {**_env(tmp_path, 8), "DEV_TEST_HEAVY_LANES": "1"}
+    env = {**slot_env(tmp_path, 8), "DEV_TEST_HEAVY_LANES": "1"}
     holder = subprocess.Popen([sys.executable, "-c", HEAVY_CHILD, str(SCRIPT), str(tmp_path / "lanes.jsonl"), "60", str(tmp_path / "held")],
                               env=env)
     deadline = time.monotonic() + 30
@@ -282,7 +282,7 @@ def test_a_wait_past_the_limit_names_the_limit_its_value_and_the_variable(tmp_pa
         _wait_for_slot(tmp_path, holder, "holder", 1)
         (tmp_path / "records").mkdir(exist_ok=True)
         late = subprocess.run([sys.executable, "-c", CHILD, str(SCRIPT), str(tmp_path / "records" / "late.json"), "1", "0", "late", ""],
-                              env={**_env(tmp_path, 1), "DEV_TEST_WAIT_S": "1"}, capture_output=True, text=True, timeout=60)
+                              env={**slot_env(tmp_path, 1), "DEV_TEST_WAIT_S": "1"}, capture_output=True, text=True, timeout=60)
     finally:
         release.touch()
         holder.wait(timeout=60)
@@ -321,7 +321,7 @@ def test_fast_b():
 
 
 def _elastic(tmp_path, test_file, workers):
-    environment = {**_env(tmp_path, 2), "PYTHONPATH": str(ROOT / "scripts"),
+    environment = {**slot_env(tmp_path, 2), "PYTHONPATH": str(ROOT / "scripts"),
                    "TEST_LOG": str(tmp_path / "elastic.jsonl"), "TAIL_READY": str(tmp_path / "tail-ready")}
     command = [sys.executable, str(SCRIPT), "pytest", "--want", str(workers), "--", sys.executable,
                "-m", "pytest", "-q", "-n", "{workers}", "-p", "testslots_pytest", str(test_file)]

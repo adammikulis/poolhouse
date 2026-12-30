@@ -17,7 +17,7 @@ from poolhouse.serve.broker import Ask, Broker, BrokerError, Held
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.process import kill_process_tree, offloaded_layers
 from poolhouse.testing.canned import Canned, CannedServer, canned_binary
-from tests.kit.ask_helpers import ask
+from tests.kit.broker_helpers import ask
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

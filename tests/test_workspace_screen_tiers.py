@@ -11,9 +11,8 @@ from workspace_screen_corpus import INJECTIONS, NORMAL, SECRETS
 from poolhouse.sentinel import observers
 from poolhouse.workspace import board_cli, inbound, notes_cli, screen, standing
 from tests import memory_keys
-from tests.kit.ledger_helpers import make_ledger
-from tests.test_reputation import Clock
 from tests.kit.clock_helpers import Clock
+from tests.kit.ledger_helpers import make_ledger
 
 pytest_plugins = ["node_kit"]
 ring = memory_keys.ring

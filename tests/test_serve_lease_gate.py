@@ -23,7 +23,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.fakes import fake_binary
-from tests.kit.sleeper_helpers import _sleeper
+from tests.kit.procs import sleeper
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -162,7 +162,7 @@ def test_a_lease_stops_an_orphan_of_another_shape_before_starting(tmp_path, serv
 
     state = tmp_path / "servers.json"
     instance = serving("other-8B-Q4_K_M.gguf")
-    orphan = _sleeper()
+    orphan = sleeper()
     try:
         _orphan_record(state, instance.port, orphan.pid, model="other-8B-Q4_K_M.gguf")
         said = []
@@ -189,7 +189,7 @@ def test_a_lease_adopts_an_orphan_of_the_same_shape_and_takes_it_over(tmp_path, 
 
     state = tmp_path / "servers.json"
     instance = serving("fine.gguf")
-    orphan = _sleeper()
+    orphan = sleeper()
     try:
         _orphan_record(state, instance.port, orphan.pid)
         said = []
@@ -213,7 +213,7 @@ def test_a_lease_leaves_a_server_another_live_process_holds(tmp_path):
 
     state = tmp_path / "servers.json"
     port = free_port()
-    held = _sleeper()
+    held = sleeper()
     try:
         state.write_text(json.dumps({str(port): {
             "port": port, "pid": held.pid, "owner_pid": os.getpid(), "backend": "fake",
@@ -235,7 +235,7 @@ def test_a_pid_reused_by_another_process_is_not_a_server_to_stop(tmp_path, monke
     from poolhouse.serve.public import stop_all_servers
 
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    stranger = _sleeper()
+    stranger = sleeper()
     try:
         entry = {"port": 9111, "pid": stranger.pid, "owner_pid": 999_999_998,
                  "backend": "fake", "model": "fine.gguf", "started": 1.0}

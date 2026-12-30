@@ -12,7 +12,6 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
-from kit.repos_helpers import repos
 from net_site import gguf_bytes
 
 import poolhouse as ph
@@ -28,7 +27,7 @@ from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakehub import fake_hub
-from tests.kit.pins_helpers import pins
+from tests.kit.pulls import pins, repos
 
 pytest_plugins = ["serve_node"]
 

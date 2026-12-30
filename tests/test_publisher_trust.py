@@ -10,7 +10,6 @@ import contextlib
 import dataclasses
 
 import pytest
-from kit.repos_helpers import repos
 from model_pins import pinned
 from net_site import gguf_bytes
 
@@ -21,8 +20,7 @@ from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerSpec
 from poolhouse.serve.manager import ServerManager
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.testing.fakes import fake_binary
-from tests.kit.hub_cache_helpers import hub_cache_full
-from tests.kit.pins_helpers import pins
+from tests.kit.pulls import open_hub_cache, pins, repos
 
 FILE = "thing-Q4_K_M.gguf"
 UNKNOWN = "This model is from maker, who Poolhouse does not know."
@@ -42,7 +40,7 @@ def an_agent(monkeypatch):
 
 @pytest.fixture
 def hub_cache(monkeypatch, tmp_path):
-    hub_cache_full(monkeypatch, tmp_path)
+    open_hub_cache(monkeypatch, tmp_path)
 
 
 @pytest.fixture

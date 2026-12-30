@@ -16,7 +16,7 @@ import queue_notice
 import testkind
 import testreuse_store as storage
 
-from tests.kit.sleeper_helpers import sleeper
+from tests.kit.procs import sleeper
 
 
 def test_a_doctor_pass_does_not_reap_host_processes(tmp_path, monkeypatch):

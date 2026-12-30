@@ -18,8 +18,8 @@ from poolhouse.reputation import hooks, model
 from poolhouse.reputation.store import Ledger
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
-from tests.kit.ledger_helpers import make_ledger
 from tests.kit.clock_helpers import Clock
+from tests.kit.ledger_helpers import make_ledger
 from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Route, Site
 from tests.test_reputation import make_established

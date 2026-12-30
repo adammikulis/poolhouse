@@ -23,8 +23,8 @@ from poolhouse import (
     strays,
 )
 from poolhouse.serve import broker_wire
-from tests.kit.children_helpers import cleanup_children
 from tests.kit.ports import free_port
+from tests.kit.procs import stop_all
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -62,7 +62,7 @@ def working(prefix: Path) -> subprocess.Popen:
 def children():
     started: list[subprocess.Popen] = []
     yield started
-    cleanup_children(started)
+    stop_all(started, trees=True)
 
 
 def test_retiring_leaves_the_host_to_move_itself_stops_a_tests_leftover_and_lets_work_end(children, tmp_path, monkeypatch):

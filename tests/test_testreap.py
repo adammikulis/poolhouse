@@ -9,7 +9,7 @@ import psutil
 import pytest
 
 from poolhouse import node_health, node_launch, node_supervise, procscan
-from tests.kit.sleeper_helpers import sleeper
+from tests.kit.procs import sleeper
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zombies are a POSIX process state")

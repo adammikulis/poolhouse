@@ -9,8 +9,6 @@ import sys
 import threading
 from pathlib import Path
 
-pytest_plugins = ["node_kit", "tests.kit.user_helpers"]
-
 from autostart_support import Recorder, seams, staged, write_launcher
 
 from poolhouse import home
@@ -20,6 +18,8 @@ from poolhouse.fleet.autostart_manifest import launcher_problem
 from poolhouse.fleet.autostart_prepare import platform_of
 from poolhouse.lock import only_one
 from poolhouse.workspace import autostart_status, board_cli
+
+pytest_plugins = ["node_kit", "tests.kit.user_helpers"]
 
 
 def installed(tmp_path, roles=("pool-daemon",)):

@@ -6,9 +6,6 @@ import plistlib
 from pathlib import Path
 
 import pytest
-
-pytest_plugins = ["tests.kit.user_helpers"]
-
 from autostart_support import Recorder, seams, staged
 
 from poolhouse import home
@@ -16,6 +13,8 @@ from poolhouse.caller import AgentRefused
 from poolhouse.fleet.autostart_apply import install
 from poolhouse.fleet.autostart_manifest import ROLES, ManifestError, parse
 from poolhouse.fleet.autostart_verify import Context, problems
+
+pytest_plugins = ["tests.kit.user_helpers"]
 
 DAY = 24 * 3600
 

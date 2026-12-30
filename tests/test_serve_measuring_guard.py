@@ -13,7 +13,7 @@ import pytest
 from poolhouse.serve import Measuring, ServerInfo, ServerManager, ServerSpec, free_port
 from poolhouse.serve.backend import ServerBackend
 from poolhouse.testing.registry import record_server
-from tests.kit.sleeper_helpers import _sleeper
+from tests.kit.procs import sleeper
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -163,7 +163,7 @@ def test_a_broker_escalation_does_not_refuse_the_measurement_that_asked(tmp_path
     from poolhouse.testing.canned import Canned, CannedServer
 
     server = CannedServer(Canned(served_path="m.gguf", context=4096, slots=1))
-    held = _sleeper()
+    held = sleeper()
     try:
         record_server(tmp_path / "servers.json", server.port, model="m.gguf", pid=held.pid)
         _measuring(stranger, ["sweep", "--serve", "m.gguf"])
@@ -180,7 +180,7 @@ def test_a_broker_escalation_does_not_refuse_the_measurement_that_asked(tmp_path
 def test_a_broker_does_not_refuse_a_child_of_the_measurement():
     from poolhouse.serve.manager import ASKING, measurement_on_the_card
 
-    child = _sleeper()
+    child = sleeper()
     try:
         _measuring(os.getpid(), ["sweep"])
         token = ASKING.set(child.pid)
@@ -196,7 +196,7 @@ def test_a_broker_does_not_refuse_a_child_of_the_measurement():
 def test_a_broker_still_refuses_for_another_live_measurement(tmp_path, stranger):
     from poolhouse.serve.broker import BrokerError
 
-    other = _sleeper()
+    other = sleeper()
     try:
         _measuring(stranger, ["sweep", "--serve", "m.gguf"])
         backend = _Backend()
@@ -211,7 +211,7 @@ def test_a_broker_still_refuses_for_another_live_measurement(tmp_path, stranger)
 def test_a_dead_measurement_does_not_refuse(tmp_path):
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait(timeout=10)
-    holder = _sleeper()
+    holder = sleeper()
     try:
         _measuring(gone.pid, ["sweep"])
         backend = _Backend()
