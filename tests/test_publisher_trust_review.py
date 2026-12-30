@@ -9,6 +9,7 @@ import struct
 from pathlib import Path
 
 import pytest
+from kit.repos_helpers import repos
 from model_pins import pinned
 from net_site import gguf_bytes
 
@@ -26,10 +27,6 @@ from poolhouse.testing.fakes import fake_binary
 
 FILE = "thing-Q4_K_M.gguf"
 REPO = "unsloth/thing-GGUF"
-
-
-def repos(name: str = REPO, seed: int = 1, file: str = FILE):
-    return {name: {file: gguf_bytes(extra=4096 + seed)}}
 
 
 @pytest.fixture

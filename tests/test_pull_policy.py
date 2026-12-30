@@ -12,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
+from kit.repos_helpers import repos
 from net_site import gguf_bytes
 
 import poolhouse as ph
@@ -31,10 +32,6 @@ from poolhouse.testing.fakehub import fake_hub
 pytest_plugins = ["serve_node"]
 
 FILE = "thing-Q4_K_M.gguf"
-
-
-def repos(name: str = "maker/thing-GGUF", seed: int = 1, file: str = FILE):
-    return {name: {file: gguf_bytes(extra=4096 + seed)}}
 
 
 @pytest.fixture(autouse=True)
@@ -101,7 +98,7 @@ def test_the_process_is_a_person_without_an_agent_marker_and_an_agent_with_one(m
 
 
 def test_the_default_pull_from_a_publisher_nobody_listed_fetches_for_a_person_and_nothing_is_asked(stand):
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     got = ph.models.pull("maker/thing-GGUF", FILE)
     assert got.name == FILE and got.read_bytes() == server.repos["maker/thing-GGUF"][FILE]
     (pin,) = pins().values()
@@ -111,7 +108,7 @@ def test_the_default_pull_from_a_publisher_nobody_listed_fetches_for_a_person_an
 
 
 def test_the_default_pull_and_fetch_and_snapshot_and_base_folder_refuse_an_agent_alike(stand, an_agent):
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     with pytest.raises(ph.Error, match="This model is from maker, who Poolhouse does not know"):
         ph.models.pull("maker/thing-GGUF", FILE)
     with pytest.raises(admission.NotAllowed):
@@ -126,7 +123,7 @@ def test_the_default_pull_and_fetch_and_snapshot_and_base_folder_refuse_an_agent
 
 
 def test_the_command_line_has_no_way_to_say_who_asked(stand, an_agent, capsys):
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     for flag in (["--trust", "library"], ["--trust=library"], ["--library"], ["--no-trust"], ["--trust", "person"]):
         with pytest.raises(SystemExit) as refused:
             models_cli.run(["pull", ref(), *flag])
@@ -155,7 +152,7 @@ def test_serving_a_reference_fetches_as_the_process_does_and_a_spec_cannot_carry
 def test_nothing_in_the_environment_or_a_tool_schema_makes_an_agent_a_person(stand, monkeypatch):
     from poolhouse import mcp
 
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     for name in ("POOLHOUSE_TRUST", "POOLHOUSE_LIBRARY", "POOLHOUSE_PUBLISHERS", "POOLHOUSE_NO_TRUST",
                  "POOLHOUSE_MODEL_TRUST", "POOLHOUSE_AGENT", "CLAUDECODE"):
         monkeypatch.setenv(name, "library")
@@ -167,7 +164,7 @@ def test_nothing_in_the_environment_or_a_tool_schema_makes_an_agent_a_person(sta
 
 
 def test_a_reference_that_says_trust_allows_nothing(stand, an_agent):
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     with pytest.raises((hub.NotFound, admission.NotAllowed)):
         hub.pull(f"hf:maker/thing-GGUF/{FILE}?trust=library")
     with pytest.raises((hub.NotFound, admission.NotAllowed)):
@@ -176,7 +173,7 @@ def test_a_reference_that_says_trust_allows_nothing(stand, an_agent):
 
 
 def test_the_shipped_list_is_read_when_a_pull_is_checked(stand, an_agent, monkeypatch):
-    server = stand(repos())
+    server = stand(repos("maker/thing-GGUF"))
     with pytest.raises(admission.NotAllowed):
         hub.pull(ref())
     monkeypatch.setattr(publishers, "TRUSTED", publishers.TRUSTED | {"maker"})
@@ -217,7 +214,7 @@ def test_a_hostile_allow_list_allows_nothing_and_cannot_hang_a_pull(stand, an_ag
 # -- a model pulled for a person is served without a question ----------------------------------------
 @pytest.mark.usefixtures("serve_leases")
 def test_a_model_pulled_from_an_unlisted_publisher_is_served_by_path_without_a_question(stand, tmp_path):
-    stand(repos())
+    stand(repos("maker/thing-GGUF"))
     got = ph.models.pull("maker/thing-GGUF", FILE)
     state = tmp_path / "servers.json"
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)), state_file=state)
