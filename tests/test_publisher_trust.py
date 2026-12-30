@@ -10,6 +10,7 @@ import contextlib
 import dataclasses
 
 import pytest
+from kit.repos_helpers import repos
 from model_pins import pinned
 from net_site import gguf_bytes
 
@@ -24,10 +25,6 @@ from tests.kit.hub_cache_helpers import hub_cache_full
 
 FILE = "thing-Q4_K_M.gguf"
 UNKNOWN = "This model is from maker, who Poolhouse does not know."
-
-
-def repos(name: str = "unsloth/thing-GGUF", seed: int = 1, file: str = FILE):
-    return {name: {file: gguf_bytes(extra=4096 + seed)}}
 
 
 @pytest.fixture(autouse=True)
