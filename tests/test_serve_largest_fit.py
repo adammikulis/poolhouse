@@ -19,6 +19,7 @@ from poolhouse.serve import estimate as est, largest, lifecycle_cli, suggest
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import fitted
 from tests.kit.gguf import write_gguf
+from tests.kit.mac_helpers import mac
 
 TRAINED = 131072
 
@@ -34,12 +35,6 @@ def model_file(tmp_path, weights_gib: float, name: str = "model-Q4_K_M.gguf", **
     path = write_gguf(tmp_path / name, header(**meta))
     os.truncate(path, int(weights_gib * GIB))
     return path
-
-
-def mac(total_gib: int) -> MachineMemory:
-    """Apple silicon: one pool, of which the GPU may wire three quarters (macOS's default)."""
-    return MachineMemory(total_gib * GIB, total_gib * GIB // 2, True, total_gib * GIB * 3 // 4,
-                         (), "Darwin")
 
 
 def within(path, context: int, machine: MachineMemory, slots: int = 1,

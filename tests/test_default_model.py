@@ -13,15 +13,11 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import agent_jobs, harnessing, hub, modelid
-from poolhouse.hub.probe import GIB, MachineMemory
+from poolhouse.hub.probe import GIB
 from tests.kit.gguf import write_gguf
+from tests.kit.mac_helpers import mac
 
 STANDARD = modelid.STANDARD_FILE
-
-
-def mac(total_gib: int) -> MachineMemory:
-    """Apple silicon: one pool, of which the GPU may wire three quarters (macOS's default)."""
-    return MachineMemory(total_gib * GIB, total_gib * GIB // 2, True, total_gib * GIB * 3 // 4, (), "Darwin")
 
 
 def model_file(folder, name: str, weights_gib: float):
