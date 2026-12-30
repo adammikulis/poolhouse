@@ -19,9 +19,10 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
 from tests.kit.ledger_helpers import make_ledger
+from tests.kit.clock_helpers import Clock
 from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Route, Site
-from tests.test_reputation import Clock, make_established
+from tests.test_reputation import make_established
 
 ring = memory_keys.ring
 TEXTS = sorted({*corpus.INJECTIONS, *corpus.FRESH[0], *corpus.REDTEAM[0], *corpus.HARD[0],
